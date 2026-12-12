@@ -179,10 +179,18 @@ def _kind_month(meters, rbm, kind, first, last):
     return dict(total=total, coverage=sum(cov) / len(cov), daily=daily)
 
 
+def infer_interval(tss):
+    """Typical spacing of interval samples in minutes (median of consecutive gaps), 60 when unknown."""
+    s = sorted(tss)
+    gaps = [(dt.datetime.fromisoformat(b) - dt.datetime.fromisoformat(a)).total_seconds() / 60 for a, b in zip(s, s[1:])]
+    gaps = [g for g in gaps if 0 < g <= 1440]
+    return int(statistics.median(gaps)) if gaps else 60
+
+
 def pct(a, b): return None if not b else round((a - b) / b * 100, 1)
 
 
-def month_report(building, meters, rbm, alerts, month, tariffs=(), bills_by_meter=None):
+def month_report(building, meters, rbm, alerts, month, tariffs=(), bills_by_meter=None, samples_by_meter=None):
     first, last = month_bounds(month); prev = _shift(first, -1); prev_last = first - dt.timedelta(days=1)
     ly = _shift(first, -12); ly_last = dt.date(ly.year, ly.month, calendar.monthrange(ly.year, ly.month)[1])
     area = building.built_up_area or 0; kinds = {}; notes = []
@@ -210,9 +218,21 @@ def month_report(building, meters, rbm, alerts, month, tariffs=(), bills_by_mete
     for k, v in kinds.items():
         bills = [b for m in meters if m.kind == k for b in bills_by_meter.get(m.id, [])]
         billed = TF.bill_alloc(bills, first, last) if bills else None
-        tf = TF.in_effect(tariffs, k, last); est_c = TF.month_cost(tf, v["total"]) if tf and v["coverage"] >= 0.9 else None
+        tf = TF.in_effect(tariffs, k, last); est_c = None; detail = None
+        if tf and TF.uses_interval(tf):
+            ms_k = [m for m in meters if m.kind == k and m.active]; sm = samples_by_meter or {}
+            sums = {}
+            for m in ms_k:
+                for ts, val in sm.get(m.id, []): sums[ts] = sums.get(ts, 0) + val
+            if sums:
+                ivs = [x.interval_minutes or infer_interval([ts for ts, _ in sm.get(x.id, [])]) for x in ms_k if sm.get(x.id)]
+                detail = TF.compute(tf, sorted(sums.items()), max(ivs) if ivs else 60, first, last)
+            if detail: est_c = detail["total"]
+            else: notes.append(f"{k}: tariff '{tf.name}' needs interval data covering 90% of the month (time-of-use / demand); no estimate made")
+        elif tf and v["coverage"] >= 0.9: est_c = TF.month_cost(tf, v["total"])
         if billed is not None or est_c is not None:
             cost[k] = dict(billed=billed, estimated=est_c, currency=(tf.currency if tf else (bills[0].currency if bills else None)), tariff=tf.name if tf else None)
+            if detail: cost[k].update(peak_kw=detail["peak_kw"], peak_at=detail["peak_at"], demand_charge=detail["demand"], energy_charge=detail["energy"], by_period=detail["by_period"])
             if billed and est_c and abs(billed - est_c) / billed > 0.15: notes.append(f"{k}: billed {billed} differs from tariff estimate {est_c} by more than 15% - check the tariff or the bill")
     est = sum(1 for m in meters for r in rbm.get(m.id, []) if r.quality == "estimated" and r.period_start <= last.isoformat() and r.period_end >= first.isoformat())
     if est: notes.append(f"{est} estimated reading(s) contribute to this month")
@@ -243,7 +263,7 @@ def report_pdf(r):
         el += [Spacer(1, 8), P("Indicators", "Heading3"), P(" · ".join(f"{names[k]}: {v}" for k, v in r["indicators"].items()))]
     if r.get("cost"):
         el += [Spacer(1, 8), P("Cost", "Heading3")]
-        t2 = Table([["Utility", "Billed", "Estimated from tariff", "Tariff"]] + [[k, f(c["billed"]) + " " + (c["currency"] or ""), f(c["estimated"]), c["tariff"] or "–"] for k, c in r["cost"].items()])
+        t2 = Table([["Utility", "Billed", "Estimated from tariff", "Tariff", "Peak demand"]] + [[k, f(c["billed"]) + " " + (c["currency"] or ""), f(c["estimated"]), c["tariff"] or "–", (f"{c['peak_kw']} kW, {c['peak_at']}" if c.get("peak_kw") is not None else "–")] for k, c in r["cost"].items()])
         t2.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), green), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTSIZE", (0, 0), (-1, -1), 8), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey)])); el.append(t2)
     for k, v in r["kinds"].items():
         if not v["daily"]: continue

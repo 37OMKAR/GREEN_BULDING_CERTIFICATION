@@ -178,6 +178,7 @@ class Meter(Base):
     name = Column(String); kind = Column(String); unit = Column(String); serial = Column(String, nullable=True)
     source = Column(String, default="manual")  # manual | csv | bms | utility_bill
     active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
+    interval_minutes = Column(Integer, nullable=True)   # length of one interval sample; inferred from sample spacing when empty
 
 class MeterReading(Base):
     __tablename__ = "meter_readings"
@@ -202,6 +203,10 @@ class Tariff(Base):
     kind = Column(String); name = Column(String); effective_from = Column(String); effective_to = Column(String, nullable=True)
     slabs = Column(JSON)            # [{"up_to": 100, "rate": 5.0}, ..., {"up_to": null, "rate": 8.0}]; one slab = flat rate
     fixed_monthly = Column(Float, default=0); currency = Column(String, default="INR")
+    tou_periods = Column(JSON, nullable=True)           # [{"name","start_hour","end_hour","days":"all|weekdays|weekends","rate"}]; uncovered hours use the single open slab
+    demand_rate = Column(Float, nullable=True)          # currency per kW of the month's peak demand
+    demand_interval_minutes = Column(Integer, nullable=True)
+    utc_offset_minutes = Column(Integer, default=0, server_default="0")   # local time for time-of-use hours and demand blocks
     active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
 
 class Sensor(Base):   # indoor environmental quality sensor

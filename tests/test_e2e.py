@@ -1297,3 +1297,72 @@ def test_ieq_sensors(c):
     assert c.post(f"/buildings/{bid}/sensors", json=dict(name="Y", kind="co2"), headers=H("asr@cb")).status_code == 403
     assert c.get(f"/buildings/{bid}/ieq", headers=H("asr@cb")).status_code == 200
     assert c.post(f"/sensors/{tmp}/retire", headers=o).status_code == 200 and c.post(f"/sensors/{tmp}/samples", json={"samples": [dict(ts=ts(300), value=21)]}, headers=o).status_code == 409
+
+
+def test_tou_and_demand_math():
+    from app import tariffs as TF
+    from app.metering import MeterError
+    class T: pass
+    t = T(); t.slabs = [dict(up_to=None, rate=6.0)]; t.fixed_monthly = 50; t.demand_rate = 200.0; t.demand_interval_minutes = 30; t.utc_offset_minutes = 0
+    t.tou_periods = [dict(name="peak", start_hour=18, end_hour=22, days="all", rate=10.0), dict(name="night", start_hour=22, end_hour=6, days="all", rate=3.0)]
+    first = _dt.date(2025, 1, 1); last = _dt.date(2025, 1, 2)       # two days, hourly samples
+    s = []
+    for dday in (1, 2):
+        for h in range(24):
+            # sample at ts is the hour ENDING at ts: 1 kWh per hour, but 19:00-20:00 on Jan 2 uses 40 kWh (a 40 kW peak)
+            kwh = 40 if (dday == 2 and h == 20) else 1
+            end = _dt.datetime(2025, 1, dday, h) + _dt.timedelta(hours=1); s.append((end.isoformat(), kwh))
+    r = TF.compute(t, s, 60, first, last)
+    # standard hours 6-18 = 12 h/day (6 each) -> 24 kWh; peak 18-22 = 4 h/day -> 3 kWh + 40 + 1 + 1 ... ; night 22-6 = 8 h/day
+    assert r["by_period"]["standard"]["kwh"] == 24 and r["by_period"]["night"]["kwh"] == 16
+    assert r["by_period"]["peak"]["kwh"] == 8 - 1 + 40 and r["peak_kw"] == 40.0 and r["demand"] == 8000.0
+    assert r["energy"] == 24 * 6 + 16 * 3 + 47 * 10 and r["total"] == r["energy"] + 8000 + 50
+    assert TF.compute(t, s[:20], 60, first, last) is None                      # too little data to price the month
+    ok = lambda **k: TF.check_tariff("electricity", [dict(up_to=None, rate=1)], 0, "2025-01-01", None, "INR", **k)
+    ok(tou_periods=t.tou_periods)
+    for bad in ([dict(name="a", start_hour=8, end_hour=12, rate=1), dict(name="b", start_hour=10, end_hour=14, rate=2)],
+                [dict(name="a", start_hour=8, end_hour=8, rate=1)], [dict(name="a", start_hour=8, end_hour=12, rate=1), dict(name="a", start_hour=13, end_hour=14, rate=1)],
+                [dict(name="a", start_hour=8, end_hour=12, rate=1, days="funday")]):
+        with pytest.raises(MeterError): ok(tou_periods=bad)
+    with pytest.raises(MeterError): ok(demand_rate=5)                          # needs an interval
+    with pytest.raises(MeterError): TF.check_tariff("water", [dict(up_to=None, rate=1)], 0, "2025-01-01", None, "INR", demand_rate=1, demand_interval=30)
+    # local-time offset: every hour of Sunday 5 Jan 2025 IST is a weekend hour, although many fall on Saturday in UTC
+    t2 = T(); t2.slabs = [dict(up_to=None, rate=1.0)]; t2.fixed_monthly = 0; t2.demand_rate = None; t2.demand_interval_minutes = None; t2.utc_offset_minutes = 330
+    t2.tou_periods = [dict(name="we", start_hour=0, end_hour=24, days="weekends", rate=5.0)]
+    smp = [((_dt.datetime(2025, 1, 5) + _dt.timedelta(hours=k + 1) - _dt.timedelta(minutes=330)).isoformat(), 10) for k in range(24)]
+    r2 = TF.compute(t2, smp, 60, _dt.date(2025, 1, 5), _dt.date(2025, 1, 5))
+    assert r2["by_period"] == {"we": dict(kwh=240.0, cost=1200.0)} and r2["demand"] == 0.0
+    assert TF.compute(t2, smp, 60, _dt.date(2025, 1, 6), _dt.date(2025, 1, 6)) is None      # nothing falls on Monday
+
+def test_tou_cost_in_operations_report(c):
+    o = H("own@abc")
+    b = c.post("/buildings", json=dict(name="TOU Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json(); bid = b["id"]
+    mid = c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity", interval_minutes=60), headers=o).json()["id"]
+    assert c.post(f"/buildings/{bid}/meters", json=dict(name="Bad", kind="gas", interval_minutes=7), headers=o).status_code == 422
+    first_this = _dt.date.today().replace(day=1); lm_end = first_this - _dt.timedelta(days=1); lm = lm_end.replace(day=1); month = f"{lm.year}-{lm.month:02d}"
+    key = c.post(f"/buildings/{bid}/ingest-keys", json={"name": "gw"}, headers=o).json()["key"]; K = {"X-Ingest-Key": key}
+    samples = []; d = lm
+    while d <= lm_end:
+        for h in range(24):
+            end = _dt.datetime(d.year, d.month, d.day, h) + _dt.timedelta(hours=1)
+            samples.append(dict(meter="Grid", ts=end.isoformat() + "Z", value=100 if (d.day == 10 and h == 19) else 10))
+        d += _dt.timedelta(days=1)
+    for i in range(0, len(samples), 1000): assert c.post("/ingest/samples", json={"samples": samples[i:i + 1000]}, headers=K).status_code == 200
+    tf = dict(kind="electricity", name="TOU+demand", effective_from="2020-01-01", slabs=[dict(up_to=None, rate=6)], fixed_monthly=500,
+              tou_periods=[dict(name="peak", start_hour=18, end_hour=22, rate=10)], demand_rate=300, demand_interval_minutes=30)
+    assert c.post(f"/buildings/{bid}/tariffs", json=dict(tf, demand_interval_minutes=20), headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/tariffs", json=dict(tf, kind="water"), headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/tariffs", json=tf, headers=o).status_code == 200
+    got = c.get(f"/buildings/{bid}/tariffs", headers=o).json()[0]; assert got["demand_rate"] == 300 and got["tou_periods"][0]["name"] == "peak"
+    r = c.get(f"/buildings/{bid}/ops-report", params={"month": month}, headers=o).json()["cost"]["electricity"]
+    days = lm_end.day; peak_hours = 4 * days; std_hours = 24 * days - peak_hours
+    kwh_peak = peak_hours * 10 + 90; kwh_std = std_hours * 10
+    assert r["by_period"]["peak"]["kwh"] == kwh_peak and r["by_period"]["standard"]["kwh"] == kwh_std
+    assert r["peak_kw"] == 100.0 and r["peak_at"].endswith("19:00 local")
+    assert r["energy_charge"] == kwh_std * 6 + kwh_peak * 10 and r["demand_charge"] == 100 * 300 and r["estimated"] == r["energy_charge"] + 30000 + 500
+    # a month with no interval data cannot be priced by this tariff
+    prev = (lm - _dt.timedelta(days=1)); pm = f"{prev.year}-{prev.month:02d}"
+    rp = c.get(f"/buildings/{bid}/ops-report", params={"month": pm}, headers=o).json()
+    assert "electricity" not in rp["cost"]
+    assert c.post(f"/meters/{mid}/interval", json={"minutes": 15}, headers=o).status_code == 200 and c.post(f"/meters/{mid}/interval", json={"minutes": 7}, headers=o).status_code == 422
+    assert c.post(f"/meters/{mid}/interval", json={"minutes": 15}, headers=H("asr@cb")).status_code == 403

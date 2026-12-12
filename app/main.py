@@ -955,7 +955,7 @@ def create_app(db_url=None):
         return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in s.query(Audit).order_by(Audit.id)]
     # ---- meters and utility data (operations monitoring) ----
     from . import metering as MT
-    class MeterIn(BaseModel): name: str; kind: str; serial: str | None = None; source: str = "manual"
+    class MeterIn(BaseModel): name: str; kind: str; serial: str | None = None; source: str = "manual"; interval_minutes: int | None = None
     class ReadIn(BaseModel): period_start: str; period_end: str; value: float; quality: str = "actual"; note: str | None = None
     class ReadsIn(BaseModel): readings: list[ReadIn]
     class CsvIn(BaseModel): csv: str
@@ -970,8 +970,9 @@ def create_app(db_url=None):
         need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid)
         if i.kind not in MT.KINDS: raise HTTPException(422, f"kind must be one of {sorted(MT.KINDS)}")
         if i.source not in ("manual", "csv", "bms", "utility_bill"): raise HTTPException(422, "unknown source")
+        if i.interval_minutes is not None and i.interval_minutes not in (1, 5, 10, 15, 30, 60): raise HTTPException(422, "interval_minutes must be 1, 5, 10, 15, 30 or 60")
         if s.query(Meter).filter_by(building_id=bid, name=i.name).first(): raise HTTPException(409, "a meter with this name already exists")
-        m = Meter(building_id=bid, name=i.name, kind=i.kind, unit=MT.KINDS[i.kind], serial=i.serial, source=i.source); s.add(m); s.flush()
+        m = Meter(building_id=bid, name=i.name, kind=i.kind, unit=MT.KINDS[i.kind], serial=i.serial, source=i.source, interval_minutes=i.interval_minutes); s.add(m); s.flush()
         log(s, u.email, "meter.create", f"meter:{m.id}", {"building": bid, "kind": i.kind}); s.commit(); return {"id": m.id, "unit": m.unit}
     @app.get("/buildings/{bid}/meters")
     def list_meters(bid: int, u=Depends(user), s=Depends(db)):
@@ -980,6 +981,12 @@ def create_app(db_url=None):
             rs = s.query(MeterReading).filter_by(meter_id=m.id).all()
             out.append(dict(id=m.id, name=m.name, kind=m.kind, unit=m.unit, serial=m.serial, source=m.source, active=m.active, readings=len(rs), last_period_end=max((r.period_end for r in rs), default=None)))
         return out
+    class IntervalIn(BaseModel): minutes: int
+    @app.post("/meters/{mid}/interval")
+    def set_interval(mid: int, i: IntervalIn, u=Depends(user), s=Depends(db)):
+        m = get_meter(s, u, mid, True)
+        if i.minutes not in (1, 5, 10, 15, 30, 60): raise HTTPException(422, "interval must be 1, 5, 10, 15, 30 or 60 minutes")
+        m.interval_minutes = i.minutes; log(s, u.email, "meter.interval", f"meter:{mid}", {"minutes": i.minutes}); s.commit(); return {"ok": True}
     @app.post("/meters/{mid}/retire")
     def retire_meter(mid: int, u=Depends(user), s=Depends(db)):
         m = get_meter(s, u, mid, True); m.active = False; log(s, u.email, "meter.retire", f"meter:{mid}"); s.commit(); return {"ok": True}
@@ -1329,20 +1336,25 @@ def create_app(db_url=None):
         try: data = ST2.load(b.sha256)
         except ST2.StorageError: raise HTTPException(404, "file missing")
         return Response(data, media_type=b.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
-    class TariffIn(BaseModel): kind: str; name: str; effective_from: str; effective_to: str | None = None; slabs: list[dict]; fixed_monthly: float = 0; currency: str = "INR"
+    class TariffIn(BaseModel):
+        kind: str; name: str; effective_from: str; effective_to: str | None = None; slabs: list[dict]; fixed_monthly: float = 0; currency: str = "INR"
+        tou_periods: list[dict] | None = None; demand_rate: float | None = None; demand_interval_minutes: int | None = None; utc_offset_minutes: int = 0
     @app.post("/buildings/{bid}/tariffs")
     def add_tariff(bid: int, i: TariffIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
-        try: slabs = TF.check_tariff(i.kind, i.slabs, i.fixed_monthly, i.effective_from, i.effective_to, i.currency)
+        try: slabs = TF.check_tariff(i.kind, i.slabs, i.fixed_monthly, i.effective_from, i.effective_to, i.currency, i.tou_periods, i.demand_rate, i.demand_interval_minutes, i.utc_offset_minutes)
         except MT.MeterError as e: raise HTTPException(422, str(e))
         clash = TF.overlap(s.query(Tariff).filter_by(building_id=bid).all(), i.kind, i.effective_from, i.effective_to)
         if clash: raise HTTPException(409, f"overlaps tariff '{clash.name}' ({clash.effective_from} to {clash.effective_to or 'open'}); end it first")
-        t = Tariff(building_id=bid, kind=i.kind, name=i.name, effective_from=i.effective_from, effective_to=i.effective_to, slabs=slabs, fixed_monthly=i.fixed_monthly, currency=i.currency); s.add(t); s.flush()
+        t = Tariff(building_id=bid, kind=i.kind, name=i.name, effective_from=i.effective_from, effective_to=i.effective_to, slabs=slabs, fixed_monthly=i.fixed_monthly, currency=i.currency,
+                   tou_periods=[dict(p, rate=float(p['rate'])) for p in i.tou_periods] if i.tou_periods else None, demand_rate=i.demand_rate,
+                   demand_interval_minutes=i.demand_interval_minutes if i.demand_rate is not None else None, utc_offset_minutes=i.utc_offset_minutes); s.add(t); s.flush()
         log(s, u.email, "tariff.create", f"building:{bid}", {"kind": i.kind, "name": i.name}); s.commit(); return {"id": t.id}
     @app.get("/buildings/{bid}/tariffs")
     def list_tariffs(bid: int, u=Depends(user), s=Depends(db)):
         get_b(s, u, bid)
-        return [dict(id=t.id, kind=t.kind, name=t.name, effective_from=t.effective_from, effective_to=t.effective_to, slabs=t.slabs, fixed_monthly=t.fixed_monthly, currency=t.currency, active=t.active)
+        return [dict(id=t.id, kind=t.kind, name=t.name, effective_from=t.effective_from, effective_to=t.effective_to, slabs=t.slabs, fixed_monthly=t.fixed_monthly, currency=t.currency, active=t.active,
+                tou_periods=t.tou_periods, demand_rate=t.demand_rate, demand_interval_minutes=t.demand_interval_minutes, utc_offset_minutes=t.utc_offset_minutes)
                 for t in s.query(Tariff).filter_by(building_id=bid).order_by(Tariff.kind, Tariff.effective_from)]
     class EndIn(BaseModel): effective_to: str
     @app.post("/tariffs/{tid}/end")
@@ -1374,7 +1386,12 @@ def create_app(db_url=None):
         ms = s.query(Meter).filter_by(building_id=b.id).all()
         rbm = {m.id: s.query(MeterReading).filter_by(meter_id=m.id).all() for m in ms}
         bills = {m.id: s.query(UtilityBill).filter_by(meter_id=m.id).all() for m in ms}
-        return MT.month_report(b, ms, rbm, s.query(Alert).filter_by(building_id=b.id).all(), month, s.query(Tariff).filter_by(building_id=b.id).all(), bills)
+        tfs = s.query(Tariff).filter_by(building_id=b.id).all(); first, last = MT.month_bounds(month); sm = {}
+        if any(TF.uses_interval(x) for x in tfs):    # only load interval samples when a time-of-use or demand tariff needs them
+            lo = (first - dt.timedelta(days=1)).isoformat(); hi = (last + dt.timedelta(days=2)).isoformat()
+            for m in ms:
+                if m.kind == "electricity": sm[m.id] = [(r.ts, r.value) for r in s.query(MeterSample).filter(MeterSample.meter_id == m.id, MeterSample.ts >= lo, MeterSample.ts < hi).order_by(MeterSample.ts)]
+        return MT.month_report(b, ms, rbm, s.query(Alert).filter_by(building_id=b.id).all(), month, tfs, bills, sm)
     def check_month(month):
         try: first, last = MT.month_bounds(month)
         except MT.MeterError as e: raise HTTPException(422, str(e))
