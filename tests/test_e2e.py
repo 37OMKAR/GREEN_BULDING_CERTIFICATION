@@ -107,3 +107,29 @@ def test_real_auth(c, monkeypatch):
     tok = c.post("/login", json={"email": "pw@x", "password": "s3cret!"}).json()["token"]
     assert c.get("/buildings", headers={"Authorization": "Bearer " + tok}).status_code == 200
     assert c.get("/buildings", headers={"Authorization": "Bearer " + tok + "x"}).status_code == 401
+
+from app import calculators as K
+
+def test_calculator_math():
+    assert K.eui(500000, 10000)[0] == 50
+    assert K.water_reuse(40, 100)[0] == 40
+    assert K.waste_diversion(10, 20, 10, 100)[0] == 40
+    assert K.green_cover(150, 1000)[0] == 15
+    with pytest.raises(K.CalcError): K.eui(1, 0)
+    with pytest.raises(K.CalcError): K.waste_diversion(80, 30, 0, 100)  # diverted > total
+    r = K.carbon_report(1000, 100, 200)
+    assert r["gross_tco2e"] == 1000 and r["offsets_tco2e"] == 200 and r["net_after_offsets_tco2e"] == 800
+    e = K.embodied_carbon([{"name": "concrete", "quantity": 1000, "factor_kg_per_unit": 300, "stage": "A1-A3"},
+                           {"name": "steel", "quantity": 100, "factor_kg_per_unit": 2000, "stage": "A4"}])
+    assert e["by_stage_tco2e"] == {"A1-A3": 300.0, "A4": 200.0}
+
+def test_calc_endpoints(c):
+    b, aid, cr = setup_app(c); o = H("own@abc"); a = H("admin@platform")
+    r = c.post("/calculations", json=dict(building_id=b["id"], indicator="eui", inputs=dict(annual_kwh=500000, area_m2=10000), basis="measured", period="FY25"), headers=o).json()
+    assert r["value"] == 50 and r["basis"] == "measured"
+    assert c.post("/calculations", json=dict(building_id=b["id"], indicator="eui", inputs=dict(annual_kwh=1, area_m2=0)), headers=o).status_code == 422
+    ef = c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.7, source="test-sample", version="s1", year=2025), headers=a).json()["id"]
+    assert c.post("/emission-factors", json=dict(activity="x", unit="kWh", kg_co2e_per_unit=1, source="s", version="1", year=1), headers=o).status_code == 403
+    rep = c.post("/carbon/operational", json=dict(building_id=b["id"], lines=[dict(factor_id=ef, quantity=1000000, scope=2)], offsets_tco2e=100), headers=o).json()
+    assert round(rep["gross_tco2e"]) == 700 and rep["offsets_tco2e"] == 100 and rep["gross_tco2e"] != rep["net_after_offsets_tco2e"]
+    assert len(c.get(f"/buildings/{b['id']}/calculations", headers=o).json()) == 2

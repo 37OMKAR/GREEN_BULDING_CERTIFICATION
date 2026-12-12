@@ -274,6 +274,54 @@ def create_app(db_url="sqlite:///./app.db"):
     def audit(u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority")
         return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in s.query(Audit).order_by(Audit.id)]
+    # ---- calculators (Phase 2) ----
+    from . import calculators as C
+    class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""
+    SIMPLE = {"eui": C.eui, "renewable_share": C.renewable_share, "water_intensity": C.water_intensity,
+              "water_reuse": C.water_reuse, "waste_diversion": C.waste_diversion, "green_cover": C.green_cover}
+    @app.post("/calculations")
+    def calc(i: CalcIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "assessor", "admin"); b = s.get(Building, i.building_id)
+        if not b: raise HTTPException(404); own(s, u, b)
+        if i.basis not in ("design_estimate", "measured", "calculated", "self_reported"): raise HTTPException(422, "invalid basis")
+        if i.indicator not in SIMPLE: raise HTTPException(422, f"unknown indicator; choose {sorted(SIMPLE)}")
+        try: v, unit, method = SIMPLE[i.indicator](**i.inputs)
+        except (C.CalcError, TypeError) as e: raise HTTPException(422, str(e))
+        r = CalcResult(building_id=b.id, indicator=i.indicator, value=v, unit=unit, basis=i.basis, inputs=i.inputs, method=method, period=i.period)
+        s.add(r); log(s, u.email, "calc", f"building:{b.id}", {"indicator": i.indicator, "value": v}); s.commit()
+        return {"id": r.id, "value": v, "unit": unit, "basis": i.basis, "method": method}
+    @app.get("/buildings/{bid}/calculations")
+    def calcs(bid: int, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        return [{"indicator": r.indicator, "value": r.value, "unit": r.unit, "basis": r.basis, "period": r.period}
+                for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id)]
+    class EFIn(BaseModel):
+        activity: str; unit: str; kg_co2e_per_unit: float; source: str; version: str; year: int; region: str = "IN"; gwp_basis: str = "AR5"
+    @app.post("/emission-factors")
+    def mk_ef(e: EFIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = EmissionFactor(**e.model_dump()); s.add(x); s.flush()
+        log(s, u.email, "ef.create", f"ef:{x.id}"); s.commit(); return {"id": x.id}
+    class GhgLine(BaseModel): factor_id: int; quantity: float; scope: int
+    class GhgIn(BaseModel): building_id: int; lines: list[GhgLine]; reductions_tco2e: float = 0; offsets_tco2e: float = 0; period: str = ""
+    @app.post("/carbon/operational")
+    def carbon(i: GhgIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); b = s.get(Building, i.building_id)
+        if not b: raise HTTPException(404); own(s, u, b)
+        items = []
+        for l in i.lines:
+            f = s.get(EmissionFactor, l.factor_id)
+            if not f: raise HTTPException(404, f"emission factor {l.factor_id}")
+            if l.scope not in (1, 2, 3): raise HTTPException(422, "scope must be 1, 2 or 3")
+            items.append({"activity": f.activity, "quantity": l.quantity, "factor_kg_per_unit": f.kg_co2e_per_unit, "scope": f"scope{l.scope}"})
+        try: g = C.ghg(items); rep = C.carbon_report(g["gross_tco2e"], i.reductions_tco2e, i.offsets_tco2e)
+        except C.CalcError as e: raise HTTPException(422, str(e))
+        rep["by_scope"] = g["by_scope"]
+        rep["factors_used"] = [{"id": l.factor_id, "version": s.get(EmissionFactor, l.factor_id).version} for l in i.lines]
+        s.add(CalcResult(building_id=b.id, indicator="operational_carbon", value=rep["gross_tco2e"], unit="tCO2e",
+                         basis="calculated", inputs=i.model_dump(), method="activity x emission factor", period=i.period))
+        log(s, u.email, "carbon.calc", f"building:{b.id}"); s.commit(); return rep
     # ---- list endpoints for the UI ----
     @app.get("/buildings")
     def list_b(u=Depends(user), s=Depends(db)):

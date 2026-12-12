@@ -38,9 +38,11 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] Commit + push after each milestone (rule: push after every work step so mobile can continue)
 
 ### Milestone 3: Phase 2 calculators (PRD §9)
-- [ ] Calculation engine with units, boundaries, version and source stored per result
-- [ ] EUI, renewable share, water intensity/reuse, waste diversion, green cover
-- [ ] Carbon: versioned emission factors, scope 1/2, gross vs offsets reported separately
+- [x] Calculation engine with units, boundaries, version and source stored per result
+- [x] EUI, renewable share, water intensity/reuse, waste diversion, green cover
+- [x] Carbon: versioned emission factors, scope 1/2, gross vs offsets reported separately
+
+- [ ] M3 open: embodied-carbon endpoint (function done), energy baseline normalisation, GIS/climate, mobile inspection, UI screens for calculators
 
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
@@ -58,3 +60,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Web UI `/ui` + list/detail endpoints, 4 tests pass | Pushed |
 | 2026-12-12 | Draft credit editing, 5 tests | Pushed |
 | 2026-12-12 | Real auth (login, tokens, hashed passwords), 6 tests | Pushed |
+| 2026-12-12 | Calculators + emission factors + carbon (gross/offsets separate), 8 tests | Pushed |

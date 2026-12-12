@@ -92,6 +92,19 @@ class Audit(Base):  # append-only
     id = Column(Integer, primary_key=True); at = Column(DateTime, default=now)
     actor = Column(String); action = Column(String); entity = Column(String); detail = Column(JSON)
 
+class EmissionFactor(Base):
+    __tablename__ = "emission_factors"
+    id = Column(Integer, primary_key=True); activity = Column(String); unit = Column(String)  # e.g. grid_electricity, kWh
+    kg_co2e_per_unit = Column(Float); source = Column(String); version = Column(String)
+    year = Column(Integer); region = Column(String); gwp_basis = Column(String, default="AR5")
+
+class CalcResult(Base):  # append-only
+    __tablename__ = "calc_results"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
+    indicator = Column(String); value = Column(Float); unit = Column(String)
+    basis = Column(String)  # design_estimate | measured | calculated
+    inputs = Column(JSON); method = Column(String); period = Column(String); created = Column(DateTime, default=now)
+
 def make_session(url="sqlite:///./app.db"):
     kw = {"connect_args": {"check_same_thread": False}}
     if url.endswith(":memory:"):

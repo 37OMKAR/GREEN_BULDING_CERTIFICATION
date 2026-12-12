@@ -1,0 +1,62 @@
+"""Pure calculation functions. Each validates inputs and returns value, unit and method text."""
+class CalcError(ValueError): pass
+
+def _pos(**kw):
+    for k, v in kw.items():
+        if v is None or v < 0: raise CalcError(f"{k} must be >= 0")
+def _den(**kw):
+    for k, v in kw.items():
+        if v is None or v <= 0: raise CalcError(f"{k} must be > 0")
+
+def eui(annual_kwh, area_m2):
+    _pos(annual_kwh=annual_kwh); _den(area_m2=area_m2)
+    return annual_kwh / area_m2, "kWh/m2/year", "annual energy / relevant floor area"
+
+def renewable_share(renewable_kwh, total_kwh):
+    _pos(renewable_kwh=renewable_kwh); _den(total_kwh=total_kwh)
+    if renewable_kwh > total_kwh: raise CalcError("renewable_kwh cannot exceed total_kwh")
+    return 100 * renewable_kwh / total_kwh, "%", "renewable energy / total energy in boundary"
+
+def water_intensity(annual_litres, area_m2):
+    _pos(annual_litres=annual_litres); _den(area_m2=area_m2)
+    return annual_litres / area_m2, "L/m2/year", "annual water consumption / relevant area"
+
+def water_reuse(reused_litres, wastewater_litres):
+    _pos(reused_litres=reused_litres); _den(wastewater_litres=wastewater_litres)
+    if reused_litres > wastewater_litres: raise CalcError("reused cannot exceed wastewater generated")
+    return 100 * reused_litres / wastewater_litres, "%", "reused treated water / total wastewater generated"
+
+def waste_diversion(reused_kg, recycled_kg, recovered_kg, total_kg):
+    _pos(reused_kg=reused_kg, recycled_kg=recycled_kg, recovered_kg=recovered_kg); _den(total_kg=total_kg)
+    div = reused_kg + recycled_kg + recovered_kg
+    if div > total_kg: raise CalcError("diverted waste cannot exceed total (landfill/disposal is NOT diverted)")
+    return 100 * div / total_kg, "%", "(reused+recycled+recovered) / total waste generated"
+
+def green_cover(green_m2, site_m2):
+    _pos(green_m2=green_m2); _den(site_m2=site_m2)
+    if green_m2 > site_m2: raise CalcError("green area cannot exceed site area")
+    return 100 * green_m2 / site_m2, "%", "vegetated area / total site area"
+
+def ghg(items):
+    """items: [{activity, quantity, factor_kg_per_unit, scope}] -> gross by scope. Offsets are NOT netted here."""
+    by = {}; total = 0.0
+    for i in items:
+        _pos(quantity=i["quantity"], factor=i["factor_kg_per_unit"])
+        t = i["quantity"] * i["factor_kg_per_unit"] / 1000.0
+        by[i["scope"]] = by.get(i["scope"], 0.0) + t; total += t
+    return {"gross_tco2e": total, "by_scope": by}
+
+def carbon_report(gross_tco2e, reductions_tco2e=0.0, offsets_tco2e=0.0):
+    """Gross, reductions and offsets are reported SEPARATELY; offsets never silently deducted."""
+    _pos(gross=gross_tco2e, reductions=reductions_tco2e, offsets=offsets_tco2e)
+    return {"gross_tco2e": gross_tco2e, "reductions_tco2e": reductions_tco2e, "offsets_tco2e": offsets_tco2e,
+            "net_after_offsets_tco2e": gross_tco2e - offsets_tco2e,
+            "note": "offsets reported as a separate category; gross is the headline figure"}
+
+def embodied_carbon(materials):
+    """materials: [{name, quantity, factor_kg_per_unit, stage}] -> tCO2e per life-cycle stage (A1-A3, A4, A5 ...)."""
+    stages = {}
+    for m in materials:
+        _pos(quantity=m["quantity"], factor=m["factor_kg_per_unit"])
+        stages[m.get("stage", "A1-A3")] = stages.get(m.get("stage", "A1-A3"), 0.0) + m["quantity"] * m["factor_kg_per_unit"] / 1000.0
+    return {"by_stage_tco2e": stages, "total_tco2e": sum(stages.values())}
