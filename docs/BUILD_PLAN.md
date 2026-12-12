@@ -35,7 +35,7 @@ Living file. **Update the checkboxes after every work step** so context is never
 
 ### Milestone 2: Quality
 - [x] pytest suite covering end-to-end happy path and rule violations (3 tests passing)
-- [ ] Commit + push after each milestone
+- [x] Commit + push after each milestone (rule: push after every work step so mobile can continue)
 
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
@@ -46,3 +46,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 |---|---|---|
 | 2026-12-12 | PRD committed locally | Push to GitHub failed (hash algorithm error); retry later |
 | 2026-12-12 | Milestone 1 API built (`app/`), `pytest -q` = 3 passed | Local commit; push still blocked |
+| 2026-12-12 | Push fixed: remote repo uses SHA-256, so local repo was recreated as SHA-256 | Pushed to `origin/claude/gallant-shannon-otwrcn` |
