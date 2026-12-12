@@ -67,7 +67,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] Full suite passes on SQLite AND PostgreSQL 16 (`TEST_DATABASE_URL=postgresql://... pytest`); test fails on model/migration drift
 - [x] Bug found by PG run: relationships returned unordered rows (credits/assessments); now ordered by id
 - [x] Dockerfile + docker-compose.yml (postgres + app, runs migrations on start). NOT built/run here (no Docker in this environment)
-- [ ] Row-level security for tenant isolation (needs per-request `SET app.org_id`; PRD ORG-005 says enforce at DB layer, currently app-layer only)
+- [x] Row-level security (migration `0007`): 29 tables, 116 policies, FORCE RLS; per-transaction context (`app.role/org_id/uid`) applied by a session hook, so it survives commits; applicants see only their organisation, staff roles read across orgs but write only where they should (e.g. assessors cannot edit buildings), 'verify' role reads only certificates/buildings/orgs, no context = no rows; whole suite (43 tests) passes with the app connected as a restricted role. Found and fixed while testing: a child-table EXISTS check let the public 'verify' role read evidence through the parent policy; notification de-duplication relied on reading other users' rows (now relies on the unique key); audit/notification inserts cannot use RETURNING
+- [ ] RLS follow-ups: policies are coarse for staff (assignment still checked in app code); EXISTS chains need indexes on FK columns at scale; compose file updated for the two-role setup but not run here (no Docker)
 - [ ] Add indexes (FK columns, certificates.number, audit.at), timestamptz columns, CHECK constraints on status/role values
 - [ ] SQLite to PostgreSQL data copy script (only needed if dev data must be kept)
 - [ ] New schema changes from now on MUST ship as Alembic revisions (`alembic revision --autogenerate`)
@@ -81,7 +82,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [ ] 2d. Still open: SLA timers, appeals/reassessment, decision notifications for per-credit decisions, email delivery
 - [x] 3a. Building profile: ownership, developer, address/PIN, climate zone, plot/carpet/basement areas, height, year, occupancy, systems (typed keys), validation (`app/profile.py`), completeness % + missing list, edit with append-only field history (core fields lock during assessment), lifecycle stage endpoint with history (backwards = admin + reason), floors (area cannot exceed built-up), campuses, ownership transfer (admin only, history kept, old owner loses access), CSV bulk import (dry-run first, row report), near-coordinate duplicate check (25 m), richer passport (performance with basis, climate pending, open NCs, applications, certificates); building code now derived from id (was count+1, could collide); Alembic `0006` (+ ownership backfill); UI register form, profile page, stage buttons, floors, history (browser-tested)
 - [ ] 3b. Still open: project teams (per-project access), extra roles (contractor, facility manager, regulator, investor), per-credit evidence checklist, map view
-- [ ] 4. Row-level security, MFA, token revocation, rate limiting, admin UI
+- [x] 4a. Row-level security (see Milestone 4)
+- [ ] 4b. MFA, token revocation, rate limiting, admin UI
 - [ ] 5. Owner/portfolio dashboards, PDF/Excel reports
 - [ ] 6. Meters/utility data, operations monitoring
 - [ ] 7. Real framework content (needs client + authorised documents)
@@ -118,3 +120,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Reject/withdraw/revoke/reinstate + status history + guards + migration 0004, 31 tests (30 on PG) | Pushed |
 | 2026-12-12 | Observation threads + technical reviewer + tenancy fix on application endpoints + migration 0005, 37 tests (36 on PG) | Pushed |
 | 2026-12-12 | Building profile, edit history, stage, floors, campuses, transfer, CSV import, passport + migration 0006, 47 tests (46 on PG) | Pushed |
+| 2026-12-12 | PostgreSQL row-level security (migration 0007) + restricted app role + RLS test, 43 tests under RLS | Pushed |

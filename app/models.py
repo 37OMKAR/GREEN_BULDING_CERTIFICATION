@@ -1,5 +1,5 @@
 import datetime as dt
-from sqlalchemy import (create_engine, Column, Integer, String, Float, Boolean, DateTime,
+from sqlalchemy import (event, create_engine, Column, Integer, String, Float, Boolean, DateTime,
                         ForeignKey, Text, JSON)
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
@@ -132,6 +132,7 @@ class Certificate(Base):
 
 class Audit(Base):  # append-only
     __tablename__ = "audit"
+    __table_args__ = {"implicit_returning": False}   # RLS lets everyone append but only oversight roles read: no INSERT ... RETURNING
     id = Column(Integer, primary_key=True); at = Column(DateTime, default=now)
     actor = Column(String); action = Column(String); entity = Column(String); detail = Column(JSON)
 
@@ -185,6 +186,7 @@ class Attachment(Base):
 
 class Notification(Base):
     __tablename__ = "notifications"
+    __table_args__ = {"implicit_returning": False}   # rows are created for other users, so the creator cannot read them back
     id = Column(Integer, primary_key=True); user_id = Column(Integer, ForeignKey("users.id"))
     kind = Column(String); message = Column(Text); ref = Column(String); dedupe = Column(String, unique=True)
     read = Column(Boolean, default=False); created = Column(DateTime, default=now)
@@ -209,6 +211,18 @@ def database_url():
     import os
     return normalise_url(os.environ.get("DATABASE_URL", "sqlite:///./app.db"))
 
+def _apply_ctx(session, connection):
+    if connection.dialect.name != "postgresql": return
+    from sqlalchemy import text
+    c = session.info.get("ctx") or {}
+    connection.execute(text("select set_config('app.role', :r, true), set_config('app.org_id', :o, true), set_config('app.uid', :u, true)"),
+                       {"r": c.get("role") or "", "o": str(c.get("org_id") or ""), "u": str(c.get("uid") or "")})
+
+def set_ctx(session, role, org_id=None, uid=None):
+    """Tell PostgreSQL row-level security who is asking. Applies to the open transaction and to every later one on this session."""
+    session.info["ctx"] = {"role": role, "org_id": org_id, "uid": uid}
+    if session.in_transaction(): _apply_ctx(session, session.connection())
+
 def make_session(url=None):
     import os
     url = normalise_url(url) if url else database_url()
@@ -222,4 +236,6 @@ def make_session(url=None):
     eng = create_engine(url, **kw)
     # SQLite (dev/tests) is created directly; other databases use Alembic migrations unless explicitly overridden.
     if url.startswith("sqlite") or os.environ.get("AUTO_CREATE_SCHEMA") == "1": Base.metadata.create_all(eng)
-    return sessionmaker(eng, expire_on_commit=False)
+    factory = sessionmaker(eng, expire_on_commit=False)
+    event.listen(factory, "after_begin", lambda session, tx, conn: _apply_ctx(session, conn))   # every new transaction gets the caller's context
+    return factory

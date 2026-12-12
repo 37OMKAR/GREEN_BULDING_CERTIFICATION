@@ -29,8 +29,15 @@ def c():
         os.environ["DATABASE_URL"] = normalise_url(pg)
         eng = create_engine(normalise_url(pg))
         with eng.begin() as cx: cx.execute(text("drop schema public cascade")); cx.execute(text("create schema public"))
-        eng.dispose(); command.upgrade(Config(str(pathlib.Path(__file__).parent.parent / "alembic.ini")), "head")
-        cl = TestClient(create_app(pg))
+        command.upgrade(Config(str(pathlib.Path(__file__).parent.parent / "alembic.ini")), "head")
+        app_url = os.environ.get("TEST_APP_DATABASE_URL")   # restricted role: row-level security applies to it
+        if app_url:
+            with eng.begin() as cx:
+                cx.execute(text("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='gb_app') THEN CREATE ROLE gb_app LOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$"))
+                for q in ("GRANT USAGE ON SCHEMA public TO gb_app", "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO gb_app",
+                          "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO gb_app"): cx.execute(text(q))
+        eng.dispose()
+        cl = TestClient(create_app(app_url or pg))
     else:
         cl = TestClient(create_app("sqlite:///:memory:"))
     cl.post("/bootstrap", json={"name": "Platform", "type": "platform"})
@@ -780,3 +787,69 @@ def test_csv_import(c):
 def test_ui_building_profile_wired(c):
     h = c.get("/ui").text
     for k in ("bprofile(", "saveNew(", "saveB(", "setStage(", "addFloor(", "profile_completeness", "Change history", "PATCH"): assert k in h
+
+rls_only = pytest.mark.skipif(not os.environ.get("TEST_APP_DATABASE_URL"), reason="needs TEST_APP_DATABASE_URL (restricted PostgreSQL role)")
+
+@rls_only
+def test_row_level_security_in_the_database(c):
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import DBAPIError
+    from app.models import normalise_url
+    a = H("admin@platform"); o = H("own@abc")
+    # org A (own@abc) has a full application; org B is a rival with its own building
+    b, aid, cr = setup_app(c)
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1")]
+    c.post(f"/applications/{aid}/evidence", json=dict(title="E", filename="a.pdf", content_base64=PDF("rls"), credit_ids=ids), headers=o)
+    c.post("/calculations", json=dict(building_id=b["id"], indicator="eui", inputs=dict(annual_kwh=1, area_m2=1)), headers=o)
+    c.get(f"/applications/{aid}/score", headers=o); assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 200      # creates status history + score rows
+    rival_org = c.post("/orgs", json={"name": "RLS Rival"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "rls@x", "role": "owner", "org_id": rival_org}, headers=a)
+    rb = c.post("/buildings", json=dict(name="Rival Tower", category="commercial", **LL(), built_up_area=5, floors=1), headers=H("rls@x")).json()
+    eng = create_engine(normalise_url(os.environ["TEST_APP_DATABASE_URL"]))
+    def q(role, org, sql, uid=None, **p):
+        with eng.begin() as cx:
+            cx.execute(text("select set_config('app.role',:r,true), set_config('app.org_id',:o,true), set_config('app.uid',:u,true)"),
+                       {"r": role, "o": str(org or ""), "u": str(uid or "")})
+            r = cx.execute(text(sql), p)
+            return r.rowcount if r.returns_rows is False else r.fetchall()
+    org_a = q("system", None, "select org_id from buildings where id=:i", i=b["id"])[0][0]
+    TENANT_TABLES = ["buildings", "applications", "assessments", "evidence", "evidence_versions", "calc_results", "building_ownership", "app_status_history", "score_versions"]
+    # 1. no context = no rows at all, whatever the query
+    for t in TENANT_TABLES + ["users", "orgs", "notifications", "audit", "certificates"]: assert q("", None, f"select count(*) from {t}")[0][0] == 0, t
+    # 2. org A sees its own data; the rival sees none of it, even with a query that has no WHERE clause
+    for t in TENANT_TABLES: assert q("owner", org_a, f"select count(*) from {t}")[0][0] > 0, t
+    assert q("owner", rival_org, "select count(*) from buildings")[0][0] == 1                                    # only its own building
+    assert q("owner", rival_org, "select count(*) from building_ownership")[0][0] == 1                           # only its own building's record
+    for t in [x for x in TENANT_TABLES if x not in ("buildings", "building_ownership")]: assert q("owner", rival_org, f"select count(*) from {t}")[0][0] == 0, t
+    assert q("owner", rival_org, "select count(*) from applications where id = :i", i=aid)[0][0] == 0
+    assert q("owner", rival_org, "select count(*) from users where org_id = :o", o=org_a)[0][0] == 0           # cannot even list the other org's users
+    # 3. writes across the boundary: updates and deletes touch nothing, inserts are refused
+    assert q("owner", rival_org, "update buildings set name='pwned' where id=:i", i=b["id"]) == 0
+    assert q("owner", rival_org, "delete from applications where id=:i", i=aid) == 0
+    with pytest.raises(DBAPIError, match="row-level security"):
+        q("owner", rival_org, "insert into buildings(code,name,category,org_id) values('X','steal','c',:o)", o=org_a)
+    assert q("system", None, "select name from buildings where id=:i", i=b["id"])[0][0] == "ABC Tower"
+    # 4. applicants cannot touch certificates, even their own
+    assert q("owner", org_a, "update certificates set status='Active'") == 0
+    with pytest.raises(DBAPIError, match="row-level security"):
+        q("owner", org_a, "insert into certificates(number, application_id, rating, status) values('FAKE-1', :a, 'Gold', 'Active')", a=aid)
+    # 5. staff read across organisations; writes are limited per table
+    assert q("assessor", None, "select count(*) from buildings")[0][0] == 2
+    assert q("assessor", None, "update buildings set name='staff edit' where id=:i", i=b["id"]) == 0          # profile edits are not an assessor power
+    assert q("assessor", None, "update applications set status=status where id=:i", i=aid) == 1               # assessment is
+    assert q("admin", None, "update buildings set name=name where id=:i", i=b["id"]) == 1
+    # 6. public verification role: certificates/buildings only, no evidence, users or audit
+    assert q("verify", None, "select count(*) from buildings")[0][0] == 2
+    for t in ("evidence", "users", "audit", "notifications", "calc_results"): assert q("verify", None, f"select count(*) from {t}")[0][0] == 0, t
+    # 7. notifications: only your own; audit: anyone appends, only oversight reads
+    uid_a = q("system", None, "select id from users where email='own@abc'")[0][0]; uid_r = q("system", None, "select id from users where email='rls@x'")[0][0]
+    q("assessor", None, "insert into notifications(user_id, kind, message, ref, dedupe, read, created) values(:u,'t','m','r','rls-test-1',false,now())", u=uid_a)
+    assert q("owner", org_a, "select count(*) from notifications where dedupe='rls-test-1'", uid=uid_a)[0][0] == 1
+    assert q("owner", rival_org, "select count(*) from notifications where dedupe='rls-test-1'", uid=uid_r)[0][0] == 0
+    assert q("owner", org_a, "insert into audit(actor,action,entity,detail) values('t','x','y','{}')") == 1
+    assert q("owner", org_a, "select count(*) from audit")[0][0] == 0 and q("admin", None, "select count(*) from audit")[0][0] > 0
+    # 8. reference data: readable by signed-in roles, writable by admin only
+    assert q("owner", org_a, "select count(*) from frameworks")[0][0] >= 1 and q("", None, "select count(*) from frameworks")[0][0] == 0
+    assert q("owner", org_a, "update frameworks set name='x'") == 0 and q("admin", None, "update frameworks set name=name") >= 1
+    # 9. the app role really is a plain role, so these guarantees are not bypassed
+    assert q("", None, "select rolsuper or rolbypassrls from pg_roles where rolname = current_user")[0][0] is False

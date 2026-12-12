@@ -40,7 +40,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Invite flow (ORG-002) | NOT STARTED | Admin creates users directly with a password; no email invite/accept |
 | Login, signed tokens, hashed passwords | DONE | |
 | Project teams, assignment/reassignment (ORG-004) | NOT STARTED | Access is by organisation, not per-project team |
-| Tenant isolation (ORG-005) | PARTIAL | App-layer checks, tested. Database row-level security not done |
+| Tenant isolation (ORG-005) | DONE | App-layer checks plus PostgreSQL row-level security (needs the app to connect as a non-superuser role). SQLite dev mode has app-layer checks only |
 | MFA (ORG-006), SSO (ORG-007) | NOT STARTED | |
 | In-app notifications (ORG-008) | PARTIAL | Only recertification/expiry reminders. No notices for assignments, observations, decisions. No email |
 | Subscription management | NOT STARTED | |
@@ -192,7 +192,7 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 1. ~~Evidence file storage, folders, expiry~~ (done).
 2. ~~Reject/withdraw/reinstate/revoke, observation threads, technical reviewer, workflow notifications~~ (done). Remaining here: SLA timers, appeals, email.
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
-4. Row-level security; MFA; token revocation; rate limiting; admin UI.
+4. ~~Row-level security~~ (done); MFA; token revocation; rate limiting; admin UI.
 5. Owner and portfolio dashboards, PDF/Excel reports.
 6. Meters/utility data and operations monitoring (Phase 3 start).
 7. Real framework content once the client names the standard.

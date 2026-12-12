@@ -18,10 +18,12 @@ def create_app(db_url=None):
 
     def user(authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
         email = None
+        set_ctx(s, "auth")        # may only look the user up; replaced by the user's own context below
         if authorization and authorization.startswith("Bearer "): email = read_token(authorization[7:])
         elif x_user and os.environ.get("ALLOW_DEV_HEADER") == "1": email = x_user  # dev/test only
         u = s.query(User).filter_by(email=email).first() if email else None
         if not u: raise HTTPException(401, "authentication required")
+        set_ctx(s, u.role, u.org_id, u.id)   # PostgreSQL row-level security now sees this user's organisation and role
         return u
 
     def need(u, *roles):
@@ -39,11 +41,13 @@ def create_app(db_url=None):
     class LoginIn(BaseModel): email: str; password: str
     @app.post("/bootstrap")  # prototype: create first admin
     def bootstrap(o: OrgIn, s=Depends(db)):
+        set_ctx(s, "system")
         if s.query(User).count(): raise HTTPException(409, "already bootstrapped")
         org = Org(name=o.name, type=o.type); s.add(org); s.flush()
         s.add(User(email="admin@platform", role="admin", org_id=org.id, password_hash=hash_pw(o.admin_password) if o.admin_password else None)); s.commit(); return {"org_id": org.id}
     @app.post("/login")
     def login(i: LoginIn, s=Depends(db)):
+        set_ctx(s, "auth")
         u = s.query(User).filter_by(email=i.email).first()
         if not u or not check_pw(i.password, u.password_hash): raise HTTPException(401, "invalid credentials")
         log(s, u.email, "login", f"user:{u.id}"); s.commit(); return {"token": make_token(u.email), "role": u.role}
@@ -587,6 +591,7 @@ def create_app(db_url=None):
         return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{num}.pdf"', "X-Content-Type-Options": "nosniff"})
     @app.get("/verify/{num}/qr.png")
     def cert_qr(num: str, s=Depends(db)):
+        set_ctx(s, "verify")
         c = s.query(Certificate).filter_by(number=num).first()
         if not c: raise HTTPException(404)
         b, ctx = cert_ctx(s, c)
@@ -642,8 +647,13 @@ def create_app(db_url=None):
 
     REMIND_DAYS = (180, 90, 30)
     def notify(s, user_id, kind, message, ref, dedupe):
-        if s.query(Notification).filter_by(dedupe=dedupe).first(): return False
-        s.add(Notification(user_id=user_id, kind=kind, message=message, ref=ref, dedupe=dedupe)); return True
+        # The unique key decides, not a lookup: under row-level security a user cannot see other people's notifications.
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with s.begin_nested():
+                s.add(Notification(user_id=user_id, kind=kind, message=message, ref=ref, dedupe=dedupe)); s.flush()
+            return True
+        except IntegrityError: return False
     @app.post("/admin/run-reminders")
     def run_reminders(today: str | None = None, u=Depends(user), s=Depends(db)):
         need(u, "admin")
@@ -700,6 +710,7 @@ def create_app(db_url=None):
 
     @app.get("/verify/{num}")  # public, no auth, no documents exposed
     def verify(num: str, sig: str | None = None, s=Depends(db)):
+        set_ctx(s, "verify")
         c = s.query(Certificate).filter_by(number=num).first()
         if not c: return {"valid": False}
         b, ctx = cert_ctx(s, c)
