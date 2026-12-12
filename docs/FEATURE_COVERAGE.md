@@ -50,19 +50,19 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Feature | Status | Note |
 |---|---|---|
 | Registration with generated ID (REG-001) | DONE | Duplicate flag included |
-| Wizard, drafts (REG-002) | NOT STARTED | Single endpoint; no draft/resume |
-| Fields: location, area, floors | PARTIAL | Missing: ownership type, developer, climate zone, elevation, plot/carpet/floor-wise/basement area, height, construction year, occupancy, systems (HVAC, STP, solar...) |
-| Digital passport (REG-003) | PARTIAL | Basic info + certification history. No energy/water/carbon/climate summary |
-| Campus, floors hierarchy (REG-004) | NOT STARTED | |
-| Ownership change history (REG-005) | NOT STARTED | |
-| CSV bulk import (REG-006) | NOT STARTED | |
+| Wizard, drafts (REG-002) | PARTIAL | One long form with validation and a completeness score; no step-by-step wizard or saved drafts (minimal registration can be completed later by editing) |
+| Profile fields | DONE | Ownership, developer, address, climate zone, elevation, plot/carpet/basement/floor-wise areas, height, year, occupancy, systems |
+| Digital passport (REG-003) | DONE | Profile, performance (latest per indicator, with basis), climate coverage, site area, open non-conformances, applications and certificates |
+| Campus, floors hierarchy (REG-004) | DONE | Campuses group buildings; floors with areas |
+| Ownership change history (REG-005) | DONE | Admin-only transfer, full history |
+| CSV bulk import (REG-006) | DONE | Dry run, row-level errors, 500 rows max |
 | Map view (REG-007) | NOT STARTED | Boundary is stored, but no map is drawn |
-| Edit building after creation | NOT STARTED | No update endpoint |
+| Edit building after creation | DONE | Field-level history; core fields lock during assessment |
 
 ### 03 Project lifecycle
 | Feature | Status | Note |
 |---|---|---|
-| Stage field (design, etc.) | PARTIAL | Stored on building; no transition endpoint or history (LIF-001) |
+| Stage field and transitions (LIF-001) | DONE | Four stages, history; moving backwards is admin-only with a reason |
 | Basis tags (estimate vs measured) (LIF-002) | DONE | On calculations and evidence |
 | Stage checklists (LIF-003) | NOT STARTED | |
 | Feasibility/pre-design assessment | NOT STARTED | |

@@ -23,6 +23,35 @@ class Building(Base):
     name = Column(String); category = Column(String); lat = Column(Float); lon = Column(Float)
     built_up_area = Column(Float); floors = Column(Integer); stage = Column(String, default="design")
     org_id = Column(Integer, ForeignKey("orgs.id")); created = Column(DateTime, default=now)
+    # --- extended profile (all optional so older records stay valid) ---
+    ownership_type = Column(String, nullable=True); developer_name = Column(String, nullable=True); use_type = Column(String, nullable=True)
+    address = Column(String, nullable=True); city = Column(String, nullable=True); district = Column(String, nullable=True)
+    state = Column(String, nullable=True); pin_code = Column(String, nullable=True); country = Column(String, default="IN")
+    climate_zone = Column(String, nullable=True); elevation_m = Column(Float, nullable=True)
+    plot_area = Column(Float, nullable=True); carpet_area = Column(Float, nullable=True); basement_area = Column(Float, nullable=True)
+    basement_levels = Column(Integer, nullable=True); height_m = Column(Float, nullable=True)
+    construction_year = Column(Integer, nullable=True); occupancy_capacity = Column(Integer, nullable=True)
+    systems = Column(JSON, nullable=True)  # hvac, lighting, water_supply, stp, rainwater_harvesting, solar_kwp, lifts, bms ...
+    campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
+
+class Campus(Base):
+    __tablename__ = "campuses"
+    id = Column(Integer, primary_key=True); org_id = Column(Integer, ForeignKey("orgs.id")); name = Column(String)
+
+class BuildingFloor(Base):
+    __tablename__ = "building_floors"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    label = Column(String); level = Column(Integer); area = Column(Float); use = Column(String, nullable=True)
+
+class BuildingChange(Base):  # append-only field-level history
+    __tablename__ = "building_changes"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    field = Column(String); old = Column(Text); new = Column(Text); by = Column(String); at = Column(DateTime, default=now)
+
+class BuildingOwnership(Base):  # append-only: who held the building and when
+    __tablename__ = "building_ownership"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    from_org_id = Column(Integer, nullable=True); to_org_id = Column(Integer); reason = Column(Text); by = Column(String); at = Column(DateTime, default=now)
 
 class Framework(Base):
     __tablename__ = "frameworks"

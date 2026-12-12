@@ -79,7 +79,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] 2b. Observation threads (append-only messages, due dates + overdue flag, close/reopen with reason, lock when closed, recommend/resubmit blocked while observations unresolved, notifications both ways); technical reviewer role + optional per-framework `requires_technical_review` step (assign reviewer with conflict/separation-of-duties checks, reviewer pass/return with notes, cannot be skipped); Alembic `0005` (backfills old observations into threads); UI thread + reviewer buttons (browser-tested)
 - [x] 2c. SECURITY FIX found while testing: application endpoints (detail, claims, submit, score, evidence, history) did not check the caller's organisation. `get_app` now enforces tenancy; assessors/reviewers only see applications assigned to them. Regression test added
 - [ ] 2d. Still open: SLA timers, appeals/reassessment, decision notifications for per-credit decisions, email delivery
-- [ ] 3. Full building profile fields + edit, passport summary, project teams, extra roles
+- [x] 3a. Building profile: ownership, developer, address/PIN, climate zone, plot/carpet/basement areas, height, year, occupancy, systems (typed keys), validation (`app/profile.py`), completeness % + missing list, edit with append-only field history (core fields lock during assessment), lifecycle stage endpoint with history (backwards = admin + reason), floors (area cannot exceed built-up), campuses, ownership transfer (admin only, history kept, old owner loses access), CSV bulk import (dry-run first, row report), near-coordinate duplicate check (25 m), richer passport (performance with basis, climate pending, open NCs, applications, certificates); building code now derived from id (was count+1, could collide); Alembic `0006` (+ ownership backfill); UI register form, profile page, stage buttons, floors, history (browser-tested)
+- [ ] 3b. Still open: project teams (per-project access), extra roles (contractor, facility manager, regulator, investor), per-credit evidence checklist, map view
 - [ ] 4. Row-level security, MFA, token revocation, rate limiting, admin UI
 - [ ] 5. Owner/portfolio dashboards, PDF/Excel reports
 - [ ] 6. Meters/utility data, operations monitoring
@@ -116,3 +117,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Evidence file storage + folders + expiry + migration 0003, 26 tests (25 on PG) | Pushed |
 | 2026-12-12 | Reject/withdraw/revoke/reinstate + status history + guards + migration 0004, 31 tests (30 on PG) | Pushed |
 | 2026-12-12 | Observation threads + technical reviewer + tenancy fix on application endpoints + migration 0005, 37 tests (36 on PG) | Pushed |
+| 2026-12-12 | Building profile, edit history, stage, floors, campuses, transfer, CSV import, passport + migration 0006, 47 tests (46 on PG) | Pushed |

@@ -9,6 +9,11 @@ FW.pop("_note")
 
 def H(e): return {"X-User": e}
 
+_ll = iter(range(1, 10_000))
+def LL():
+    """Distinct coordinates per building (buildings of one org within 25 m count as duplicates)."""
+    n = next(_ll); return dict(lat=10 + n * 0.01, lon=70 + n * 0.01)
+
 def PDF(tag):
     import base64
     return base64.b64encode(b"%PDF-1.4 evidence " + str(tag).encode()).decode()
@@ -92,7 +97,7 @@ def test_approval_and_verification(c):
 
 def test_rules(c):
     b, aid, cr = setup_app(c)
-    assert c.post("/buildings", json=dict(name="ABC Tower", category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=H("own@abc")).status_code == 409
+    assert c.post("/buildings", json=dict(name="ABC Tower", category="commercial", **LL(), built_up_area=1, floors=1), headers=H("own@abc")).status_code == 409
     assert c.put(f"/framework-versions/{c.vid}/credits/1", json={"name": "x"}, headers=H("admin@platform")).status_code == 409  # immutable
     assert c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 99}, headers=H("own@abc")).status_code == 422
     assert c.get("/audit", headers=H("own@abc")).status_code == 403
@@ -285,7 +290,7 @@ def issue_cert(c, validity_years):
     a = H("admin@platform"); fw = dict(FW, version="9.%d" % (validity_years or 0), validity_years=validity_years)
     vid = c.post("/frameworks", json=fw, headers=a).json()["version_id"]; c.post(f"/framework-versions/{vid}/publish", headers=a)
     o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
-    b = c.post("/buildings", json=dict(name="Val Tower %s" % validity_years, category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    b = c.post("/buildings", json=dict(name="Val Tower %s" % validity_years, category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()
     aid = c.post("/applications", json={"building_id": b["id"], "version_id": vid}, headers=o).json()["id"]
     cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
     for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
@@ -464,7 +469,7 @@ def test_ui_evidence_upload_wired(c):
 def to_ready(c, name_suffix="r"):
     """Drive a fresh application to 'Ready for approval' and return (building, aid, credit map)."""
     o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
-    b = c.post("/buildings", json=dict(name="Flow %s" % name_suffix, category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    b = c.post("/buildings", json=dict(name="Flow %s" % name_suffix, category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()
     aid = c.post("/applications", json={"building_id": b["id"], "version_id": c.vid}, headers=o).json()["id"]
     cr = {x["code"]: x for x in c.get(f"/framework-versions/{c.vid}", headers=o).json()["credits"]}
     for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
@@ -491,7 +496,7 @@ def test_reject_and_withdraw(c):
     h = c.get(f"/applications/{aid}/history", headers=o).json()
     assert [x["to"] for x in h][-1] == "Rejected" and h[-1]["by"] == "auth@cb" and h[-1]["reason"] == "Energy model not credible"
     # reject only from 'Ready for approval'
-    b2 = c.post("/buildings", json=dict(name="Early", category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    b2 = c.post("/buildings", json=dict(name="Early", category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()
     a2 = c.post("/applications", json={"building_id": b2["id"], "version_id": c.vid}, headers=o).json()["id"]
     assert c.post(f"/applications/{a2}/reject", json={"reason": "too early to reject"}, headers=au).status_code == 409
     # withdraw: applicant can, with reason; assessor is told; others cannot
@@ -555,7 +560,7 @@ def test_ui_reject_withdraw_revoke_wired(c):
 def under_review(c, vid, suffix):
     """Application on framework version vid, submitted, assigned to asr@cb, evidence accepted, all credits accepted. Status: Under review."""
     o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
-    b = c.post("/buildings", json=dict(name="Thread %s" % suffix, category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    b = c.post("/buildings", json=dict(name="Thread %s" % suffix, category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()
     aid = c.post("/applications", json={"building_id": b["id"], "version_id": vid}, headers=o).json()["id"]
     cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
     for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
@@ -656,3 +661,122 @@ def test_applications_are_tenant_isolated(c):
 def test_ui_threads_and_reviewer_wired(c):
     h = c.get("/ui").text
     for k in ("thread(", "postMsg(", "obsact(", "newObs(", "review/recommend", "review/return", "OVERDUE"): assert k in h
+
+FULL = dict(name="Full Tower", category="commercial", lat=19.07, lon=72.87, built_up_area=20000, floors=20, ownership_type="private", developer_name="ABC Developers",
+            address="1 Bandra Kurla Complex", city="Mumbai", district="Mumbai Suburban", state="Maharashtra", pin_code="400051", climate_zone="Warm and Humid",
+            plot_area=6000, carpet_area=15000, height_m=82.5, construction_year=2026, occupancy_capacity=2500, basement_levels=2, basement_area=3000,
+            systems=dict(hvac="water-cooled chillers", lighting="LED", stp=" 150 KLD", rainwater_harvesting=True, solar_kwp=250, lifts=8, bms=True))
+
+def test_building_full_profile_and_passport(c):
+    o = H("own@abc")
+    r = c.post("/buildings", json=FULL, headers=o).json()
+    assert r["profile_completeness"] == 100 and r["code"] == "GB-%d-%05d" % (_dt.date.today().year, r["id"])
+    b = c.get(f"/buildings/{r['id']}", headers=o).json()
+    assert b["city"] == "Mumbai" and b["systems"]["solar_kwp"] == 250 and b["missing_fields"] == []
+    # validation
+    bad = lambda **kw: c.post("/buildings", json=dict(FULL, name="Bad %s" % list(kw)[0], **LL(), **{k: v for k, v in kw.items()}), headers=o).status_code
+    assert bad(pin_code="12345") == 422 and bad(climate_zone="Tropical") == 422 and bad(carpet_area=99999) == 422
+    assert bad(construction_year=1500) == 422 and bad(ownership_type="mine") == 422 and bad(floors=0) == 422
+    assert bad(systems={"bms": "yes"}) == 422 and bad(systems={"flux_capacitor": 1}) == 422 and bad(height_m=-3) == 422
+    # near-coordinate duplicate (same org, <25 m, different name)
+    near = dict(FULL, name="Neighbour", lat=19.07005, lon=72.87005)
+    assert c.post("/buildings", json=near, headers=o).status_code == 409
+    assert c.post("/buildings", json=near, params={"force": "true"}, headers=o).status_code == 200
+    # old minimal registration still works and reports what is missing
+    m = c.post("/buildings", json=dict(name="Minimal", category="commercial", **LL(), built_up_area=100, floors=2), headers=o).json()
+    assert 0 < m["profile_completeness"] < 100
+    p = c.get(f"/buildings/{m['id']}/passport", headers=o).json()
+    assert "city" in p["missing_fields"] and p["performance"] == "pending" and len(p["climate"]["hazards_pending"]) == 8 and p["applications"] == []
+
+def test_building_edit_history_and_locks(c):
+    o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    assert c.patch(f"/buildings/{bid}", json={"city": "Mumbai", "height_m": 60}, headers=o).json()["changed"] == ["city", "height_m"]
+    assert c.patch(f"/buildings/{bid}", json={"city": "Mumbai"}, headers=o).json()["changed"] == []                       # no-op
+    assert c.patch(f"/buildings/{bid}", json={"code": "HACK"}, headers=o).status_code == 422                               # not editable
+    assert c.patch(f"/buildings/{bid}", json={"org_id": 99}, headers=o).status_code == 422
+    assert c.patch(f"/buildings/{bid}", json={"pin_code": "abc"}, headers=o).status_code == 422
+    assert c.patch(f"/buildings/{bid}", json={"carpet_area": 99999999}, headers=o).status_code == 422                       # exceeds built-up area
+    assert c.patch(f"/buildings/{bid}", json={"city": "X"}, headers=H("asr@cb")).status_code == 403
+    ch = c.get(f"/buildings/{bid}/changes", headers=o).json()
+    assert [(x["field"], x["old"], x["new"]) for x in ch] == [("city", None, "Mumbai"), ("height_m", None, 60)] and ch[0]["by"] == "own@abc"
+    # core fields lock while an application is under assessment; other fields do not
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1")]
+    c.post(f"/applications/{aid}/evidence", json=dict(title="E", filename="a.pdf", content_base64=PDF("lock"), credit_ids=ids), headers=o)
+    assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
+    assert c.patch(f"/buildings/{bid}", json={"built_up_area": 5}, headers=o).status_code == 409
+    assert c.patch(f"/buildings/{bid}", json={"category": "residential"}, headers=o).status_code == 409
+    assert c.patch(f"/buildings/{bid}", json={"developer_name": "ABC Ltd"}, headers=o).status_code == 200
+    c.post(f"/applications/{aid}/withdraw", json={"reason": "unlock for edit"}, headers=o)
+    assert c.patch(f"/buildings/{bid}", json={"built_up_area": 19000}, headers=o).status_code == 200
+    # other org cannot edit or read
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival8"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r8@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.patch(f"/buildings/{bid}", json={"city": "Pune"}, headers=H("r8@x")).status_code == 404
+    assert c.get(f"/buildings/{bid}/changes", headers=H("r8@x")).status_code == 404
+
+def test_lifecycle_stage_transitions(c):
+    o = H("own@abc"); a = H("admin@platform"); b, aid, cr = setup_app(c); bid = b["id"]
+    assert c.post(f"/buildings/{bid}/stage", json={"stage": "design"}, headers=o).status_code == 409                       # already
+    assert c.post(f"/buildings/{bid}/stage", json={"stage": "bogus"}, headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/stage", json={"stage": "construction"}, headers=o).json()["stage"] == "construction"
+    assert c.post(f"/buildings/{bid}/stage", json={"stage": "design", "reason": "went back"}, headers=o).status_code == 403   # backwards needs admin
+    assert c.post(f"/buildings/{bid}/stage", json={"stage": "design"}, headers=a).status_code == 422                          # and a reason
+    assert c.post(f"/buildings/{bid}/stage", json={"stage": "design", "reason": "design revision"}, headers=a).json()["stage"] == "design"
+    assert [x["new"] for x in c.get(f"/buildings/{bid}/changes", headers=o).json() if x["field"] == "stage"] == ["construction", "design"]
+
+def test_floors_and_campus(c):
+    o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]                       # built-up area 20000
+    assert c.post(f"/buildings/{bid}/floors", json=dict(label="Ground", level=0, area=1000, use="Lobby"), headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/floors", json=dict(label="Ground again", level=0, area=10), headers=o).status_code == 409
+    assert c.post(f"/buildings/{bid}/floors", json=dict(label="Neg", level=1, area=-5), headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/floors", json=dict(label="Huge", level=1, area=999999), headers=o).status_code == 422     # more than the building
+    assert [f["label"] for f in c.get(f"/buildings/{bid}/floors", headers=o).json()] == ["Ground"]
+    cid = c.post("/campuses", json={"name": "BKC Campus"}, headers=o).json()["id"]
+    b2 = c.post("/buildings", json=dict(name="Second", category="commercial", **LL(), built_up_area=500, floors=3), headers=o).json()
+    for x in (bid, b2["id"]): assert c.post(f"/buildings/{x}/campus", params={"campus_id": cid}, headers=o).status_code == 200
+    cp = c.get(f"/campuses/{cid}", headers=o).json()
+    assert len(cp["buildings"]) == 2 and cp["total_built_up_area"] == 20500
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival9"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r9@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.get(f"/campuses/{cid}", headers=H("r9@x")).status_code == 404
+    assert c.post(f"/buildings/{bid}/campus", params={"campus_id": cid}, headers=H("r9@x")).status_code == 404
+
+def test_ownership_transfer(c):
+    o = H("own@abc"); a = H("admin@platform"); b, aid, cr = setup_app(c); bid = b["id"]
+    org = c.post("/orgs", json={"name": "New Owner Ltd"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "new@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.post(f"/buildings/{bid}/transfer", json={"to_org_id": org, "reason": "Sold to New Owner"}, headers=o).status_code == 403      # owners cannot give away
+    assert c.post(f"/buildings/{bid}/transfer", json={"to_org_id": org, "reason": "no"}, headers=a).status_code == 422
+    assert c.post(f"/buildings/{bid}/transfer", json={"to_org_id": 9999, "reason": "Sold to nobody"}, headers=a).status_code == 404
+    assert c.post(f"/buildings/{bid}/transfer", json={"to_org_id": org, "reason": "Sold to New Owner"}, headers=a).status_code == 200
+    assert c.get(f"/buildings/{bid}", headers=o).status_code == 404                                                                       # old owner loses access
+    assert c.get(f"/buildings/{bid}", headers=H("new@x")).status_code == 200
+    assert c.get(f"/applications/{aid}", headers=H("new@x")).status_code == 200                                                         # history travels with the building
+    h = c.get(f"/buildings/{bid}/ownership-history", headers=H("new@x")).json()
+    assert [(x["from_org_id"], x["to_org_id"]) for x in h][-1] == (h[-1]["from_org_id"], org) and len(h) == 2 and h[0]["reason"] == "registered"
+    assert "building_transferred" in notes(c, "new@x")
+    assert c.post(f"/buildings/{bid}/transfer", json={"to_org_id": org, "reason": "Again for no reason"}, headers=a).status_code == 409
+
+def test_csv_import(c):
+    o = H("own@abc")
+    csv_text = ("name,category,lat,lon,built_up_area,floors,city,pin_code\n"
+                "Imp A,commercial,20.1,71.1,1000,5,Mumbai,400001\n"
+                "Imp B,commercial,20.2,71.2,2000,6,Pune,411001\n"
+                "Imp A,commercial,20.3,71.3,10,1,X,400001\n"          # duplicate name in file
+                "Imp C,commercial,95,71.4,10,1,X,400001\n"            # bad latitude
+                "Imp D,commercial,20.5,71.5,10,1,X,12\n")             # bad PIN
+    dry = c.post("/buildings/import", json={"csv_text": csv_text}, headers=o).json()
+    assert dry["dry_run"] and dry["valid"] == 2 and dry["invalid"] == 3 and dry["created"] == 0
+    assert [r["row"] for r in dry["rows"] if not r["ok"]] == [4, 5, 6] and "duplicate" in dry["rows"][2]["error"]
+    assert len(c.get("/buildings", headers=o).json()) == 0                                                                                # dry run changed nothing
+    real = c.post("/buildings/import", json={"csv_text": csv_text, "commit": True}, headers=o).json()
+    assert real["created"] == 2 and all(r["code"].startswith("GB-") for r in real["rows"] if r["ok"])
+    assert c.post("/buildings/import", json={"csv_text": csv_text, "commit": True}, headers=o).json()["created"] == 0               # rerun: names exist
+    assert c.post("/buildings/import", json={"csv_text": "name,category\nx,y\n"}, headers=o).status_code == 422                       # missing columns
+    assert c.post("/buildings/import", json={"csv_text": ""}, headers=o).status_code == 422
+    assert c.post("/buildings/import", json={"csv_text": csv_text}, headers=H("asr@cb")).status_code == 403
+    assert c.post("/buildings/import", json={"csv_text": "name,category,lat,lon,built_up_area,floors,evil\nZ,c,1,1,1,1,x\n"}, headers=o).json()["invalid"] == 1   # unknown column
+
+def test_ui_building_profile_wired(c):
+    h = c.get("/ui").text
+    for k in ("bprofile(", "saveNew(", "saveB(", "setStage(", "addFloor(", "profile_completeness", "Change history", "PATCH"): assert k in h

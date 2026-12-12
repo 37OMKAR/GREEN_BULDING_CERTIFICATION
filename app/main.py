@@ -92,25 +92,170 @@ def create_app(db_url=None):
                 "credits": [{"id": c.id, "code": c.code, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]}
 
     # ---- buildings (REG) ----
+    from . import profile as PR
     class BIn(BaseModel):
         name: str; category: str; lat: float; lon: float; built_up_area: float; floors: int; stage: str = "design"
+        ownership_type: str | None = None; developer_name: str | None = None; use_type: str | None = None
+        address: str | None = None; city: str | None = None; district: str | None = None; state: str | None = None; pin_code: str | None = None
+        country: str = "IN"; climate_zone: str | None = None; elevation_m: float | None = None
+        plot_area: float | None = None; carpet_area: float | None = None; basement_area: float | None = None; basement_levels: int | None = None
+        height_m: float | None = None; construction_year: int | None = None; occupancy_capacity: int | None = None; systems: dict | None = None
+    def b_dict(b): return {f: getattr(b, f) for f in list(PR.EDITABLE) + ["stage"]}
+    def create_building(s, u, data, force=False):
+        try: PR.validate(data)
+        except PR.ProfileError as e: raise HTTPException(422, str(e))
+        dup = s.query(Building).filter_by(org_id=u.org_id, name=data["name"]).first()
+        if not dup:
+            for o in s.query(Building).filter_by(org_id=u.org_id):
+                if o.lat is not None and PR.metres(o.lat, o.lon, data["lat"], data["lon"]) < 25: dup = o; break
+        if dup and not force: raise HTTPException(409, f"possible duplicate of {dup.code} (same name or within 25 m); resubmit with force=true")
+        x = Building(**data, org_id=u.org_id, code="PENDING"); s.add(x); s.flush(); x.code = f"GB-{dt.datetime.now().year}-{x.id:05d}"
+        s.add(BuildingOwnership(building_id=x.id, from_org_id=None, to_org_id=u.org_id, reason="registered", by=u.email))
+        log(s, u.email, "building.register", x.code); return x
     @app.post("/buildings")
     def mk_b(b: BIn, force: bool = False, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant")
-        dup = s.query(Building).filter_by(org_id=u.org_id, name=b.name).first()
-        if dup and not force: raise HTTPException(409, f"possible duplicate of {dup.code}; resubmit with force=true")
-        n = s.query(Building).count() + 1
-        x = Building(**b.model_dump(), org_id=u.org_id, code=f"GB-{dt.datetime.now().year}-{n:05d}")
-        s.add(x); s.flush(); log(s, u.email, "building.register", x.code); s.commit(); return {"id": x.id, "code": x.code}
-    @app.get("/buildings/{bid}/passport")
-    def passport(bid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); x = create_building(s, u, b.model_dump(), force); s.commit()
+        pct, missing = PR.completeness(b_dict(x)); return {"id": x.id, "code": x.code, "profile_completeness": pct}
+    def get_b(s, u, bid):
         b = s.get(Building, bid)
         if not b: raise HTTPException(404)
-        own(s, u, b)
-        certs = (s.query(Certificate).join(Application, Certificate.application_id == Application.id)
-                 .filter(Application.building_id == bid).all())
+        own(s, u, b); return b
+    LOCKED_FIELDS = {"built_up_area", "category", "floors", "lat", "lon", "plot_area"}
+    ACTIVE_APP = ("Submitted", "Under review", "Clarification requested", "Technical review", "Ready for approval")
+    @app.patch("/buildings/{bid}")
+    def edit_b(bid: int, changes: dict, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); b = get_b(s, u, bid)
+        bad = [k for k in changes if k not in PR.EDITABLE]
+        if bad: raise HTTPException(422, f"cannot edit: {sorted(bad)} (stage, ownership and ids have dedicated endpoints)")
+        try: PR.validate(changes, b_dict(b))
+        except PR.ProfileError as e: raise HTTPException(422, str(e))
+        diff = {k: v for k, v in changes.items() if getattr(b, k) != v}
+        if not diff: return {"changed": []}
+        if LOCKED_FIELDS & set(diff) and s.query(Application).filter(Application.building_id == bid, Application.status.in_(ACTIVE_APP)).count():
+            raise HTTPException(409, f"core fields {sorted(LOCKED_FIELDS & set(diff))} are locked while an application is under assessment")
+        for k, v in diff.items():
+            s.add(BuildingChange(building_id=bid, field=k, old=json.dumps(getattr(b, k)), new=json.dumps(v), by=u.email)); setattr(b, k, v)
+        log(s, u.email, "building.edit", b.code, {"fields": sorted(diff)}); s.commit(); return {"changed": sorted(diff)}
+    @app.get("/buildings/{bid}/changes")
+    def b_changes(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid)
+        return [{"field": c.field, "old": json.loads(c.old), "new": json.loads(c.new), "by": c.by, "at": str(c.at)} for c in s.query(BuildingChange).filter_by(building_id=bid).order_by(BuildingChange.id)]
+    class StageIn(BaseModel): stage: str; reason: str = ""
+    @app.post("/buildings/{bid}/stage")
+    def set_stage(bid: int, i: StageIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid)
+        if i.stage not in PR.STAGES: raise HTTPException(422, f"stage must be one of {PR.STAGES}")
+        cur = b.stage if b.stage in PR.STAGES else "design"
+        if i.stage == cur: raise HTTPException(409, f"already in stage {cur}")
+        if PR.STAGES.index(i.stage) < PR.STAGES.index(cur) and u.role != "admin": raise HTTPException(403, "moving a building back a lifecycle stage needs an administrator")
+        if len(i.reason.strip()) < 5 and PR.STAGES.index(i.stage) < PR.STAGES.index(cur): raise HTTPException(422, "a reason is required to move backwards")
+        s.add(BuildingChange(building_id=bid, field="stage", old=json.dumps(b.stage), new=json.dumps(i.stage), by=u.email)); b.stage = i.stage
+        log(s, u.email, "building.stage", b.code, {"to": i.stage, "reason": i.reason}); s.commit(); return {"stage": b.stage}
+    # floors and campuses
+    class FloorIn(BaseModel): label: str; level: int; area: float; use: str | None = None
+    @app.post("/buildings/{bid}/floors")
+    def add_floor(bid: int, f: FloorIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); b = get_b(s, u, bid)
+        if f.area <= 0 or not f.label.strip(): raise HTTPException(422, "label and a positive area are required")
+        if s.query(BuildingFloor).filter_by(building_id=bid, level=f.level).first(): raise HTTPException(409, f"level {f.level} already exists")
+        total = sum(x.area for x in s.query(BuildingFloor).filter_by(building_id=bid)) + f.area
+        if b.built_up_area and total > b.built_up_area * 1.0001: raise HTTPException(422, f"floor areas ({total:.0f}) would exceed the building's built-up area ({b.built_up_area:.0f})")
+        x = BuildingFloor(building_id=bid, **f.model_dump()); s.add(x); s.flush(); log(s, u.email, "floor.add", b.code); s.commit(); return {"id": x.id}
+    @app.get("/buildings/{bid}/floors")
+    def list_floors(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid)
+        return [{"id": f.id, "label": f.label, "level": f.level, "area": f.area, "use": f.use} for f in s.query(BuildingFloor).filter_by(building_id=bid).order_by(BuildingFloor.level)]
+    class CampusIn(BaseModel): name: str
+    @app.post("/campuses")
+    def mk_campus(c: CampusIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); x = Campus(org_id=u.org_id, name=c.name.strip()); s.add(x); s.flush(); log(s, u.email, "campus.create", f"campus:{x.id}"); s.commit(); return {"id": x.id}
+    @app.post("/buildings/{bid}/campus")
+    def set_campus(bid: int, campus_id: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); b = get_b(s, u, bid); c = s.get(Campus, campus_id)
+        if not c or c.org_id != b.org_id: raise HTTPException(404, "campus")
+        b.campus_id = campus_id; s.add(BuildingChange(building_id=bid, field="campus_id", old="null", new=json.dumps(campus_id), by=u.email)); s.commit(); return {"ok": True}
+    @app.get("/campuses/{cid}")
+    def get_campus(cid: int, u=Depends(user), s=Depends(db)):
+        c = s.get(Campus, cid)
+        if not c or (u.role in ("owner", "consultant") and c.org_id != u.org_id): raise HTTPException(404)
+        bs = s.query(Building).filter_by(campus_id=cid).all()
+        return {"id": c.id, "name": c.name, "buildings": [{"id": b.id, "code": b.code, "name": b.name} for b in bs], "total_built_up_area": sum(b.built_up_area or 0 for b in bs)}
+    # ownership transfer (platform admin only, to prevent hijacking a building)
+    class TransferIn(BaseModel): to_org_id: int; reason: str
+    @app.post("/buildings/{bid}/transfer")
+    def transfer(bid: int, t: TransferIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        if len(t.reason.strip()) < 5: raise HTTPException(422, "a reason is required")
+        if not s.get(Org, t.to_org_id): raise HTTPException(404, "target organisation")
+        if t.to_org_id == b.org_id: raise HTTPException(409, "building already belongs to that organisation")
+        s.add(BuildingOwnership(building_id=bid, from_org_id=b.org_id, to_org_id=t.to_org_id, reason=t.reason.strip(), by=u.email))
+        b.org_id, b.campus_id = t.to_org_id, None
+        for usr in org_users(s, t.to_org_id): notify(s, usr.id, "building_transferred", f"Building {b.code} ({b.name}) was transferred to your organisation.", b.code, f"xfer:{b.id}:{t.to_org_id}:{usr.id}:{s.query(BuildingOwnership).filter_by(building_id=bid).count()}")
+        log(s, u.email, "building.transfer", b.code, {"to": t.to_org_id}); s.commit(); return {"org_id": b.org_id}
+    @app.get("/buildings/{bid}/ownership-history")
+    def own_hist(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid)
+        return [{"from_org_id": o.from_org_id, "to_org_id": o.to_org_id, "reason": o.reason, "by": o.by, "at": str(o.at)} for o in s.query(BuildingOwnership).filter_by(building_id=bid).order_by(BuildingOwnership.id)]
+    # CSV bulk import: dry run by default
+    class ImportIn(BaseModel): csv_text: str; commit: bool = False; force: bool = False
+    @app.post("/buildings/import")
+    def import_csv(i: ImportIn, u=Depends(user), s=Depends(db)):
+        import csv, io
+        need(u, "owner", "consultant")
+        if len(i.csv_text) > 1_000_000: raise HTTPException(413, "file too large (1 MB max)")
+        rows = list(csv.DictReader(io.StringIO(i.csv_text)))
+        if not rows: raise HTTPException(422, "no rows found (a header row is required)")
+        if len(rows) > 500: raise HTTPException(422, "at most 500 rows per import")
+        need_cols = {"name", "category", "lat", "lon", "built_up_area", "floors"}
+        missing = need_cols - set(rows[0].keys())
+        if missing: raise HTTPException(422, f"missing columns: {sorted(missing)}")
+        ints = {"floors", "basement_levels", "construction_year", "occupancy_capacity"}; floats = {"lat", "lon", "built_up_area", "plot_area", "carpet_area", "basement_area", "height_m", "elevation_m"}
+        report, seen, created = [], set(), 0
+        for n, r in enumerate(rows, start=2):
+            data, err = {}, None
+            try:
+                for k, v in r.items():
+                    if k is None or v is None or v.strip() == "": continue
+                    if k not in PR.EDITABLE | {"stage"}: raise ValueError(f"unknown column '{k}'")
+                    data[k] = int(v) if k in ints else float(v) if k in floats else v.strip()
+                for k in need_cols:
+                    if k not in data: raise ValueError(f"{k} is required")
+                PR.validate(data)
+                if data["name"].lower() in seen: raise ValueError("duplicate name inside this file")
+                if s.query(Building).filter_by(org_id=u.org_id, name=data["name"]).first() and not i.force: raise ValueError("a building with this name already exists")
+            except (ValueError, PR.ProfileError) as e: err = str(e)
+            if err: report.append({"row": n, "name": r.get("name"), "ok": False, "error": err}); continue
+            seen.add(data["name"].lower())
+            if i.commit:
+                x = Building(**data, org_id=u.org_id, code="PENDING"); s.add(x); s.flush(); x.code = f"GB-{dt.datetime.now().year}-{x.id:05d}"
+                s.add(BuildingOwnership(building_id=x.id, from_org_id=None, to_org_id=u.org_id, reason="bulk import", by=u.email)); created += 1
+                report.append({"row": n, "name": data["name"], "ok": True, "code": x.code})
+            else: report.append({"row": n, "name": data["name"], "ok": True})
+        if i.commit: log(s, u.email, "building.import", "bulk", {"created": created}); s.commit()
+        return {"dry_run": not i.commit, "valid": sum(1 for x in report if x["ok"]), "invalid": sum(1 for x in report if not x["ok"]), "created": created, "rows": report}
+    @app.get("/buildings/{bid}")
+    def get_building(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); d = b_dict(b); pct, missing = PR.completeness(d)
+        return {"id": b.id, "code": b.code, "org_id": b.org_id, "campus_id": b.campus_id, **d, "profile_completeness": pct, "missing_fields": missing}
+    @app.get("/buildings/{bid}/passport")
+    def passport(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); d = b_dict(b); pct, missing = PR.completeness(d)
+        certs = (s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.building_id == bid).order_by(Certificate.id).all())
+        latest = {}
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): latest[r.indicator] = r      # newest per indicator
+        hazards = s.query(ClimateIndicator).filter_by(building_id=bid).all(); assessed = sorted({h.hazard for h in hazards})
+        bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first()
+        apps = s.query(Application).filter_by(building_id=bid).order_by(Application.id).all()
         return {"building_id": b.code, "name": b.name, "category": b.category, "area": b.built_up_area, "stage": b.stage,
-                "certification_history": [{"number": c.number, "rating": c.rating, "status": c.status} for c in certs]}
+                "location": {"city": b.city, "state": b.state, "country": b.country, "lat": b.lat, "lon": b.lon, "climate_zone": b.climate_zone},
+                "profile_completeness": pct, "missing_fields": missing,
+                "performance": {k: {"value": v.value, "unit": v.unit, "basis": v.basis, "period": v.period} for k, v in latest.items()} or "pending",
+                "climate": {"hazards_assessed": assessed, "hazards_pending": sorted(set(["flood", "heat", "cyclone", "coastal", "landslide", "water_stress", "air_quality", "biodiversity"]) - set(assessed))},
+                "site_area_m2": round(bnd.area_m2, 1) if bnd else None,
+                "open_non_conformances": s.query(NonConformance).filter(NonConformance.building_id == bid, NonConformance.status != "Verified closed").count(),
+                "applications": [{"id": a.id, "status": a.status, "version_id": a.version_id} for a in apps],
+                "certification_history": [{"number": c.number, "rating": c.rating, "status": c.status, "valid_until": c.valid_until} for c in certs]}
 
     # ---- applications (WFL) ----
     class AppIn(BaseModel): building_id: int; version_id: int

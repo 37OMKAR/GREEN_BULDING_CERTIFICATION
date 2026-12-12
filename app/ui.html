@@ -29,11 +29,35 @@ async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.leng
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
 // ---- dashboard ----
 async function dash(){const bs=await api('/buildings'),as=await api('/applications');
- $('out').innerHTML='<h3>Buildings</h3>'+(bs||[]).map(b=>`<div class=card><b>${esc(b.name)}</b> <span class=tag>${esc(b.code)}</span> <small>${esc(b.category)} / ${esc(b.stage)}</small></div>`).join('')
+ $('out').innerHTML='<h3>Buildings</h3>'+(bs||[]).map(b=>`<div class=card onclick="bprofile(${b.id})" style="cursor:pointer"><b>${esc(b.name)}</b> <span class=tag>${esc(b.code)}</span> <small>${esc(b.category)} / ${esc(b.stage)}</small></div>`).join('')
  +'<button onclick="newB()">+ Register building</button><h3>Applications</h3>'
  +(as||[]).map(a=>`<div class=card onclick="open_(${a.id})"><b>#${a.id} ${esc(a.building)}</b> <span class=tag>${esc(a.status)}</span></div>`).join('')}
-async function newB(){const name=prompt('Building name');if(!name)return;
- await api('/buildings','POST',{name,category:'commercial',lat:19.07,lon:72.87,built_up_area:20000,floors:20});dash()}
+const NUMF=['lat','lon','built_up_area','floors','plot_area','carpet_area','height_m','construction_year','occupancy_capacity','elevation_m','basement_area','basement_levels'];
+const PF=[['name','Name'],['category','Category (commercial, residential...)'],['lat','Latitude'],['lon','Longitude'],['built_up_area','Built-up area m²'],['floors','Floors'],['ownership_type','Ownership'],['developer_name','Developer'],['use_type','Use'],['address','Address'],['city','City'],['district','District'],['state','State'],['pin_code','PIN code'],['climate_zone','Climate zone'],['plot_area','Plot area m²'],['carpet_area','Carpet area m²'],['height_m','Height m'],['construction_year','Construction year'],['occupancy_capacity','Occupancy'],['elevation_m','Elevation m'],['basement_area','Basement area m²'],['basement_levels','Basement levels']];
+const OWN=['','private','government','public_private','cooperative','trust','other'],CZ=['','Composite','Hot and Dry','Warm and Humid','Moderate','Cold'];
+function pfield(k,l,v){const val=v??'';if(k=='ownership_type')return `<label>${l}</label><select id="p_${k}">${OWN.map(o=>`<option ${o==val?'selected':''}>${o}</option>`).join('')}</select>`;
+ if(k=='climate_zone')return `<label>${l}</label><select id="p_${k}">${CZ.map(o=>`<option ${o==val?'selected':''}>${o}</option>`).join('')}</select>`;
+ return `<label>${l}</label><input id="p_${k}" value="${esc(val)}" ${NUMF.includes(k)?'inputmode=decimal':''}>`}
+function readForm(){const d={};PF.forEach(([k])=>{const v=$('p_'+k).value.trim();if(v==='')return;d[k]=NUMF.includes(k)?Number(v):v});return d}
+function newB(){$('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>Register building</h3><div class=card>${PF.map(([k,l])=>pfield(k,l,k=='category'?'commercial':'')).join('')}<br><button onclick="saveNew()">Register</button></div>`}
+async function saveNew(force){const d=readForm();let r=await fetch('/buildings'+(force?'?force=true':''),{method:'POST',headers:{'Authorization':'Bearer '+window.tok,'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json().catch(()=>({}));
+ if(r.status==409&&confirm(j.detail+'\n\nRegister anyway?'))return saveNew(true);if(!r.ok){if(r.status!=409)alert(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail));return}bprofile(j.id)}
+async function bprofile(id){const b=await api('/buildings/'+id),p=await api(`/buildings/${id}/passport`),fl=await api(`/buildings/${id}/floors`)||[],ch=await api(`/buildings/${id}/changes`)||[];if(!b||!p)return;
+ const perf=typeof p.performance==='string'?'<small>pending</small>':Object.entries(p.performance).map(([k,v])=>`<div><small>${esc(k)}: <b>${(+v.value).toFixed(2)} ${esc(v.unit)}</b> <span class=tag>${esc(v.basis)}</span></small></div>`).join('');
+ $('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>${esc(b.name)} <span class=tag>${esc(b.code)}</span> <span class=tag>${esc(b.stage)}</span></h3>
+ <div class=card><b>Profile ${b.profile_completeness}% complete</b><div style="background:#ddd;border-radius:6px;height:8px"><div style="width:${b.profile_completeness}%;background:#1f6f4a;height:8px;border-radius:6px"></div></div>
+ ${b.missing_fields.length?`<small>Missing: ${b.missing_fields.map(esc).join(', ')}</small>`:''}</div>
+ <div class=card><b>Passport</b><br>${perf}<br><small>Climate hazards assessed: ${p.climate.hazards_assessed.length}/8 · Open non-conformances: ${p.open_non_conformances} · Site area: ${p.site_area_m2??'n/a'} m²</small><br>
+ <small>Certificates: ${p.certification_history.map(c=>esc(c.number)+' '+esc(c.rating)+' ('+esc(c.status)+')').join('; ')||'none'}</small></div>
+ <div class=card><b>Lifecycle stage</b><br>${['pre_design','design','construction','operation'].map(s=>`<button ${s==b.stage?'disabled':''} onclick="setStage(${id},'${s}')">${s}</button>`).join('')}</div>
+ <div class=card><b>Edit profile</b>${PF.map(([k,l])=>pfield(k,l,b[k])).join('')}<br><button onclick="saveB(${id})">Save changes</button></div>
+ <div class=card><b>Floors</b>${fl.map(f=>`<div><small>L${f.level} ${esc(f.label)} · ${f.area} m² ${esc(f.use||'')}</small></div>`).join('')||'<small>none</small>'}<br>
+ <input id=fl_l placeholder=label size=8><input id=fl_n type=number placeholder=level size=5><input id=fl_a type=number placeholder="area m²" size=8><button onclick="addFloor(${id})">Add</button></div>
+ <div class=card><b>Change history</b>${ch.map(c=>`<div><small>${esc(c.at.slice(0,16))} ${esc(c.by)}: <b>${esc(c.field)}</b> ${esc(JSON.stringify(c.old))} → ${esc(JSON.stringify(c.new))}</small></div>`).join('')||'<small>none</small>'}</div>`}
+async function saveB(id){const d=readForm();const r=await api('/buildings/'+id,'PATCH',d);if(r){alert(r.changed.length?'Saved: '+r.changed.join(', '):'No changes');bprofile(id)}}
+async function setStage(id,s){let reason='';const r0=await api('/buildings/'+id);if(['pre_design','design','construction','operation'].indexOf(s)<['pre_design','design','construction','operation'].indexOf(r0.stage))reason=prompt('Reason for moving back (admin only)')||'';
+ const r=await api(`/buildings/${id}/stage`,'POST',{stage:s,reason});if(r)bprofile(id)}
+async function addFloor(id){const r=await api(`/buildings/${id}/floors`,'POST',{label:$('fl_l').value,level:+$('fl_n').value,area:+$('fl_a').value});if(r)bprofile(id)}
 async function open_(id){const a=await api('/applications/'+id);if(!a)return;const evs=await api(`/applications/${id}/evidence`)||[];const hist=await api(`/applications/${id}/history`)||[];const obsl=await api(`/applications/${id}/observations`)||[];
  $('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>Application #${a.id} <span class=tag>${esc(a.status)}</span></h3>`
  +a.credits.map(c=>`<div class=card><b>${esc(c.code)}</b> ${esc(c.name)} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${esc(c.decision)}</small>
