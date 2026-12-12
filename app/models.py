@@ -105,6 +105,20 @@ class CalcResult(Base):  # append-only
     basis = Column(String)  # design_estimate | measured | calculated
     inputs = Column(JSON); method = Column(String); period = Column(String); created = Column(DateTime, default=now)
 
+class Inspection(Base):
+    __tablename__ = "inspections"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
+    inspector = Column(String); notes = Column(Text); lat = Column(Float); lon = Column(Float)
+    photo_sha256 = Column(String, nullable=True); created = Column(DateTime, default=now)
+
+class NonConformance(Base):
+    __tablename__ = "non_conformances"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
+    inspection_id = Column(Integer, ForeignKey("inspections.id")); credit_code = Column(String)
+    description = Column(Text); responsible = Column(String); corrective_action = Column(Text)
+    due = Column(String); status = Column(String, default="Open")  # Open, Action taken, Verified closed
+    closure_evidence_sha256 = Column(String, nullable=True)
+
 def make_session(url="sqlite:///./app.db"):
     kw = {"connect_args": {"check_same_thread": False}}
     if url.endswith(":memory:"):

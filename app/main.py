@@ -322,6 +322,58 @@ def create_app(db_url="sqlite:///./app.db"):
         s.add(CalcResult(building_id=b.id, indicator="operational_carbon", value=rep["gross_tco2e"], unit="tCO2e",
                          basis="calculated", inputs=i.model_dump(), method="activity x emission factor", period=i.period))
         log(s, u.email, "carbon.calc", f"building:{b.id}"); s.commit(); return rep
+    class MatLine(BaseModel): name: str; quantity: float; factor_kg_per_unit: float; stage: str = "A1-A3"
+    class EmbIn(BaseModel): building_id: int; materials: list[MatLine]; basis: str = "design_estimate"
+    @app.post("/carbon/embodied")
+    def embodied(i: EmbIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); b = s.get(Building, i.building_id)
+        if not b: raise HTTPException(404); own(s, u, b)
+        try: r = C.embodied_carbon([m.model_dump() for m in i.materials])
+        except C.CalcError as e: raise HTTPException(422, str(e))
+        s.add(CalcResult(building_id=b.id, indicator="embodied_carbon", value=r["total_tco2e"], unit="tCO2e", basis=i.basis,
+                         inputs=i.model_dump(), method="sum(quantity x factor) by life-cycle stage", period=""))
+        log(s, u.email, "carbon.embodied", f"building:{b.id}"); s.commit(); return r
+
+    # ---- site inspection and non-conformance (construction monitoring) ----
+    class InspIn(BaseModel): building_id: int; notes: str; lat: float; lon: float; photo_content: str | None = None
+    @app.post("/inspections")
+    def inspect(i: InspIn, u=Depends(user), s=Depends(db)):
+        need(u, "assessor", "consultant", "owner"); b = s.get(Building, i.building_id)
+        if not b: raise HTTPException(404); own(s, u, b)
+        h = hashlib.sha256(i.photo_content.encode()).hexdigest() if i.photo_content else None
+        x = Inspection(building_id=b.id, inspector=u.email, notes=i.notes, lat=i.lat, lon=i.lon, photo_sha256=h)
+        s.add(x); s.flush(); log(s, u.email, "inspection.create", f"inspection:{x.id}"); s.commit(); return {"id": x.id, "photo_sha256": h}
+    class NCIn(BaseModel): inspection_id: int; credit_code: str; description: str; responsible: str; due: str
+    @app.post("/non-conformances")
+    def mk_nc(n: NCIn, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); ins = s.get(Inspection, n.inspection_id)
+        if not ins: raise HTTPException(404, "inspection")
+        x = NonConformance(building_id=ins.building_id, **n.model_dump()); s.add(x); s.flush()
+        log(s, u.email, "nc.open", f"nc:{x.id}"); s.commit(); return {"id": x.id, "code": f"NC-{x.id:05d}"}
+    class NCAct(BaseModel): corrective_action: str
+    @app.post("/non-conformances/{nid}/action")
+    def nc_action(nid: int, a: NCAct, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); x = s.get(NonConformance, nid)
+        if not x: raise HTTPException(404)
+        b = s.get(Building, x.building_id); own(s, u, b)
+        if x.status != "Open": raise HTTPException(409, x.status)
+        x.corrective_action, x.status = a.corrective_action, "Action taken"
+        log(s, u.email, "nc.action", f"nc:{nid}"); s.commit(); return {"status": x.status}
+    class NCClose(BaseModel): closure_evidence: str
+    @app.post("/non-conformances/{nid}/close")
+    def nc_close(nid: int, a: NCClose, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); x = s.get(NonConformance, nid)
+        if not x: raise HTTPException(404)
+        if x.status != "Action taken": raise HTTPException(409, "corrective action must be recorded first")
+        x.closure_evidence_sha256 = hashlib.sha256(a.closure_evidence.encode()).hexdigest(); x.status = "Verified closed"
+        log(s, u.email, "nc.close", f"nc:{nid}"); s.commit(); return {"status": x.status}
+    @app.get("/buildings/{bid}/non-conformances")
+    def list_nc(bid: int, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        return [{"code": f"NC-{n.id:05d}", "credit": n.credit_code, "status": n.status, "due": n.due} for n in s.query(NonConformance).filter_by(building_id=bid)]
+
     # ---- list endpoints for the UI ----
     @app.get("/buildings")
     def list_b(u=Depends(user), s=Depends(db)):

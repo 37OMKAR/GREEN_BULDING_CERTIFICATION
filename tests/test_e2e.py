@@ -133,3 +133,17 @@ def test_calc_endpoints(c):
     rep = c.post("/carbon/operational", json=dict(building_id=b["id"], lines=[dict(factor_id=ef, quantity=1000000, scope=2)], offsets_tco2e=100), headers=o).json()
     assert round(rep["gross_tco2e"]) == 700 and rep["offsets_tco2e"] == 100 and rep["gross_tco2e"] != rep["net_after_offsets_tco2e"]
     assert len(c.get(f"/buildings/{b['id']}/calculations", headers=o).json()) == 2
+
+def test_embodied_and_inspection(c):
+    b, aid, cr = setup_app(c); o = H("own@abc"); asr = H("asr@cb")
+    r = c.post("/carbon/embodied", json=dict(building_id=b["id"], materials=[dict(name="concrete", quantity=1000, factor_kg_per_unit=300)]), headers=o).json()
+    assert r["total_tco2e"] == 300
+    ins = c.post("/inspections", json=dict(building_id=b["id"], notes="Slab pour", lat=19.07, lon=72.87, photo_content="img"), headers=asr).json()
+    assert ins["photo_sha256"]
+    nc = c.post("/non-conformances", json=dict(inspection_id=ins["id"], credit_code="MT-001", description="Wrong material", responsible="Contractor X", due="2027-01-31"), headers=asr).json()
+    assert nc["code"] == "NC-00001"
+    assert c.post(f"/non-conformances/{nc['id']}/close", json={"closure_evidence": "p"}, headers=asr).status_code == 409  # no action yet
+    assert c.post(f"/non-conformances/{nc['id']}/action", json={"corrective_action": "Replaced"}, headers=o).status_code == 200
+    assert c.post(f"/non-conformances/{nc['id']}/action", json={"corrective_action": "again"}, headers=o).status_code == 409
+    assert c.post(f"/non-conformances/{nc['id']}/close", json={"closure_evidence": "photo2"}, headers=asr).json()["status"] == "Verified closed"
+    assert c.get(f"/buildings/{b['id']}/non-conformances", headers=o).json()[0]["status"] == "Verified closed"
