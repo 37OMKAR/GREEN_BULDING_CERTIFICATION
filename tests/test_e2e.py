@@ -147,3 +147,20 @@ def test_embodied_and_inspection(c):
     assert c.post(f"/non-conformances/{nc['id']}/action", json={"corrective_action": "again"}, headers=o).status_code == 409
     assert c.post(f"/non-conformances/{nc['id']}/close", json={"closure_evidence": "photo2"}, headers=asr).json()["status"] == "Verified closed"
     assert c.get(f"/buildings/{b['id']}/non-conformances", headers=o).json()[0]["status"] == "Verified closed"
+
+def test_energy_baseline():
+    # 1000 kWh baseline; 60% scales with area (area +50%), 20% with occupancy (-10%), 20% fixed
+    r = K.energy_savings(1000, 1000, [dict(name="area", baseline=100, reporting=150, weight=0.6),
+                                      dict(name="occupancy", baseline=100, reporting=90, weight=0.2)])
+    assert round(r["adjusted_baseline_kwh"], 3) == 1280.0   # 1000*(1+0.6*0.5+0.2*-0.1)
+    assert round(r["savings_kwh"], 3) == 280.0 and round(r["fixed_load_share"], 3) == 0.2
+    assert K.energy_savings(1000, 1100)["savings_kwh"] == -100  # negative savings = worse than baseline
+    with pytest.raises(K.CalcError): K.energy_savings(1000, 900, [dict(name="a", baseline=1, reporting=1, weight=0.7), dict(name="b", baseline=1, reporting=1, weight=0.5)])
+    with pytest.raises(K.CalcError): K.energy_savings(0, 900)
+
+def test_energy_endpoint(c):
+    b, aid, cr = setup_app(c); o = H("own@abc")
+    body = dict(building_id=b["id"], baseline_year="FY24", reporting_year="FY25", baseline_kwh=500000, actual_kwh=450000, drivers=[dict(name="area", baseline=10000, reporting=10000, weight=0.5)])
+    r = c.post("/energy/savings", json=body, headers=o).json()
+    assert r["savings_kwh"] == 50000 and "estimated" in r["status"]
+    assert c.post("/energy/savings", json=dict(body, reporting_year="FY24"), headers=o).status_code == 422

@@ -334,6 +334,19 @@ def create_app(db_url="sqlite:///./app.db"):
                          inputs=i.model_dump(), method="sum(quantity x factor) by life-cycle stage", period=""))
         log(s, u.email, "carbon.embodied", f"building:{b.id}"); s.commit(); return r
 
+    class Driver(BaseModel): name: str; baseline: float; reporting: float; weight: float
+    class SaveIn(BaseModel): building_id: int; baseline_year: str; reporting_year: str; baseline_kwh: float; actual_kwh: float; drivers: list[Driver] = []
+    @app.post("/energy/savings")
+    def savings(i: SaveIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "assessor", "admin"); b = s.get(Building, i.building_id)
+        if not b: raise HTTPException(404); own(s, u, b)
+        if i.baseline_year == i.reporting_year: raise HTTPException(422, "baseline and reporting year must differ")
+        try: r = C.energy_savings(i.baseline_kwh, i.actual_kwh, [d.model_dump() for d in i.drivers])
+        except C.CalcError as e: raise HTTPException(422, str(e))
+        s.add(CalcResult(building_id=b.id, indicator="energy_savings", value=r["savings_kwh"], unit="kWh", basis="calculated",
+                         inputs=i.model_dump(), method="normalised baseline minus actual", period=f"{i.baseline_year}->{i.reporting_year}"))
+        log(s, u.email, "energy.savings", f"building:{b.id}"); s.commit(); return r
+
     # ---- site inspection and non-conformance (construction monitoring) ----
     class InspIn(BaseModel): building_id: int; notes: str; lat: float; lon: float; photo_content: str | None = None
     @app.post("/inspections")

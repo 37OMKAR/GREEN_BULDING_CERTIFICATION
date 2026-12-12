@@ -60,3 +60,22 @@ def embodied_carbon(materials):
         _pos(quantity=m["quantity"], factor=m["factor_kg_per_unit"])
         stages[m.get("stage", "A1-A3")] = stages.get(m.get("stage", "A1-A3"), 0.0) + m["quantity"] * m["factor_kg_per_unit"] / 1000.0
     return {"by_stage_tco2e": stages, "total_tco2e": sum(stages.values())}
+
+def energy_savings(baseline_kwh, actual_kwh, drivers=None):
+    """Baseline normalised to reporting-year conditions, then compared with actual.
+    drivers: [{name, baseline, reporting, weight}] where weight = share (0..1) of baseline energy that scales with the driver.
+    adjusted = baseline * (1 + sum(weight * (reporting/baseline - 1))). Sum of weights must be <= 1. Fixed load = 1 - sum(weights)."""
+    _pos(baseline_kwh=baseline_kwh, actual_kwh=actual_kwh); _den(baseline_kwh=baseline_kwh)
+    drivers = drivers or []; wsum = 0.0; factor = 1.0; detail = []
+    for d in drivers:
+        _den(driver_baseline=d["baseline"], driver_reporting=d["reporting"])
+        if not 0 <= d["weight"] <= 1: raise CalcError("driver weight must be between 0 and 1")
+        wsum += d["weight"]; ratio = d["reporting"] / d["baseline"]
+        factor += d["weight"] * (ratio - 1); detail.append({"name": d["name"], "ratio": round(ratio, 4), "weight": d["weight"]})
+    if wsum > 1.0 + 1e-9: raise CalcError("driver weights must sum to <= 1")
+    adjusted = baseline_kwh * factor
+    saving = adjusted - actual_kwh
+    return {"baseline_kwh": baseline_kwh, "adjusted_baseline_kwh": adjusted, "actual_kwh": actual_kwh,
+            "savings_kwh": saving, "savings_pct": 100 * saving / adjusted if adjusted else 0.0,
+            "fixed_load_share": 1 - wsum, "drivers": detail,
+            "status": "estimated (modelled adjustment), not metered savings"}

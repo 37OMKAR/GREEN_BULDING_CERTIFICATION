@@ -43,7 +43,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] Carbon: versioned emission factors, scope 1/2, gross vs offsets reported separately
 
 - [x] Embodied-carbon endpoint; site inspections (GPS, photo hash) and non-conformance lifecycle (Open, Action taken, Verified closed)
-- [ ] M3 open: energy baseline normalisation, GIS/climate screening, UI screens for calculators/inspections, photo storage
+- [x] Energy baseline normalisation (`/energy/savings`): weighted drivers (area, occupancy, hours, weather), fixed-load share, labelled as estimated
+- [ ] M3 open: GIS/climate screening, UI screens for calculators/inspections, photo storage
 
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
@@ -63,3 +64,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Real auth (login, tokens, hashed passwords), 6 tests | Pushed |
 | 2026-12-12 | Calculators + emission factors + carbon (gross/offsets separate), 8 tests | Pushed |
 | 2026-12-12 | Embodied carbon endpoint + inspections + non-conformances, 9 tests | Pushed |
+| 2026-12-12 | Energy baseline normalisation + endpoint, 11 tests | Pushed |
