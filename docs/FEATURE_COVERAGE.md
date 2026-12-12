@@ -36,7 +36,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Feature | Status | Note |
 |---|---|---|
 | Organisation registration (ORG-001) | PARTIAL | Name and type only. Missing registration details, address, contacts, org document repository |
-| Users and roles (ORG-003) | PARTIAL | 5 fixed roles in code (admin, owner, consultant, assessor, authority). Missing: contractor, facility manager, technical reviewer, regulator, investor roles; roles not configurable |
+| Users and roles (ORG-003) | PARTIAL | 6 fixed roles in code (admin, owner, consultant, assessor, reviewer, authority). Missing: contractor, facility manager, regulator, investor roles; roles not configurable |
 | Invite flow (ORG-002) | NOT STARTED | Admin creates users directly with a password; no email invite/accept |
 | Login, signed tokens, hashed passwords | DONE | |
 | Project teams, assignment/reassignment (ORG-004) | NOT STARTED | Access is by organisation, not per-project team |
@@ -150,14 +150,14 @@ Meter/BMS/sensor integration, alerts, monthly reports. **NOT STARTED**.
 | Feature | Status | Note |
 |---|---|---|
 | Application, pre-submission validation | DONE | |
-| Assessor decisions, observations, closure | DONE | Single response per observation (no thread) |
+| Assessor decisions, observations, closure | DONE | Threaded messages, due dates, reopen |
 | Approval validation, certificate, QR, PDF | DONE | |
 | Public verification, suspend | DONE | |
 | Validity, expiry, reminders, recertification, superseding | DONE | Reminder job not scheduled; no email |
 | Conflict of interest | PARTIAL | Same-organisation block only; no declarations |
 | Reject / withdraw application | DONE | Reason required; status history kept |
 | Suspend / reinstate / revoke certificate | DONE | History, notices, revoked is terminal; reasons are not shown publicly |
-| Technical reviewer step, approval hierarchy (WFL-007) | NOT STARTED | |
+| Technical reviewer step (WFL-007) | DONE | Optional per framework version; configurable multi-level approval hierarchy still not built |
 | SLA timers | NOT STARTED | |
 | Appeals and reassessment (WFL-008) | NOT STARTED | |
 | PKI digital signature | NOT STARTED | HMAC integrity token only |
@@ -190,7 +190,7 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 
 ## Priority order to close the gaps
 1. ~~Evidence file storage, folders, expiry~~ (done).
-2. ~~Reject/withdraw/reinstate/revoke~~ (done); observation threads; technical reviewer step; notifications for workflow events.
+2. ~~Reject/withdraw/reinstate/revoke, observation threads, technical reviewer, workflow notifications~~ (done). Remaining here: SLA timers, appeals, email.
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
 4. Row-level security; MFA; token revocation; rate limiting; admin UI.
 5. Owner and portfolio dashboards, PDF/Excel reports.

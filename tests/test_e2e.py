@@ -551,3 +551,108 @@ def test_reinstate_blocked_after_validity_ends(c, monkeypatch):
 def test_ui_reject_withdraw_revoke_wired(c):
     h = c.get("/ui").text
     for k in ("reasoned(", "'reject'", "'withdraw'", "certact(", "'revoke'", "'reinstate'", "Status history", "certhist("): assert k in h
+
+def under_review(c, vid, suffix):
+    """Application on framework version vid, submitted, assigned to asr@cb, evidence accepted, all credits accepted. Status: Under review."""
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    b = c.post("/buildings", json=dict(name="Thread %s" % suffix, category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    aid = c.post("/applications", json={"building_id": b["id"], "version_id": vid}, headers=o).json()["id"]
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
+    for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content_base64=PDF("th" + suffix), credit_ids=ids), headers=o).json()
+    assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
+    c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
+    for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 20), ("WA-001", 12)):
+        c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr[k]["id"], decision="Accepted", awarded_points=p), headers=asr)
+    return aid
+
+def notes(c, who): return [n["kind"] for n in c.get("/notifications", headers=H(who)).json()]
+
+def test_observation_threads(c):
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    aid = under_review(c, c.vid, "obs")
+    ob = c.post(f"/applications/{aid}/observations", json={"issue": "Reconcile water balance", "due": "2020-01-01"}, headers=asr).json()
+    oid = ob["id"]
+    assert c.post(f"/applications/{aid}/observations", json={"issue": "x", "due": "soon"}, headers=asr).status_code == 409   # wrong state now
+    assert "observation_opened" in notes(c, "own@abc")
+    assert c.post(f"/applications/{aid}/recommend", headers=asr).status_code == 409                                         # status moved
+    assert c.get(f"/applications/{aid}/observations", headers=o).json()[0]["overdue"] is True
+    assert c.post(f"/applications/{aid}/resubmit", headers=o).status_code == 409                                            # must respond first
+    # thread
+    assert c.post(f"/observations/{oid}/messages", json={"body": "  "}, headers=o).status_code == 422
+    assert c.post(f"/observations/{oid}/messages", json={"body": "Revised balance attached"}, headers=o).json()["status"] == "Responded"
+    assert "observation_reply" in notes(c, "asr@cb")
+    c.post(f"/observations/{oid}/messages", json={"body": "Which tab has the STP figures?"}, headers=asr)
+    assert "observation_message" in notes(c, "own@abc")
+    t = c.get(f"/observations/{oid}", headers=o).json()
+    assert [(m["role"], m["kind"]) for m in t["thread"]] == [("assessor", "opened"), ("owner", "message"), ("assessor", "message")] and t["status"] == "Responded"
+    # access control
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival6"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r6@x", "role": "owner", "org_id": org}, headers=a)
+    c.post("/users", json={"email": "asr2@x", "role": "assessor", "org_id": 3}, headers=a)
+    assert c.get(f"/observations/{oid}", headers=H("r6@x")).status_code == 404
+    assert c.post(f"/observations/{oid}/messages", json={"body": "hi"}, headers=H("r6@x")).status_code == 404
+    assert c.get(f"/observations/{oid}", headers=H("asr2@x")).status_code == 404                                         # unassigned assessor
+    assert c.post(f"/observations/{oid}/messages", json={"body": "hi"}, headers=au).status_code == 403
+    # close, closed threads are locked, reopen needs reason and re-opens the application
+    assert c.post(f"/observations/{oid}/close", headers=o).status_code == 403
+    assert c.post(f"/observations/{oid}/close", headers=asr).json()["status"] == "Closed"
+    assert c.post(f"/observations/{oid}/messages", json={"body": "late"}, headers=o).status_code == 409
+    assert c.post(f"/observations/{oid}/reopen", json={"reason": "no"}, headers=asr).status_code == 422
+    assert c.post(f"/observations/{oid}/reopen", json={"reason": "Figures still do not reconcile"}, headers=asr).json()["status"] == "Reopened"
+    assert c.get(f"/applications/{aid}", headers=o).json()["status"] == "Clarification requested"
+    assert "observation_reopened" in notes(c, "own@abc")
+    c.post(f"/observations/{oid}/respond", params={"response": "Corrected, see v3"}, headers=o)                              # legacy endpoint still works
+    c.post(f"/observations/{oid}/close", headers=asr)
+    assert c.post(f"/applications/{aid}/resubmit", headers=o).status_code == 200
+    assert c.post(f"/applications/{aid}/recommend", headers=asr).json()["status"] == "Ready for approval"
+
+def test_technical_reviewer_flow(c):
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb"); a = H("admin@platform")
+    c.post("/users", json={"email": "rev@cb", "role": "reviewer", "org_id": 3}, headers=a)      # org 3 = Cert Body in the fixture
+    c.post("/users", json={"email": "revown@abc", "role": "reviewer", "org_id": 2}, headers=a)   # org 2 = applicant org
+    fw = dict(FW, version="8.0", requires_technical_review=True)
+    vid = c.post("/frameworks", json=fw, headers=a).json()["version_id"]; c.post(f"/framework-versions/{vid}/publish", headers=a)
+    aid = under_review(c, vid, "rev")
+    rv = H("rev@cb")
+    assert c.post(f"/applications/{aid}/recommend", headers=asr).status_code == 409                                         # no reviewer yet
+    assert c.post(f"/applications/{aid}/assign-reviewer", params={"reviewer_email": "rev@cb"}, headers=o).status_code == 403
+    assert c.post(f"/applications/{aid}/assign-reviewer", params={"reviewer_email": "asr@cb"}, headers=au).status_code == 404  # not a reviewer role
+    assert c.get(f"/applications/{aid}", headers=rv).status_code == 404                                                     # unassigned reviewer sees nothing
+    assert c.post(f"/applications/{aid}/assign-reviewer", params={"reviewer_email": "revown@abc"}, headers=au).status_code == 409   # applicant's own org
+    assert c.post(f"/applications/{aid}/assign-reviewer", params={"reviewer_email": "rev@cb"}, headers=au).status_code == 200
+    assert c.post(f"/applications/{aid}/recommend", headers=asr).json()["status"] == "Technical review"
+    assert "review_requested" in notes(c, "rev@cb")
+    assert c.post(f"/applications/{aid}/approve", headers=au).status_code == 409                                            # cannot skip the review
+    assert c.post(f"/applications/{aid}/review/recommend", json={"reason": "Looks fine to me"}, headers=asr).status_code == 403
+    assert c.get(f"/applications/{aid}", headers=rv).json()["status"] == "Technical review"
+    assert c.post(f"/applications/{aid}/decisions", json=dict(credit_id=1, decision="Accepted"), headers=rv).status_code == 403   # reviewer cannot score
+    assert c.post(f"/applications/{aid}/review/return", json={"reason": "no"}, headers=rv).status_code == 422
+    assert c.post(f"/applications/{aid}/review/return", json={"reason": "EN-001 calculation needs a second look"}, headers=rv).json()["status"] == "Under review"
+    assert "review_returned" in notes(c, "asr@cb")
+    assert c.post(f"/applications/{aid}/review/return", json={"reason": "returning twice please"}, headers=rv).status_code == 409
+    assert c.post(f"/applications/{aid}/recommend", headers=asr).json()["status"] == "Technical review"
+    assert c.post(f"/applications/{aid}/review/recommend", json={"reason": "Calculation verified independently"}, headers=rv).json()["status"] == "Ready for approval"
+    assert "ready_for_approval" in notes(c, "auth@cb")
+    h = c.get(f"/applications/{aid}/history", headers=o).json()
+    assert any(x["to"] == "Technical review" for x in h) and any("technical review passed" in (x["reason"] or "") for x in h)
+    assert c.post(f"/applications/{aid}/approve", headers=au).json()["certificate"].startswith("CERT-")
+
+def test_applications_are_tenant_isolated(c):
+    """Regression: application endpoints used to load any application by id without checking the caller's organisation."""
+    o = H("own@abc"); a = H("admin@platform")
+    b, aid, cr = setup_app(c)
+    org = c.post("/orgs", json={"name": "Rival7"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r7@x", "role": "owner", "org_id": org}, headers=a)
+    r7 = H("r7@x")
+    for method, url in (("get", f"/applications/{aid}"), ("get", f"/applications/{aid}/score"), ("get", f"/applications/{aid}/evidence"),
+                        ("get", f"/applications/{aid}/history"), ("post", f"/applications/{aid}/submit"), ("post", f"/applications/{aid}/resubmit")):
+        assert getattr(c, method)(url, headers=r7).status_code == 404, url
+    assert c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 1}, headers=r7).status_code == 404
+    assert c.get(f"/applications/{aid}", headers=o).status_code == 200
+
+def test_ui_threads_and_reviewer_wired(c):
+    h = c.get("/ui").text
+    for k in ("thread(", "postMsg(", "obsact(", "newObs(", "review/recommend", "review/return", "OVERDUE"): assert k in h

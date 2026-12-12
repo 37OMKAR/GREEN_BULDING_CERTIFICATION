@@ -31,7 +31,7 @@ def create_app(db_url=None):
         s.add(Audit(actor=actor, action=action, entity=entity, detail=detail or {}))
 
     def own(s, u, building):  # tenant isolation (ORG-005)
-        if u.role in ("admin", "authority", "assessor"): return
+        if u.role in ("admin", "authority", "assessor", "reviewer"): return
         if building.org_id != u.org_id: raise HTTPException(404, "not found")
 
     class OrgIn(BaseModel): name: str; type: str = "developer"; admin_password: str | None = None
@@ -58,13 +58,13 @@ def create_app(db_url=None):
 
     # ---- frameworks (FWK) ----
     class FwIn(BaseModel):
-        code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None
+        code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None; requires_technical_review: bool = False
     @app.post("/frameworks")
     def mk_fw(f: FwIn, u=Depends(user), s=Depends(db)):
         need(u, "admin")
         fw = s.query(Framework).filter_by(code=f.code).first() or Framework(code=f.code, name=f.name)
         s.add(fw); s.flush()
-        v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years)
+        v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years, requires_technical_review=f.requires_technical_review)
         s.add(v); s.flush()
         for c in f.credits: s.add(Credit(version_id=v.id, code=c["code"], category=c["category"], name=c["name"],
                                           mandatory=c["mandatory"], max_points=c["max_points"]))
@@ -114,9 +114,13 @@ def create_app(db_url=None):
 
     # ---- applications (WFL) ----
     class AppIn(BaseModel): building_id: int; version_id: int
-    def get_app(s, aid):
+    def get_app(s, aid, u):
+        """Load an application the caller may see: own org for applicants; only the assigned assessor/reviewer for those roles."""
         a = s.get(Application, aid)
         if not a: raise HTTPException(404)
+        if u.role in ("owner", "consultant"): own(s, u, s.get(Building, a.building_id))
+        elif u.role == "assessor" and a.assessor_id != u.id: raise HTTPException(404)
+        elif u.role == "reviewer" and a.reviewer_id != u.id: raise HTTPException(404)
         return a
     @app.post("/applications")
     def mk_app(i: AppIn, u=Depends(user), s=Depends(db)):
@@ -130,7 +134,7 @@ def create_app(db_url=None):
     class ClaimIn(BaseModel): credit_id: int; points: float
     @app.post("/applications/{aid}/claims")
     def claim(aid: int, c: ClaimIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); a = get_app(s, aid)
+        need(u, "owner", "consultant"); a = get_app(s, aid, u)
         if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, f"cannot edit in {a.status}")
         x = next((x for x in a.assessments if x.credit_id == c.credit_id), None)
         cr = s.get(Credit, c.credit_id)
@@ -140,7 +144,7 @@ def create_app(db_url=None):
         log(s, u.email, "claim", f"app:{aid}", c.model_dump()); s.commit(); return {"ok": True}
     @app.get("/applications/{aid}/score")
     def indicative(aid: int, u=Depends(user), s=Depends(db)):
-        a = get_app(s, aid); v = s.get(FrameworkVersion, a.version_id)
+        a = get_app(s, aid, u); v = s.get(FrameworkVersion, a.version_id)
         r = score(v.credits, a.assessments, v.levels, final=False)
         s.add(ScoreVersion(application_id=aid, result=r, indicative=True)); s.commit(); return r
 
@@ -154,7 +158,7 @@ def create_app(db_url=None):
         return "Expired" if e.expires_on and today > e.expires_on and e.status != "Superseded" else e.status
     @app.post("/applications/{aid}/evidence")
     def upload(aid: int, e: EvIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); a = get_app(s, aid); own(s, u, s.get(Building, a.building_id))
+        need(u, "owner", "consultant"); a = get_app(s, aid, u); own(s, u, s.get(Building, a.building_id))
         if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, f"cannot upload evidence while application is {a.status}")
         if e.folder not in FOLDERS: raise HTTPException(422, f"folder must be one of {FOLDERS}")
         if e.expires_on:
@@ -182,7 +186,7 @@ def create_app(db_url=None):
         from . import storage as ST
         ev = s.get(Evidence, eid)
         if not ev: raise HTTPException(404)
-        a = get_app(s, ev.application_id); own(s, u, s.get(Building, a.building_id))
+        a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
         vv = next((x for x in ev.versions if x.id == version), None) if version else (ev.versions[-1] if ev.versions else None)
         if not vv or not vv.mime: raise HTTPException(404, "no stored file for this evidence version")
         try: data = ST.load(vv.sha256)
@@ -217,32 +221,32 @@ def create_app(db_url=None):
         return r.reason.strip()
     @app.post("/applications/{aid}/reject")
     def reject(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
-        need(u, "authority"); a = get_app(s, aid); reason = need_reason(r)
+        need(u, "authority"); a = get_app(s, aid, u); reason = need_reason(r)
         if a.status != "Ready for approval": raise HTTPException(409, f"only applications ready for approval can be rejected (now {a.status})")
         b = s.get(Building, a.building_id); move_app(s, a, "Rejected", reason, u)
         for usr in org_users(s, b.org_id): notify(s, usr.id, "application_rejected", f"Application #{aid} for {b.name} was rejected: {reason}", f"app:{aid}", f"reject:{aid}:{usr.id}")
         log(s, u.email, "application.reject", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/withdraw")
     def withdraw(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); a = get_app(s, aid); b = s.get(Building, a.building_id); own(s, u, b); reason = need_reason(r)
+        need(u, "owner", "consultant"); a = get_app(s, aid, u); b = s.get(Building, a.building_id); own(s, u, b); reason = need_reason(r)
         if a.status in TERMINAL_APP: raise HTTPException(409, f"application is already {a.status}")
         move_app(s, a, "Withdrawn", reason, u)
         if a.assessor_id: notify(s, a.assessor_id, "application_withdrawn", f"Application #{aid} was withdrawn by the applicant: {reason}", f"app:{aid}", f"withdraw:{aid}")
         log(s, u.email, "application.withdraw", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
     @app.get("/applications/{aid}/history")
     def app_history(aid: int, u=Depends(user), s=Depends(db)):
-        a = get_app(s, aid); own(s, u, s.get(Building, a.building_id))
+        a = get_app(s, aid, u); own(s, u, s.get(Building, a.building_id))
         return [{"from": h.from_status, "to": h.to_status, "reason": h.reason, "by": h.by, "at": str(h.at)} for h in s.query(AppStatusHistory).filter_by(application_id=aid).order_by(AppStatusHistory.id)]
     @app.post("/applications/{aid}/submit")
     def submit(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); a = get_app(s, aid)
+        need(u, "owner", "consultant"); a = get_app(s, aid, u)
         if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, a.status)
         g = gaps(s, a)
         if g: raise HTTPException(422, {"gaps": g})
         move_app(s, a, "Submitted", "submitted", u); log(s, u.email, "application.submit", f"app:{aid}"); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/assign")
     def assign(aid: int, assessor_email: str, u=Depends(user), s=Depends(db)):
-        need(u, "admin", "authority"); a = get_app(s, aid)
+        need(u, "admin", "authority"); a = get_app(s, aid, u)
         if a.status not in ("Submitted", "Under review", "Clarification requested"): raise HTTPException(409, f"cannot assign an assessor while application is {a.status}")
         asr = s.query(User).filter_by(email=assessor_email, role="assessor").first()
         if not asr: raise HTTPException(404, "assessor")
@@ -256,7 +260,7 @@ def create_app(db_url=None):
     class DecIn(BaseModel): credit_id: int; decision: str; awarded_points: float = 0; comment: str = ""
     @app.post("/applications/{aid}/decisions")
     def decide(aid: int, d: DecIn, u=Depends(user), s=Depends(db)):
-        need(u, "assessor"); a = get_app(s, aid); mine(u, a)
+        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a)
         if a.status != "Under review": raise HTTPException(409, a.status)
         if d.decision not in ("Accepted", "Rejected", "Ineligible"): raise HTTPException(422)
         x = next((x for x in a.assessments if x.credit_id == d.credit_id), None); cr = s.get(Credit, d.credit_id)
@@ -264,32 +268,122 @@ def create_app(db_url=None):
         if d.awarded_points < 0 or d.awarded_points > cr.max_points: raise HTTPException(422, "awarded points outside range")
         x.decision, x.awarded_points, x.comment = d.decision, d.awarded_points, d.comment
         log(s, u.email, "decision", f"app:{aid}", d.model_dump()); s.commit(); return {"ok": True}
-    class ObsIn(BaseModel): issue: str; credit_id: int | None = None
+    class ObsIn(BaseModel): issue: str; credit_id: int | None = None; due: str | None = None
+    def obs_ctx(s, u, oid):
+        o = s.get(Observation, oid)
+        if not o: raise HTTPException(404)
+        a = get_app(s, o.application_id, u); return o, a
+    def obs_parties(s, a):
+        b = s.get(Building, a.building_id)
+        return [x.id for x in org_users(s, b.org_id)], [i for i in (a.assessor_id, a.reviewer_id) if i]
+    def obs_add(s, o, u, body, kind="message"):
+        s.add(ObservationMessage(observation_id=o.id, author=u.email, author_role=u.role, body=body, kind=kind))
     @app.post("/applications/{aid}/observations")
     def obs(aid: int, o: ObsIn, u=Depends(user), s=Depends(db)):
-        need(u, "assessor"); a = get_app(s, aid); mine(u, a)
+        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a)
         if a.status != "Under review": raise HTTPException(409, f"observations can only be raised while under review (now {a.status})")
-        x = Observation(application_id=aid, **o.model_dump()); s.add(x); s.flush()
-        move_app(s, a, "Clarification requested", "observation raised", u); log(s, u.email, "observation.open", f"obs:{x.id}"); s.commit(); return {"id": x.id, "code": f"OBS-{x.id:05d}"}
-    @app.post("/observations/{oid}/respond")
-    def respond(oid: int, response: str, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); o = s.get(Observation, oid); o.response = response; o.status = "Responded"
-        log(s, u.email, "observation.respond", f"obs:{oid}"); s.commit(); return {"status": o.status}
+        if not o.issue.strip(): raise HTTPException(422, "issue text is required")
+        if o.due:
+            try: dt.date.fromisoformat(o.due)
+            except ValueError: raise HTTPException(422, "due must be YYYY-MM-DD")
+        x = Observation(application_id=aid, issue=o.issue, credit_id=o.credit_id, due=o.due, opened_by=u.email); s.add(x); s.flush()
+        obs_add(s, x, u, o.issue, "opened")
+        move_app(s, a, "Clarification requested", "observation raised", u)
+        applicants, _ = obs_parties(s, a)
+        for uid in applicants: notify(s, uid, "observation_opened", f"OBS-{x.id:05d} on application #{aid}: {o.issue}", f"obs:{x.id}", f"obsopen:{x.id}:{uid}")
+        log(s, u.email, "observation.open", f"obs:{x.id}"); s.commit(); return {"id": x.id, "code": f"OBS-{x.id:05d}"}
+    class MsgIn(BaseModel): body: str
+    @app.post("/observations/{oid}/messages")
+    def obs_msg(oid: int, m: MsgIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "assessor", "reviewer"); o, a = obs_ctx(s, u, oid)
+        if a.status in TERMINAL_APP: raise HTTPException(409, f"application is {a.status}")
+        if o.status == "Closed": raise HTTPException(409, "observation is closed; the assessor must reopen it")
+        if not m.body.strip(): raise HTTPException(422, "message is empty")
+        obs_add(s, o, u, m.body.strip()); applicants, staff = obs_parties(s, a)
+        if u.role in ("owner", "consultant"):
+            if o.status in ("Open", "Reopened"): o.status, o.response = "Responded", m.body.strip()
+            for uid in staff: notify(s, uid, "observation_reply", f"New reply on OBS-{o.id:05d} (application #{a.id}).", f"obs:{o.id}", f"obsmsg:{o.id}:{uid}:{len(o_msgs(s, o))}")
+        else:
+            for uid in applicants: notify(s, uid, "observation_message", f"New message from the assessor on OBS-{o.id:05d}.", f"obs:{o.id}", f"obsmsg:{o.id}:{uid}:{len(o_msgs(s, o))}")
+        log(s, u.email, "observation.message", f"obs:{oid}"); s.commit(); return {"status": o.status}
+    def o_msgs(s, o): return s.query(ObservationMessage).filter_by(observation_id=o.id).order_by(ObservationMessage.id).all()
+    @app.post("/observations/{oid}/respond")   # kept for compatibility: same as posting a message
+    def respond(oid: int, response: str, u=Depends(user), s=Depends(db)): return obs_msg(oid, MsgIn(body=response), u, s)
+    @app.get("/observations/{oid}")
+    def obs_get(oid: int, u=Depends(user), s=Depends(db)):
+        o, a = obs_ctx(s, u, oid)
+        return {"id": o.id, "code": f"OBS-{o.id:05d}", "application_id": a.id, "credit_id": o.credit_id, "status": o.status, "due": o.due, "opened_by": o.opened_by,
+                "thread": [{"author": m.author, "role": m.author_role, "kind": m.kind, "body": m.body, "at": str(m.at)} for m in o_msgs(s, o)]}
+    @app.get("/applications/{aid}/observations")
+    def obs_list(aid: int, u=Depends(user), s=Depends(db)):
+        a = get_app(s, aid, u)
+        return [{"id": o.id, "code": f"OBS-{o.id:05d}", "issue": o.issue, "status": o.status, "due": o.due, "credit_id": o.credit_id,
+                 "overdue": bool(o.due and o.status in ("Open", "Reopened") and dt.date.today().isoformat() > o.due)} for o in s.query(Observation).filter_by(application_id=aid).order_by(Observation.id)]
     @app.post("/observations/{oid}/close")
     def close(oid: int, u=Depends(user), s=Depends(db)):
-        need(u, "assessor"); o = s.get(Observation, oid)
+        need(u, "assessor"); o, a = obs_ctx(s, u, oid); mine(u, a)
         if o.status != "Responded": raise HTTPException(409, "needs a response first")
-        o.status = "Closed"; log(s, u.email, "observation.close", f"obs:{oid}"); s.commit(); return {"status": "Closed"}
+        o.status = "Closed"; obs_add(s, o, u, "Observation closed", "closed")
+        applicants, _ = obs_parties(s, a)
+        for uid in applicants: notify(s, uid, "observation_closed", f"OBS-{o.id:05d} was closed.", f"obs:{o.id}", f"obsclose:{o.id}:{uid}:{len(o_msgs(s, o))}")
+        log(s, u.email, "observation.close", f"obs:{oid}"); s.commit(); return {"status": "Closed"}
+    @app.post("/observations/{oid}/reopen")
+    def reopen(oid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); o, a = obs_ctx(s, u, oid); mine(u, a); reason = need_reason(r)
+        if o.status not in ("Closed", "Responded"): raise HTTPException(409, f"cannot reopen an observation that is {o.status}")
+        if a.status in TERMINAL_APP or a.status == "Ready for approval": raise HTTPException(409, f"application is {a.status}")
+        o.status = "Reopened"; obs_add(s, o, u, reason, "reopened")
+        if a.status == "Under review": move_app(s, a, "Clarification requested", "observation reopened", u)
+        applicants, _ = obs_parties(s, a)
+        for uid in applicants: notify(s, uid, "observation_reopened", f"OBS-{o.id:05d} was reopened: {reason}", f"obs:{o.id}", f"obsreopen:{o.id}:{uid}:{len(o_msgs(s, o))}")
+        log(s, u.email, "observation.reopen", f"obs:{oid}"); s.commit(); return {"status": o.status}
+
+    # ---- technical reviewer ----
+    @app.post("/applications/{aid}/assign-reviewer")
+    def assign_reviewer(aid: int, reviewer_email: str, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "authority"); a = get_app(s, aid, u)
+        if a.status in TERMINAL_APP: raise HTTPException(409, f"application is {a.status}")
+        rv = s.query(User).filter_by(email=reviewer_email, role="reviewer").first()
+        if not rv: raise HTTPException(404, "reviewer")
+        applicant = s.get(User, a.applicant_id)
+        if rv.org_id == applicant.org_id: raise HTTPException(409, "conflict of interest: reviewer belongs to the applicant's organisation")
+        if rv.id == a.assessor_id: raise HTTPException(409, "separation of duties: reviewer must differ from the assessor")
+        a.reviewer_id = rv.id; log(s, u.email, "application.assign_reviewer", f"app:{aid}", {"reviewer": rv.email}); s.commit(); return {"ok": True}
+    def my_review(u, a):
+        if a.reviewer_id != u.id: raise HTTPException(403, "not the assigned reviewer")
+        if a.status != "Technical review": raise HTTPException(409, f"application is {a.status}, not in technical review")
+    @app.post("/applications/{aid}/review/recommend")
+    def review_ok(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
+        need(u, "reviewer"); a = get_app(s, aid, u); my_review(u, a); note = need_reason(r)
+        move_app(s, a, "Ready for approval", f"technical review passed: {note}", u)
+        for au_ in s.query(User).filter_by(role="authority"): notify(s, au_.id, "ready_for_approval", f"Application #{aid} passed technical review and awaits approval.", f"app:{aid}", f"ready:{aid}:{au_.id}")
+        log(s, u.email, "review.recommend", f"app:{aid}", {"note": note}); s.commit(); return {"status": a.status}
+    @app.post("/applications/{aid}/review/return")
+    def review_return(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
+        need(u, "reviewer"); a = get_app(s, aid, u); my_review(u, a); note = need_reason(r)
+        move_app(s, a, "Under review", f"returned by technical reviewer: {note}", u)
+        notify(s, a.assessor_id, "review_returned", f"Technical reviewer returned application #{aid}: {note}", f"app:{aid}", f"retn:{aid}:{s.query(AppStatusHistory).filter_by(application_id=aid).count()}")
+        log(s, u.email, "review.return", f"app:{aid}", {"note": note}); s.commit(); return {"status": a.status}
+
     @app.post("/applications/{aid}/resubmit")
     def resubmit(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); a = get_app(s, aid)
+        need(u, "owner", "consultant"); a = get_app(s, aid, u)
         if a.status != "Clarification requested": raise HTTPException(409, a.status)
+        if s.query(Observation).filter(Observation.application_id == aid, Observation.status.in_(("Open", "Reopened"))).count():
+            raise HTTPException(409, "respond to all open observations before resubmitting")
         move_app(s, a, "Under review", "resubmitted", u); log(s, u.email, "application.resubmit", f"app:{aid}"); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/recommend")
     def recommend(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "assessor"); a = get_app(s, aid); mine(u, a)
+        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a)
         if a.status != "Under review": raise HTTPException(409, f"can only recommend while under review (now {a.status})")
-        move_app(s, a, "Ready for approval", "recommended", u); log(s, u.email, "application.recommend", f"app:{aid}"); s.commit(); return {"status": a.status}
+        if s.query(Observation).filter(Observation.application_id == aid, Observation.status.in_(("Open", "Reopened", "Responded"))).count():
+            raise HTTPException(409, "close all observations before recommending")
+        if s.get(FrameworkVersion, a.version_id).requires_technical_review:
+            if not a.reviewer_id: raise HTTPException(409, "this framework requires technical review: assign a reviewer first")
+            move_app(s, a, "Technical review", "recommended to technical review", u)
+            notify(s, a.reviewer_id, "review_requested", f"Application #{aid} is ready for your technical review.", f"app:{aid}", f"review:{aid}:{a.reviewer_id}:{s.query(AppStatusHistory).filter_by(application_id=aid).count()}")
+        else: move_app(s, a, "Ready for approval", "recommended", u)
+        log(s, u.email, "application.recommend", f"app:{aid}"); s.commit(); return {"status": a.status}
 
     # ---- approval + certificate (CRT) ----
     def approval_checks(s, a):
@@ -302,10 +396,10 @@ def create_app(db_url=None):
         return r, issues
     @app.get("/applications/{aid}/approval-check")
     def check(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "authority"); r, i = approval_checks(s, get_app(s, aid)); return {"issues": i, "score": r}
+        need(u, "authority"); r, i = approval_checks(s, get_app(s, aid, u)); return {"issues": i, "score": r}
     @app.post("/applications/{aid}/approve")
     def approve(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "authority"); a = get_app(s, aid)
+        need(u, "authority"); a = get_app(s, aid, u)
         if a.status != "Ready for approval": raise HTTPException(409, a.status)
         r, issues = approval_checks(s, a)
         if issues: raise HTTPException(422, {"issues": issues})
@@ -354,7 +448,7 @@ def create_app(db_url=None):
         return Response(P.qr_png(P.verify_url(num, P.sign(num, b.code, c.rating, ctx["issued"]))), media_type="image/png")
     @app.get("/applications/{aid}/evidence")
     def list_ev(aid: int, u=Depends(user), s=Depends(db)):
-        a = get_app(s, aid); own(s, u, s.get(Building, a.building_id))
+        a = get_app(s, aid, u); own(s, u, s.get(Building, a.building_id))
         return [{"id": e.id, "title": e.title, "status": ev_status_now(e), "basis": e.basis, "credit_ids": e.credit_ids, "versions": len(e.versions),
                  "folder": e.folder, "expires_on": e.expires_on, "has_file": bool(e.versions and e.versions[-1].mime),
                  "carried_from_id": e.carried_from_id} for e in s.query(Evidence).filter_by(application_id=aid).order_by(Evidence.id)]
@@ -706,7 +800,7 @@ def create_app(db_url=None):
         return out
     @app.get("/applications/{aid}")
     def app_detail(aid: int, u=Depends(user), s=Depends(db)):
-        a = get_app(s, aid); v = s.get(FrameworkVersion, a.version_id); cr = {c.id: c for c in v.credits}
+        a = get_app(s, aid, u); v = s.get(FrameworkVersion, a.version_id); cr = {c.id: c for c in v.credits}
         return {"id": a.id, "status": a.status, "credits": [
             {"credit_id": x.credit_id, "code": cr[x.credit_id].code, "name": cr[x.credit_id].name,
              "mandatory": cr[x.credit_id].mandatory, "max": cr[x.credit_id].max_points,

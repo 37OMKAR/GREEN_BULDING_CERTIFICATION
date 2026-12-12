@@ -32,6 +32,7 @@ class FrameworkVersion(Base):
     __tablename__ = "framework_versions"
     id = Column(Integer, primary_key=True); framework_id = Column(Integer, ForeignKey("frameworks.id"))
     version = Column(String); building_types = Column(JSON); levels = Column(JSON); validity_years = Column(Integer, nullable=True)
+    requires_technical_review = Column(Boolean, default=False)
     published = Column(Boolean, default=False)
     credits = relationship("Credit", cascade="all", order_by="Credit.id")
 
@@ -48,6 +49,7 @@ class Application(Base):
     applicant_id = Column(Integer, ForeignKey("users.id")); assessor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     status = Column(String, default="Draft"); created = Column(DateTime, default=now)
     previous_cert_number = Column(String, nullable=True)  # set for recertification applications
+    reviewer_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # technical reviewer
     assessments = relationship("Assessment", cascade="all", order_by="Assessment.id")
 
 class Assessment(Base):  # per-credit claim + assessor decision
@@ -79,7 +81,13 @@ class Observation(Base):
     __tablename__ = "observations"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
     credit_id = Column(Integer, nullable=True); issue = Column(Text); response = Column(Text)
-    status = Column(String, default="Open")
+    status = Column(String, default="Open")  # Open, Responded, Closed, Reopened
+    due = Column(String, nullable=True); opened_by = Column(String, nullable=True)
+
+class ObservationMessage(Base):  # append-only thread
+    __tablename__ = "observation_messages"
+    id = Column(Integer, primary_key=True); observation_id = Column(Integer, ForeignKey("observations.id"), index=True)
+    author = Column(String); author_role = Column(String); body = Column(Text); kind = Column(String, default="message"); at = Column(DateTime, default=now)
 
 class ScoreVersion(Base):  # append-only
     __tablename__ = "score_versions"
