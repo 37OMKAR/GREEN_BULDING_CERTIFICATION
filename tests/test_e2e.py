@@ -1,5 +1,6 @@
 import json, os, pathlib, pytest
 os.environ["ALLOW_DEV_HEADER"] = "1"
+import tempfile; os.environ["UPLOAD_DIR"] = tempfile.mkdtemp()
 from fastapi.testclient import TestClient
 from app.main import create_app
 
@@ -200,3 +201,28 @@ def test_ui_has_all_screens(c):
     for k in ("Calculators", "Inspections", "Climate", "const esc=", "/energy/savings", "climate-profile", "/non-conformances"):
         assert k in h
     assert "X-User" not in h   # UI uses bearer tokens only
+
+import base64, hashlib
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+
+def test_attachments(c):
+    b, aid, cr = setup_app(c); o = H("own@abc"); asr = H("asr@cb"); bid = b["id"]
+    ins = c.post("/inspections", json=dict(building_id=bid, notes="n", lat=1, lon=1), headers=asr).json()["id"]
+    body = dict(building_id=bid, entity=f"inspection:{ins}", filename="../../evil.png", content_base64=base64.b64encode(PNG).decode())
+    r = c.post("/attachments", json=body, headers=asr).json()
+    assert r["mime"] == "image/png" and r["sha256"] == hashlib.sha256(PNG).hexdigest()
+    got = c.get(f"/attachments/{r['id']}", headers=o)
+    assert got.content == PNG and got.headers["content-type"] == "image/png" and got.headers["x-content-type-options"] == "nosniff"
+    assert c.post("/attachments", json=dict(body, content_base64=base64.b64encode(b"<script>alert(1)</script>").decode()), headers=asr).status_code == 422
+    assert c.post("/attachments", json=dict(body, content_base64="!!notb64"), headers=asr).status_code == 422
+    assert c.post("/attachments", json=dict(body, entity="inspection:999"), headers=asr).status_code == 404
+    assert c.post("/attachments", json=dict(body, entity="../etc/passwd"), headers=asr).status_code == 422
+    assert len(c.get(f"/buildings/{bid}/attachments", params={"entity": f"inspection:{ins}"}, headers=o).json()) == 1
+    # other organisation's owner cannot read it
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "rival@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.get(f"/attachments/{r['id']}", headers=H("rival@x")).status_code == 404
+
+def test_ui_photo_upload_wired(c):
+    h = c.get("/ui").text
+    assert 'type=file' in h and "/attachments" in h and "FileReader" in h

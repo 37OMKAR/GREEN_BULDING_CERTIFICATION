@@ -65,13 +65,17 @@ async function hist(){const h=await api(`/buildings/${bid}/calculations`)||[];
 // ---- inspections ----
 async function insp(){const pick=await buildingPicker();const ncs=await api(`/buildings/${bid}/non-conformances`)||[];
  $('out').innerHTML=pick+`<div class=card><b>New site inspection</b><label>Notes</label><textarea id=notes rows=3 style="width:95%"></textarea>
- <br><button onclick="gps()">Use my GPS</button> <input id=lat placeholder=lat size=9><input id=lon placeholder=lon size=9>
+ <label>Photo (JPEG/PNG/WebP/PDF)</label><input id=photo type=file accept="image/*,application/pdf" capture="environment"><br><button onclick="gps()">Use my GPS</button> <input id=lat placeholder=lat size=9><input id=lon placeholder=lon size=9>
  <br><button onclick="saveInsp()">Submit inspection</button><div id=ires></div></div>
  <div class=card><b>Raise non-conformance</b> <small>(assessor)</small><label>Inspection ID</label><input id=nci type=number><label>Credit code</label><input id=ncc>
  <label>Description</label><input id=ncd style="width:95%"><label>Responsible / Due</label><input id=ncr><input id=ncdue type=date><br><button onclick="saveNC()">Open NC</button></div>
  <h4>Non-conformances</h4>`+ncs.map(n=>`<div class=card><b>${esc(n.code)}</b> ${esc(n.credit)} <span class=tag>${esc(n.status)}</span> <small>due ${esc(n.due)}</small></div>`).join('')}
 function gps(){navigator.geolocation.getCurrentPosition(p=>{$('lat').value=p.coords.latitude;$('lon').value=p.coords.longitude},()=>alert('GPS unavailable'))}
-async function saveInsp(){const r=await api('/inspections','POST',{building_id:+bid,notes:$('notes').value,lat:+$('lat').value,lon:+$('lon').value});if(r)$('ires').innerHTML=`<p>Inspection #${r.id} saved.</p>`}
+async function saveInsp(){const r=await api('/inspections','POST',{building_id:+bid,notes:$('notes').value,lat:+$('lat').value,lon:+$('lon').value});if(!r)return;let msg=`Inspection #${r.id} saved.`;const f=$('photo').files[0];
+ if(f){const b64=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result.split(',')[1]);fr.readAsDataURL(f)});
+  const a=await api('/attachments','POST',{building_id:+bid,entity:'inspection:'+r.id,filename:f.name,content_base64:b64});
+  msg+=a?` Photo stored (${a.mime}, ${a.size} bytes).`:' Photo upload failed.'}
+ $('ires').innerHTML=`<p>${esc(msg)}</p>`}
 async function saveNC(){const r=await api('/non-conformances','POST',{inspection_id:+$('nci').value,credit_code:$('ncc').value,description:$('ncd').value,responsible:$('ncr').value,due:$('ncdue').value});if(r){alert(r.code+' opened');insp()}}
 // ---- climate ----
 const HZ=['flood','heat','cyclone','coastal','landslide','water_stress','air_quality','biodiversity'];

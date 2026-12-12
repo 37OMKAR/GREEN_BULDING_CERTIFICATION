@@ -400,6 +400,40 @@ def create_app(db_url="sqlite:///./app.db"):
         return {"building": b.code, "site_area_m2": round(bnd.area_m2, 1) if bnd else None, "hazards": out,
                 "disclaimer": "Screening only; supplements, and does not replace, engineering assessment and framework criteria."}
 
+    # ---- attachments (photos / PDFs) ----
+    from . import storage as ST
+    from fastapi.responses import Response
+    class AttIn(BaseModel): building_id: int; entity: str; filename: str; content_base64: str
+    @app.post("/attachments")
+    def attach(a: AttIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "assessor"); b = s.get(Building, a.building_id)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        kind, _, ref = a.entity.partition(":")
+        if kind not in ("inspection", "nc") or not ref.isdigit(): raise HTTPException(422, "entity must look like inspection:<id> or nc:<id>")
+        target = s.get(Inspection if kind == "inspection" else NonConformance, int(ref))
+        if not target or target.building_id != b.id: raise HTTPException(404, "entity not found on this building")
+        try: data = ST.decode(a.content_base64); mime = ST.sniff(data); h = ST.save(data)
+        except ST.StorageError as e: raise HTTPException(422, str(e))
+        x = Attachment(building_id=b.id, entity=a.entity, sha256=h, mime=mime, size=len(data), original_name=a.filename[:200], by=u.email)
+        s.add(x); s.flush(); log(s, u.email, "attachment.add", a.entity, {"sha256": h}); s.commit()
+        return {"id": x.id, "sha256": h, "mime": mime, "size": len(data)}
+    @app.get("/attachments/{aid}")
+    def get_att(aid: int, u=Depends(user), s=Depends(db)):
+        x = s.get(Attachment, aid)
+        if not x: raise HTTPException(404)
+        own(s, u, s.get(Building, x.building_id))
+        try: data = ST.load(x.sha256)
+        except ST.StorageError: raise HTTPException(404, "file missing")
+        return Response(data, media_type=x.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
+    @app.get("/buildings/{bid}/attachments")
+    def list_att(bid: int, entity: str | None = None, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b); q = s.query(Attachment).filter_by(building_id=bid)
+        if entity: q = q.filter_by(entity=entity)
+        return [{"id": x.id, "entity": x.entity, "mime": x.mime, "size": x.size, "name": x.original_name, "sha256": x.sha256} for x in q]
+
     # ---- site inspection and non-conformance (construction monitoring) ----
     class InspIn(BaseModel): building_id: int; notes: str; lat: float; lon: float; photo_content: str | None = None
     @app.post("/inspections")

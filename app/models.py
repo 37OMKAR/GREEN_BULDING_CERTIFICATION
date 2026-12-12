@@ -133,6 +133,13 @@ class ClimateIndicator(Base):
     source = Column(String); source_date = Column(String); resolution = Column(String); notes = Column(Text)
     by = Column(String); created = Column(DateTime, default=now)
 
+class Attachment(Base):
+    __tablename__ = "attachments"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
+    entity = Column(String)  # inspection:3, nc:2
+    sha256 = Column(String); mime = Column(String); size = Column(Integer); original_name = Column(String)
+    by = Column(String); created = Column(DateTime, default=now)
+
 def make_session(url="sqlite:///./app.db"):
     kw = {"connect_args": {"check_same_thread": False}}
     if url.endswith(":memory:"):
