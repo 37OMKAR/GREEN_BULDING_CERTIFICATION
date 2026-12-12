@@ -234,7 +234,7 @@ async function port(){const orgq=window.role=='admin'||window.role=='authority'?
   <small>${r.open_observations} obs · ${r.expired_evidence} expired evidence · ${r.open_non_conformances} NCs</small></div>`).join('')}`}
 async function dl(p,name){const r=await fetch(p,{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('Download failed');const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=name;a.click()}
 async function met(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
- const [ms,cs]=await Promise.all([api(`/buildings/${bid}/meters`),api(`/buildings/${bid}/consumption`)]);if(!ms)return;
+ const [ms,cs,al,ru,ks]=await Promise.all([api(`/buildings/${bid}/meters`),api(`/buildings/${bid}/consumption`),api(`/buildings/${bid}/alerts?status=open`),api(`/buildings/${bid}/alert-rules`),['owner','consultant','admin'].includes(window.role)?api(`/buildings/${bid}/ingest-keys`):[]]);if(!ms)return;
  const KINDS=['electricity','solar','gas','water','recycled_water'];
  const spark=(ser)=>{const mx=Math.max(1,...ser.map(x=>x.value));return `<div style="display:flex;align-items:flex-end;height:46px;gap:2px">${ser.map(x=>`<div title="${esc(x.month)}: ${x.value}" style="flex:1;background:${x.value?'#1f6e4a':'#c33'};height:${Math.max(2,x.value/mx*46)}px"></div>`).join('')}</div>`};
  $('out').innerHTML=pick+`<h3>Meters</h3>${ms.map(m=>`<div class=card><b>${esc(m.name)}</b> <span class=tag>${esc(m.kind)}</span> <small>${esc(m.unit)} · ${m.readings} readings · to ${esc(m.last_period_end||'–')}${m.active?'':' · retired'}</small><br>
@@ -243,7 +243,17 @@ async function met(){const pick=await buildingPicker();if(!bid){$('out').innerHT
  <h3>Consumption${cs.window?' · '+esc(cs.window.start)+' to '+esc(cs.window.end):''}</h3>${(cs.notes||[]).map(n=>`<div class="card warn">${esc(n)}</div>`).join('')}
  ${Object.entries(cs.kinds||{}).map(([k,v])=>`<div class=card><b>${esc(k)}</b> ${v.total} ${esc(v.unit)} <small>· coverage ${Math.round(v.coverage*100)}%${v.estimated_readings?' · '+v.estimated_readings+' estimated':''}</small>${spark(v.series)}
   ${v.anomalies.map(a=>`<small class=tag>${esc(a.month)} ${esc(a.kind)}</small>`).join(' ')}</div>`).join('')}
- ${cs.indicators_ready&&Object.keys(cs.indicators_ready).length?`<div class=card><b>Measured indicators ready:</b> ${Object.keys(cs.indicators_ready).join(', ')} <button onclick="recInd()">Save as measured results</button></div>`:''}`}
+ ${cs.indicators_ready&&Object.keys(cs.indicators_ready).length?`<div class=card><b>Measured indicators ready:</b> ${Object.keys(cs.indicators_ready).join(', ')} <button onclick="recInd()">Save as measured results</button></div>`:''}
+ <h3>Alerts</h3>${(al||[]).map(a=>`<div class="card warn">${esc(a.message)}<br><small>${esc(a.raised)}</small> <button onclick="resAlert(${a.id})">Resolve</button></div>`).join('')||'<div class=card>No open alerts.</div>'}
+ <div class=card><b>Alert rules</b>${(ru||[]).filter(r=>r.active).map(r=>`<div><small>${esc(r.kind)} · ${r.threshold} (${esc(r.unit)}) ${r.meter_id?'· meter '+r.meter_id:'· all meters'} <button onclick="delRule(${r.id})">Remove</button></small></div>`).join('')}
+  <select id=rk><option value=no_data>no_data (hours)</option><option value=daily_max>daily_max (units/day)</option><option value=daily_spike>daily_spike (x median)</option></select><input id=rt type=number placeholder="threshold"><button onclick="addRule()">Add rule</button></div>
+ ${['owner','consultant','admin'].includes(window.role)?`<div class=card><b>BMS / IoT feed keys</b>${(ks||[]).map(k=>`<div><small>${esc(k.name)} · ${esc(k.prefix)}… ${k.revoked?'(revoked)':`<button onclick="revKey(${k.id})">Revoke</button>`} · last used ${esc(k.last_used||'never')}</small></div>`).join('')}
+  <input id=kn placeholder="gateway name"><button onclick="addKey()">Create key</button><br><small>Gateway sends POST /ingest/samples with header X-Ingest-Key and {"samples":[{"meter":"name","ts":"ISO-8601","value":kWh}]}</small></div>`:''}`}
+async function resAlert(id){await api(`/alerts/${id}/resolve`,'POST');met()}
+async function addRule(){if(await api(`/buildings/${bid}/alert-rules`,'POST',{kind:$('rk').value,threshold:+$('rt').value}))met()}
+async function delRule(id){await api(`/alert-rules/${id}`,'DELETE');met()}
+async function addKey(){const r=await api(`/buildings/${bid}/ingest-keys`,'POST',{name:$('kn').value});if(r){prompt('Copy this key now; it will not be shown again:',r.key);met()}}
+async function revKey(id){if(confirm('Revoke this key? The gateway will stop working.')&&await api(`/ingest-keys/${id}`,'DELETE'))met()}
 async function addMeter(){if(await api(`/buildings/${bid}/meters`,'POST',{name:$('mn').value,kind:$('mk').value}))met()}
 async function retire(id){if(confirm('Retire this meter? No new readings can be added.')&&await api(`/meters/${id}/retire`,'POST'))met()}
 async function addCsv(id){const csv=prompt('Paste CSV with columns: period_start,period_end,value[,quality]\n(dates YYYY-MM-DD)');if(csv){const r=await api(`/meters/${id}/readings/csv`,'POST',{csv});if(r){alert(r.added+' readings added');met()}}}

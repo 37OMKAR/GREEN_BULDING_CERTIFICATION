@@ -1,6 +1,6 @@
 import datetime as dt
 from sqlalchemy import (event, create_engine, Column, Integer, String, Float, Boolean, DateTime,
-                        ForeignKey, Text, JSON)
+                        ForeignKey, Text, JSON, UniqueConstraint)
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 
 Base = declarative_base()
@@ -185,6 +185,34 @@ class MeterReading(Base):
     period_start = Column(String); period_end = Column(String)   # ISO dates, both inclusive
     value = Column(Float); quality = Column(String, default="actual")  # actual | estimated
     note = Column(String, nullable=True); entered_by = Column(String); created = Column(DateTime, default=now)
+    origin = Column(String, default="manual", server_default="manual")   # manual | feed (rolled up from BMS/IoT samples)
+
+class IngestKey(Base):
+    __tablename__ = "ingest_keys"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    name = Column(String); prefix = Column(String); key_hash = Column(String, unique=True)
+    created = Column(DateTime, default=now); created_by = Column(String); revoked = Column(Boolean, default=False, nullable=False, server_default="0")
+    last_used = Column(DateTime, nullable=True)
+
+class MeterSample(Base):   # raw interval samples from a BMS / IoT gateway; value = consumption in the interval ending at ts
+    __tablename__ = "meter_samples"
+    id = Column(Integer, primary_key=True); meter_id = Column(Integer, ForeignKey("meters.id"), index=True)
+    ts = Column(String); value = Column(Float)   # ts: UTC "YYYY-MM-DDTHH:MM:SS"
+    __table_args__ = (UniqueConstraint("meter_id", "ts", name="uq_meter_samples_meter_ts"),)
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    meter_id = Column(Integer, ForeignKey("meters.id"), nullable=True)   # null = every active meter of the building
+    kind = Column(String)       # no_data (threshold = hours) | daily_max (threshold = units/day) | daily_spike (threshold = multiple of 14-day median)
+    threshold = Column(Float); active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
+
+class Alert(Base):
+    __tablename__ = "alerts"
+    id = Column(Integer, primary_key=True); rule_id = Column(Integer, ForeignKey("alert_rules.id")); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    meter_id = Column(Integer, ForeignKey("meters.id")); message = Column(String); raised = Column(DateTime, default=now)
+    status = Column(String, default="open")   # open | resolved
+    dedupe = Column(String, unique=True)
 
 class Inspection(Base):
     __tablename__ = "inspections"

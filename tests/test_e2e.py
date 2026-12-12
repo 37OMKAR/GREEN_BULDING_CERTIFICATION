@@ -1095,3 +1095,65 @@ def test_insufficient_coverage_blocks_indicators(c):
     prev = _dt.date.today().replace(day=1) - _dt.timedelta(days=1)
     c.post(f"/meters/{el}/readings", json={"readings": [dict(period_start=prev.replace(day=1).isoformat(), period_end=prev.isoformat(), value=1000)]}, headers=o)
     assert c.post(f"/buildings/{b['id']}/consumption/record-indicators", headers=o).status_code == 409
+
+
+def test_bms_feed_ingestion_and_alerts(c):
+    o = H("own@abc"); a = H("admin@platform")
+    b = c.post("/buildings", json=dict(name="Feed Tower", category="commercial", **LL(), built_up_area=800, floors=3), headers=o).json(); bid = b["id"]
+    m1 = c.post(f"/buildings/{bid}/meters", json=dict(name="Main", kind="electricity", source="bms"), headers=o).json()["id"]
+    m2 = c.post(f"/buildings/{bid}/meters", json=dict(name="Spare", kind="gas"), headers=o).json()["id"]
+    key = c.post(f"/buildings/{bid}/ingest-keys", json={"name": "gateway-1"}, headers=o).json()
+    K = {"X-Ingest-Key": key["key"]}
+    assert key["key"].startswith("gbk_") and c.get(f"/buildings/{bid}/ingest-keys", headers=o).json()[0]["prefix"] == key["key"][:10]
+    assert "key" not in c.get(f"/buildings/{bid}/ingest-keys", headers=o).json()[0]
+    today = _dt.date.today()
+    day = lambda n: (today - _dt.timedelta(days=n)).isoformat()
+    # auth
+    assert c.post("/ingest/samples", json={"samples": []}).status_code == 401
+    assert c.post("/ingest/samples", json={"samples": [dict(meter="Main", ts=day(1) + "T10:00:00Z", value=1)]}, headers={"X-Ingest-Key": "gbk_nope"}).status_code == 401
+    assert c.post("/ingest/samples", json={"samples": [dict(meter="Main", ts=day(1) + "T10:00:00Z", value=1)]}, headers=o).status_code == 401   # a user token is not an ingest key
+    # rules
+    assert c.post(f"/buildings/{bid}/alert-rules", json=dict(kind="daily_max", threshold=500, meter_id=m1), headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/alert-rules", json=dict(kind="daily_spike", threshold=3), headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/alert-rules", json=dict(kind="no_data", threshold=6, meter_id=m1), headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/alert-rules", json=dict(kind="bogus", threshold=1), headers=o).status_code == 422
+    # eight normal days of 24 hourly samples (10 kWh each = 240/day)
+    samples = [dict(meter="Main", ts=f"{day(n)}T{h:02d}:00:00Z", value=10) for n in range(8, 1, -1) for h in range(24)]
+    r = c.post("/ingest/samples", json={"samples": samples}, headers=K).json()
+    assert r["accepted"] == 168 and r["alerts_raised"] == 0 and r["skipped"] == []
+    rd = c.get(f"/meters/{m1}/readings", headers=o).json(); assert len(rd) == 7 and all(x["value"] == 240 for x in rd)
+    # idempotent resend: same timestamps replace, totals unchanged
+    c.post("/ingest/samples", json={"samples": samples[:24]}, headers=K)
+    assert [x["value"] for x in c.get(f"/meters/{m1}/readings", headers=o).json()][0] == 240 and len(c.get(f"/meters/{m1}/samples?limit=1000", headers=o).json()) == 168
+    # a bad batch stores nothing
+    bad = c.post("/ingest/samples", json={"samples": [dict(meter="Main", ts=day(1) + "T01:00:00Z", value=5), dict(meter="Nope", ts=day(1) + "T02:00:00Z", value=5), dict(meter="Main", ts="soon", value=1)]}, headers=K)
+    assert bad.status_code == 422 and bad.json()["detail"]["error_count"] == 2 and len(c.get(f"/meters/{m1}/samples?limit=1000", headers=o).json()) == 168
+    # a spike day (hourly 40 = 960/day: > 3x median 240 and > 500) raises both alerts, once
+    spike = [dict(meter="Main", ts=f"{day(1)}T{h:02d}:00:00Z", value=40) for h in range(24)]
+    assert c.post("/ingest/samples", json={"samples": spike}, headers=K).json()["alerts_raised"] == 2
+    assert c.post("/ingest/samples", json={"samples": spike}, headers=K).json()["alerts_raised"] == 0
+    al = c.get(f"/buildings/{bid}/alerts", headers=o).json(); assert len(al) == 2 and all(x["status"] == "open" for x in al)
+    assert any(n["kind"] == "meter_alert" for n in c.get("/notifications", headers=o).json())
+    assert c.post(f"/alerts/{al[0]['id']}/resolve", headers=o).status_code == 200
+    # silent meter: sweep 10 hours after the last sample
+    last = max(x["ts"] for x in c.get(f"/meters/{m1}/samples", headers=o).json())
+    later = (_dt.datetime.fromisoformat(last) + _dt.timedelta(hours=10)).isoformat()
+    assert c.post("/admin/run-alerts", params={"now_utc": later}, headers=a).json()["alerts_raised"] == 1
+    assert c.post("/admin/run-alerts", params={"now_utc": later}, headers=a).json()["alerts_raised"] == 0
+    nd = [x for x in c.get(f"/buildings/{bid}/alerts?status=open", headers=o).json() if "no data" in x["message"]]; assert nd
+    # new data resolves the silent-meter alert
+    c.post("/ingest/samples", json={"samples": [dict(meter="Main", ts=_dt.datetime.utcnow().isoformat() + "Z", value=1)]}, headers=K)
+    assert not [x for x in c.get(f"/buildings/{bid}/alerts?status=open", headers=o).json() if "no data" in x["message"]]
+    # a manual reading covering a day blocks feed roll-up for it, and a feed day blocks overlapping manual entries
+    d9 = day(30)
+    c.post(f"/meters/{m2}/readings", json={"readings": [dict(period_start=d9, period_end=d9, value=7)]}, headers=o)
+    sk = c.post("/ingest/samples", json={"samples": [dict(meter="Spare", ts=d9 + "T05:00:00Z", value=3)]}, headers=K).json()["skipped"]
+    assert sk and c.get(f"/meters/{m2}/readings", headers=o).json()[0]["value"] == 7
+    assert c.post(f"/meters/{m1}/readings", json={"readings": [dict(period_start=day(3), period_end=day(3), value=1)]}, headers=o).status_code == 409
+    # revoked key stops working; other org cannot see keys or alerts
+    assert c.delete(f"/ingest-keys/{key['id']}", headers=o).status_code == 200
+    assert c.post("/ingest/samples", json={"samples": spike}, headers=K).status_code == 401
+    org2 = c.post("/orgs", json={"name": "Feed Rival"}, headers=a).json()["id"]; c.post("/users", json={"email": "fr@x", "role": "owner", "org_id": org2}, headers=a)
+    for path in (f"/buildings/{bid}/ingest-keys", f"/buildings/{bid}/alerts", f"/buildings/{bid}/alert-rules", f"/meters/{m1}/samples"): assert c.get(path, headers=H("fr@x")).status_code == 404
+    # measured indicators can use feed data in the consumption summary
+    assert "electricity" in c.get(f"/buildings/{bid}/consumption", headers=o).json()["kinds"]

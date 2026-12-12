@@ -1031,6 +1031,137 @@ def create_app(db_url=None):
             v, unit, method = SIMPLE[k](**inp)
             s.add(CalcResult(building_id=b.id, indicator=k, value=v, unit=unit, basis="measured", inputs=inp, method=method + " (from meter readings)", period=period)); out[k] = round(v, 2)
         log(s, u.email, "calc.measured", f"building:{b.id}", {"period": period, **out}); s.commit(); return {"period": period, "recorded": out}
+    # ---- BMS / IoT feeds and alerts ----
+    ALERT_KINDS = {"no_data": "hours without data", "daily_max": "units per day", "daily_spike": "multiple of the 14-day median"}
+    class KeyIn(BaseModel): name: str
+    @app.post("/buildings/{bid}/ingest-keys")
+    def mk_ingest_key(bid: int, i: KeyIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid); k, prefix, h = MT.new_key()
+        x = IngestKey(building_id=bid, name=i.name, prefix=prefix, key_hash=h, created_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "ingest_key.create", f"building:{bid}", {"key_id": x.id, "name": i.name}); s.commit()
+        return {"id": x.id, "key": k, "note": "store this key now; it cannot be shown again"}
+    @app.get("/buildings/{bid}/ingest-keys")
+    def list_ingest_keys(bid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        return [dict(id=k.id, name=k.name, prefix=k.prefix, revoked=k.revoked, last_used=str(k.last_used) if k.last_used else None) for k in s.query(IngestKey).filter_by(building_id=bid).order_by(IngestKey.id)]
+    @app.delete("/ingest-keys/{kid}")
+    def revoke_ingest_key(kid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); k = s.get(IngestKey, kid)
+        if not k: raise HTTPException(404, "not found")
+        get_b(s, u, k.building_id); k.revoked = True; log(s, u.email, "ingest_key.revoke", f"building:{k.building_id}", {"key_id": kid}); s.commit(); return {"ok": True}
+
+    def day_values(s, mid):
+        out = {}
+        for r in s.query(MeterReading).filter_by(meter_id=mid):
+            if r.period_start == r.period_end: out[dt.date.fromisoformat(r.period_start)] = r.value
+        return out
+    def raise_alert(s, rule, m, day_key, text):
+        from sqlalchemy.exc import IntegrityError
+        b = s.get(Building, rule.building_id); key = f"{rule.id}:{m.id}:{day_key}"
+        try:
+            with s.begin_nested(): s.add(Alert(rule_id=rule.id, building_id=rule.building_id, meter_id=m.id, message=text, dedupe=key)); s.flush()
+        except IntegrityError: return 0
+        for x in org_users(s, b.org_id): notify(s, x.id, "meter_alert", f"{b.name}: {text}", f"building:{b.id}", f"alert:{key}:{x.id}")
+        return 1
+    def evaluate_alerts(s, building_id, now_utc=None, kinds=("daily_max", "daily_spike", "no_data")):
+        now_utc = now_utc or MT.utcnow(); raised = 0
+        for rule in s.query(AlertRule).filter_by(building_id=building_id, active=True):
+            if rule.kind not in kinds: continue
+            ms = [s.get(Meter, rule.meter_id)] if rule.meter_id else s.query(Meter).filter_by(building_id=building_id, active=True).all()
+            for m in [x for x in ms if x and x.active]:
+                if rule.kind == "no_data":
+                    last = s.query(MeterSample.ts).filter_by(meter_id=m.id).order_by(MeterSample.ts.desc()).first()
+                    if not last: continue
+                    age = (now_utc - dt.datetime.fromisoformat(last[0])).total_seconds() / 3600
+                    if age > rule.threshold: raised += raise_alert(s, rule, m, last[0], f"no data from meter {m.name} for {int(age)} hours (last sample {last[0]}Z)")
+                    continue
+                days = day_values(s, m.id)
+                for day in sorted(days)[-2:]:
+                    v = days[day]
+                    if rule.kind == "daily_max" and v > rule.threshold: raised += raise_alert(s, rule, m, day.isoformat(), f"meter {m.name} used {round(v,1)} {m.unit} on {day}, above the limit of {rule.threshold}")
+                    if rule.kind == "daily_spike":
+                        med, n = MT.median_prev(days, day)
+                        if med and n >= 5 and v > rule.threshold * med: raised += raise_alert(s, rule, m, day.isoformat(), f"meter {m.name} used {round(v,1)} {m.unit} on {day}, {round(v/med,1)}x its usual {round(med,1)}")
+        return raised
+    def resolve_no_data(s, m):
+        for a in s.query(Alert).join(AlertRule, Alert.rule_id == AlertRule.id).filter(Alert.meter_id == m.id, Alert.status == "open", AlertRule.kind == "no_data"): a.status = "resolved"
+    class SampleIn(BaseModel): meter: str | int; ts: str; value: float
+    class SamplesIn(BaseModel): samples: list[SampleIn]
+    @app.post("/ingest/samples")
+    def ingest(i: SamplesIn, x_ingest_key: str | None = Header(None), s=Depends(db)):
+        """Machine endpoint for a BMS / IoT gateway. Authenticated by a per-building key, not a user. Idempotent: the same (meter, timestamp) replaces its value."""
+        set_ctx(s, "system")
+        k = s.query(IngestKey).filter_by(key_hash=MT.hash_key(x_ingest_key)).first() if x_ingest_key else None
+        if not k or k.revoked: raise HTTPException(401, "invalid ingest key")
+        if not i.samples: raise HTTPException(422, "no samples")
+        if len(i.samples) > MT.MAX_BATCH: raise HTTPException(413, f"at most {MT.MAX_BATCH} samples per request")
+        meters = s.query(Meter).filter_by(building_id=k.building_id, active=True).all()
+        by_name = {m.name: m for m in meters}; by_id = {m.id: m for m in meters}; rows = []; errors = []
+        for n, x in enumerate(i.samples):
+            m = by_id.get(x.meter) if isinstance(x.meter, int) else (by_name.get(x.meter) or (by_id.get(int(x.meter)) if str(x.meter).isdigit() else None))
+            try:
+                if not m: raise MT.MeterError(f"unknown or retired meter {x.meter!r} for this building")
+                if x.value < 0 or x.value != x.value or x.value == float("inf"): raise MT.MeterError("value must be zero or more")
+                rows.append((m, MT.parse_ts(x.ts), x.value))
+            except MT.MeterError as e: errors.append(dict(index=n, error=str(e)))
+        if errors: raise HTTPException(422, dict(message="no samples stored; fix and resend", errors=errors[:50], error_count=len(errors)))
+        touched = {}
+        for m, ts, v in rows:
+            ex = s.query(MeterSample).filter_by(meter_id=m.id, ts=ts).first()
+            if ex: ex.value = v
+            else: s.add(MeterSample(meter_id=m.id, ts=ts, value=v))
+            touched.setdefault(m.id, set()).add(ts[:10])
+        s.flush(); skipped = []
+        for mid, days in touched.items():
+            for day in sorted(days):
+                clash = [r for r in s.query(MeterReading).filter_by(meter_id=mid) if r.origin != "feed" and r.period_start <= day <= r.period_end]
+                if clash: skipped.append(dict(meter_id=mid, day=day, reason="a manual reading already covers this day")); continue
+                total = sum(v for (v,) in s.query(MeterSample.value).filter(MeterSample.meter_id == mid, MeterSample.ts >= day + "T00:00:00", MeterSample.ts <= day + "T23:59:59"))
+                s.query(MeterReading).filter_by(meter_id=mid, origin="feed", period_start=day).delete()
+                s.add(MeterReading(meter_id=mid, period_start=day, period_end=day, value=total, quality="actual", origin="feed", entered_by=f"ingest:{k.id}", note="rolled up from interval samples"))
+            resolve_no_data(s, by_id[mid])
+        k.last_used = now(); alerts = evaluate_alerts(s, k.building_id, kinds=("daily_max", "daily_spike")); s.commit()
+        return {"accepted": len(rows), "days_updated": sum(len(d) for d in touched.values()) - len(skipped), "skipped": skipped, "alerts_raised": alerts}
+    @app.get("/meters/{mid}/samples")
+    def get_samples(mid: int, limit: int = 100, u=Depends(user), s=Depends(db)):
+        get_meter(s, u, mid)
+        return [dict(ts=x.ts, value=x.value) for x in s.query(MeterSample).filter_by(meter_id=mid).order_by(MeterSample.ts.desc()).limit(min(max(limit, 1), 1000))]
+    class RuleIn(BaseModel): kind: str; threshold: float; meter_id: int | None = None
+    @app.post("/buildings/{bid}/alert-rules")
+    def add_rule(bid: int, i: RuleIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        if i.kind not in ALERT_KINDS: raise HTTPException(422, f"kind must be one of {sorted(ALERT_KINDS)}")
+        if i.threshold <= 0: raise HTTPException(422, "threshold must be positive")
+        if i.meter_id is not None:
+            m = s.get(Meter, i.meter_id)
+            if not m or m.building_id != bid: raise HTTPException(422, "meter does not belong to this building")
+        r = AlertRule(building_id=bid, meter_id=i.meter_id, kind=i.kind, threshold=i.threshold); s.add(r); s.flush()
+        log(s, u.email, "alert_rule.create", f"building:{bid}", {"kind": i.kind, "threshold": i.threshold}); s.commit(); return {"id": r.id}
+    @app.get("/buildings/{bid}/alert-rules")
+    def list_rules(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return [dict(id=r.id, kind=r.kind, threshold=r.threshold, meter_id=r.meter_id, active=r.active, unit=ALERT_KINDS[r.kind]) for r in s.query(AlertRule).filter_by(building_id=bid).order_by(AlertRule.id)]
+    @app.delete("/alert-rules/{rid}")
+    def del_rule(rid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); r = s.get(AlertRule, rid)
+        if not r: raise HTTPException(404, "not found")
+        get_b(s, u, r.building_id); r.active = False; log(s, u.email, "alert_rule.disable", f"building:{r.building_id}", {"rule": rid}); s.commit(); return {"ok": True}
+    @app.get("/buildings/{bid}/alerts")
+    def list_alerts(bid: int, status: str | None = None, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); q = s.query(Alert).filter_by(building_id=bid)
+        if status: q = q.filter_by(status=status)
+        return [dict(id=a.id, rule_id=a.rule_id, meter_id=a.meter_id, message=a.message, raised=str(a.raised), status=a.status) for a in q.order_by(Alert.id.desc()).limit(200)]
+    @app.post("/alerts/{aid}/resolve")
+    def resolve_alert(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); a = s.get(Alert, aid)
+        if not a: raise HTTPException(404, "not found")
+        get_b(s, u, a.building_id); a.status = "resolved"; log(s, u.email, "alert.resolve", f"building:{a.building_id}", {"alert": aid}); s.commit(); return {"ok": True}
+    @app.post("/admin/run-alerts")
+    def run_alerts(now_utc: str | None = None, u=Depends(user), s=Depends(db)):
+        """Cron-style sweep (e.g. every 15 minutes): catches silent meters, which no incoming request would reveal."""
+        need(u, "admin")
+        try: nw = dt.datetime.fromisoformat(now_utc) if now_utc else None
+        except ValueError: raise HTTPException(422, "now_utc must be ISO 8601")
+        n = sum(evaluate_alerts(s, bid, nw) for (bid,) in s.query(AlertRule.building_id).filter_by(active=True).distinct().all()); s.commit(); return {"alerts_raised": n}
     # ---- calculators (Phase 2) ----
     from . import calculators as C
     class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""

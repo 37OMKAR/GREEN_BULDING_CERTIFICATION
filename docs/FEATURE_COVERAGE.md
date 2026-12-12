@@ -145,7 +145,7 @@ Nothing built (sensor data, comfort surveys, thresholds). **NOT STARTED**.
 | Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
 
 ### 14 Operations and IoT
-Meters and readings (manual/CSV) done; measured EUI, renewable share and water intensity are derived from 12 months of readings. Still NOT STARTED: BMS/IoT/sensor feeds, alert rules, scheduled monthly reports.
+Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interval samples rolled up to daily readings, alert rules for no data, daily maximum and spikes) are done. Still NOT STARTED: scheduled monthly reports, sensor-type data (temperature, CO2), protocol adapters (BACnet, MQTT).
 
 ### 15 Assessment and certification workflow
 | Feature | Status | Note |

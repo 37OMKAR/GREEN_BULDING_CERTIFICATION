@@ -117,3 +117,34 @@ def indicators(summary, area_m2, min_cov=0.9):
     if "water" in K and K["water"]["coverage"] >= min_cov:
         out["water_intensity"] = dict(annual_litres=round((ann("water") + (ann("recycled_water") if "recycled_water" in K else 0)) * 1000, 1), area_m2=area_m2)
     return out
+
+
+# ---------------- BMS / IoT feeds ----------------
+import hashlib, secrets, os
+
+MAX_BATCH = 5000
+
+
+def utcnow(): return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+
+
+def new_key():
+    k = "gbk_" + secrets.token_urlsafe(32); return k, k[:10], hash_key(k)
+
+
+def hash_key(k): return hashlib.sha256(k.encode()).hexdigest()
+
+
+def parse_ts(x):
+    """Accepts ISO 8601 with Z or offset; returns UTC naive string 'YYYY-MM-DDTHH:MM:SS'."""
+    try:
+        t = dt.datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+    except Exception: raise MeterError(f"invalid timestamp {x!r}; use ISO 8601, e.g. 2026-01-31T10:15:00Z")
+    if t.tzinfo: t = t.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    if t > utcnow() + dt.timedelta(days=1): raise MeterError("timestamp is in the future")
+    return t.replace(microsecond=0).isoformat()
+
+
+def median_prev(days, day, n=14):
+    prev = [v for k, v in days.items() if day - dt.timedelta(days=n) <= k < day and v > 0]
+    return (statistics.median(prev), len(prev)) if prev else (None, 0)
