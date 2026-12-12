@@ -172,6 +172,20 @@ class CalcResult(Base):  # append-only
     basis = Column(String)  # design_estimate | measured | calculated
     inputs = Column(JSON); method = Column(String); period = Column(String); created = Column(DateTime, default=now)
 
+class Meter(Base):
+    __tablename__ = "meters"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    name = Column(String); kind = Column(String); unit = Column(String); serial = Column(String, nullable=True)
+    source = Column(String, default="manual")  # manual | csv | bms | utility_bill
+    active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
+
+class MeterReading(Base):
+    __tablename__ = "meter_readings"
+    id = Column(Integer, primary_key=True); meter_id = Column(Integer, ForeignKey("meters.id"), index=True)
+    period_start = Column(String); period_end = Column(String)   # ISO dates, both inclusive
+    value = Column(Float); quality = Column(String, default="actual")  # actual | estimated
+    note = Column(String, nullable=True); entered_by = Column(String); created = Column(DateTime, default=now)
+
 class Inspection(Base):
     __tablename__ = "inspections"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))

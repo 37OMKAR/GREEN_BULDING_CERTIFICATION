@@ -91,7 +91,8 @@ Living file. **Update the checkboxes after every work step** so context is never
   - Limits: SSO/SAML/OIDC not done; a user may update own `users` row under RLS (role changes are blocked only in app code); password min length not applied at admin user creation
 - [x] 4b-ii. Admin UI: Admin tab (admin only) lists/creates orgs and users, edits role/org, resets password, disables/enables, resets MFA, lists frameworks, creates draft from JSON, publishes, shows recent audit. API: GET /orgs, /users, /frameworks, PUT /users/{id}; role/duplicate-email validation; role/org/password change ends the user's sessions
 - [x] 5. Portfolio dashboard (`GET /dashboard/portfolio`), PDF and Excel reports (`/reports/portfolio.pdf|.xlsx`), Portfolio UI tab. Owners/consultants see only their organisation; admin/authority see all or `?org_id=`. Still open: assessment and evidence-gap reports, benchmarking, map view
-- [ ] 6. Meters/utility data, operations monitoring
+- [x] 6a. Meters, readings (manual + CSV), consumption summary (monthly allocation, coverage, anomalies), measured indicators saved as `basis=measured` results, Meters UI tab, migration 0009 with RLS
+- [ ] 6b. BMS/IoT ingestion API, alert rules, monthly operations reports, utility bill file upload, tariffs/cost
 - [ ] 7. Real framework content (needs client + authorised documents)
 
 ### Backlog (not started)
@@ -130,3 +131,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | MFA (TOTP), session revocation, refresh, password change, login lockout, request limiter + migration 0008; 51 tests (SQLite and PG under RLS) | Pushed |
 | 2026-12-12 | Admin UI + admin list/edit endpoints; 52 tests on SQLite | Pushed |
 | 2026-12-12 | Portfolio dashboard + PDF/Excel reports + UI tab; 53 tests on PG under RLS, 51 on SQLite | Pushed |
+| 2026-12-12 | Meters + utility readings + consumption analytics + measured indicators + migration 0009; 55 tests on PG under RLS | Pushed |

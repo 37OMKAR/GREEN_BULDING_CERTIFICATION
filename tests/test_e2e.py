@@ -1026,3 +1026,72 @@ def test_portfolio_dashboard_and_reports(c):
     rv = load_workbook(io.BytesIO(c.get("/reports/portfolio.xlsx", headers=H("pf@x")).content))      # rival's export holds none of our buildings
     assert not any(r[1] == "Val Tower 1" for r in rv["Buildings"].iter_rows(values_only=True))
     assert isinstance(d["expiring"], list)
+
+
+def month_rows(first_year, first_month, n, base, spike=None):
+    import calendar
+    rows = []; y, m = first_year, first_month
+    for i in range(n):
+        last = calendar.monthrange(y, m)[1]
+        rows.append(dict(period_start=f"{y}-{m:02d}-01", period_end=f"{y}-{m:02d}-{last:02d}", value=base * (5 if spike == i else 1)))
+        m += 1
+        if m > 12: m = 1; y += 1
+    return rows
+
+def test_meters_and_consumption(c):
+    o = H("own@abc"); a = H("admin@platform")
+    b = c.post("/buildings", json=dict(name="Meter Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json()
+    bid = b["id"]
+    assert c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="plutonium"), headers=o).status_code == 422
+    el = c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity"), headers=o).json()["id"]
+    assert c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity"), headers=o).status_code == 409
+    so = c.post(f"/buildings/{bid}/meters", json=dict(name="Rooftop PV", kind="solar"), headers=o).json()["id"]
+    wa = c.post(f"/buildings/{bid}/meters", json=dict(name="Mains", kind="water"), headers=o).json()["id"]
+    today = _dt.date.today(); y, m = today.year - 1, today.month
+    # validation
+    bad = dict(period_start="2025-02-01", period_end="2025-01-01", value=1)
+    assert c.post(f"/meters/{el}/readings", json={"readings": [bad]}, headers=o).status_code == 422
+    assert c.post(f"/meters/{el}/readings", json={"readings": [dict(period_start="2025-01-01", period_end="2025-01-31", value=-5)]}, headers=o).status_code == 422
+    # 12 full months ending last month, spike in month index 5
+    prev_m = today.month - 1 or 12; prev_y = today.year if today.month > 1 else today.year - 1
+    sy, sm_ = (prev_y - 1, prev_m + 1) if prev_m < 12 else (prev_y, 1)
+    rows = month_rows(sy, sm_, 12, 6000, spike=5)
+    assert c.post(f"/meters/{el}/readings", json={"readings": rows}, headers=o).json()["added"] == 12
+    assert c.post(f"/meters/{el}/readings", json={"readings": [rows[0]]}, headers=o).status_code == 409        # overlap refused
+    csvtxt = "period_start,period_end,value,quality\n" + "\n".join(f"{r['period_start']},{r['period_end']},{r['value']/4},actual" for r in month_rows(sy, sm_, 12, 6000))
+    assert c.post(f"/meters/{so}/readings/csv", json={"csv": csvtxt}, headers=o).json()["added"] == 12
+    assert c.post(f"/meters/{wa}/readings/csv", json={"csv": "period_start,period_end\n2025-01-01,2025-01-31"}, headers=o).status_code == 422
+    wrows = month_rows(sy, sm_, 12, 100)
+    assert c.post(f"/meters/{wa}/readings", json={"readings": wrows}, headers=o).status_code == 200
+    s = c.get(f"/buildings/{bid}/consumption", headers=o).json()
+    el_k = s["kinds"]["electricity"]
+    assert el_k["coverage"] >= 0.99 and len(el_k["series"]) == 12 and any(x["kind"] == "spike" for x in el_k["anomalies"])
+    assert abs(el_k["total"] - (6000 * 11 + 30000)) < 1
+    ind = s["indicators_ready"]; assert ind["eui"]["area_m2"] == 1000 and ind["renewable_share"]["renewable_kwh"] > 0 and ind["water_intensity"]["annual_litres"] > 0
+    rec = c.post(f"/buildings/{bid}/consumption/record-indicators", headers=o).json()
+    assert set(rec["recorded"]) == {"eui", "renewable_share", "water_intensity"}
+    saved = [x for x in c.get(f"/buildings/{bid}/calculations", headers=o).json() if x["indicator"] == "eui"]
+    assert saved and saved[-1]["basis"] == "measured"
+    # tenancy and roles
+    org2 = c.post("/orgs", json={"name": "Meter Rival"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "mr@x", "role": "owner", "org_id": org2}, headers=a)
+    r = H("mr@x")
+    assert c.get(f"/buildings/{bid}/meters", headers=r).status_code == 404 and c.get(f"/meters/{el}/readings", headers=r).status_code == 404
+    assert c.post(f"/meters/{el}/readings", json={"readings": [bad]}, headers=r).status_code == 404
+    assert c.post(f"/buildings/{bid}/meters", json=dict(name="X", kind="gas"), headers=H("asr@cb")).status_code == 403
+    assert c.get(f"/buildings/{bid}/consumption", headers=H("asr@cb")).status_code == 200      # assessors can read
+    # delete reading frees the period and is audited; retire blocks new readings
+    rid = c.get(f"/meters/{el}/readings", headers=o).json()[0]["id"]
+    assert c.delete(f"/readings/{rid}", headers=o).status_code == 200
+    assert c.post(f"/meters/{el}/readings", json={"readings": [rows[0]]}, headers=o).status_code == 200
+    assert c.post(f"/meters/{so}/retire", headers=o).status_code == 200
+    assert c.post(f"/meters/{so}/readings", json={"readings": [rows[0]]}, headers=o).status_code == 409
+    assert any(x["action"] == "meter.reading.delete" for x in c.get("/audit", headers=a).json())
+
+def test_insufficient_coverage_blocks_indicators(c):
+    o = H("own@abc")
+    b = c.post("/buildings", json=dict(name="Sparse Tower", category="commercial", **LL(), built_up_area=500, floors=2), headers=o).json()
+    el = c.post(f"/buildings/{b['id']}/meters", json=dict(name="Grid", kind="electricity"), headers=o).json()["id"]
+    prev = _dt.date.today().replace(day=1) - _dt.timedelta(days=1)
+    c.post(f"/meters/{el}/readings", json={"readings": [dict(period_start=prev.replace(day=1).isoformat(), period_end=prev.isoformat(), value=1000)]}, headers=o)
+    assert c.post(f"/buildings/{b['id']}/consumption/record-indicators", headers=o).status_code == 409

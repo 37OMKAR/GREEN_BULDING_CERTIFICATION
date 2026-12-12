@@ -953,6 +953,84 @@ def create_app(db_url=None):
         need(u, "admin", "authority")
         if limit > 0: return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in reversed(s.query(Audit).order_by(Audit.id.desc()).limit(min(limit, 1000)).all())]
         return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in s.query(Audit).order_by(Audit.id)]
+    # ---- meters and utility data (operations monitoring) ----
+    from . import metering as MT
+    class MeterIn(BaseModel): name: str; kind: str; serial: str | None = None; source: str = "manual"
+    class ReadIn(BaseModel): period_start: str; period_end: str; value: float; quality: str = "actual"; note: str | None = None
+    class ReadsIn(BaseModel): readings: list[ReadIn]
+    class CsvIn(BaseModel): csv: str
+    def get_meter(s, u, mid, write=False):
+        m = s.get(Meter, mid)
+        if not m: raise HTTPException(404, "not found")
+        get_b(s, u, m.building_id)
+        if write: need(u, "owner", "consultant", "admin")
+        return m
+    @app.post("/buildings/{bid}/meters")
+    def add_meter(bid: int, i: MeterIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid)
+        if i.kind not in MT.KINDS: raise HTTPException(422, f"kind must be one of {sorted(MT.KINDS)}")
+        if i.source not in ("manual", "csv", "bms", "utility_bill"): raise HTTPException(422, "unknown source")
+        if s.query(Meter).filter_by(building_id=bid, name=i.name).first(): raise HTTPException(409, "a meter with this name already exists")
+        m = Meter(building_id=bid, name=i.name, kind=i.kind, unit=MT.KINDS[i.kind], serial=i.serial, source=i.source); s.add(m); s.flush()
+        log(s, u.email, "meter.create", f"meter:{m.id}", {"building": bid, "kind": i.kind}); s.commit(); return {"id": m.id, "unit": m.unit}
+    @app.get("/buildings/{bid}/meters")
+    def list_meters(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); out = []
+        for m in s.query(Meter).filter_by(building_id=bid).order_by(Meter.id):
+            rs = s.query(MeterReading).filter_by(meter_id=m.id).all()
+            out.append(dict(id=m.id, name=m.name, kind=m.kind, unit=m.unit, serial=m.serial, source=m.source, active=m.active, readings=len(rs), last_period_end=max((r.period_end for r in rs), default=None)))
+        return out
+    @app.post("/meters/{mid}/retire")
+    def retire_meter(mid: int, u=Depends(user), s=Depends(db)):
+        m = get_meter(s, u, mid, True); m.active = False; log(s, u.email, "meter.retire", f"meter:{mid}"); s.commit(); return {"ok": True}
+    def store_readings(s, u, m, rows):
+        if not m.active: raise HTTPException(409, "meter is retired")
+        try: rows = [MT.check_reading(r) for r in rows]
+        except MT.MeterError as e: raise HTTPException(422, str(e))
+        if not rows: raise HTTPException(422, "no readings")
+        msg = MT.overlaps(rows, [(r.period_start, r.period_end) for r in s.query(MeterReading).filter_by(meter_id=m.id)])
+        if msg: raise HTTPException(409, msg)
+        for r in rows: s.add(MeterReading(meter_id=m.id, entered_by=u.email, **r))
+        log(s, u.email, "meter.readings", f"meter:{m.id}", {"count": len(rows)}); s.commit(); return {"added": len(rows)}
+    @app.post("/meters/{mid}/readings")
+    def add_readings(mid: int, i: ReadsIn, u=Depends(user), s=Depends(db)):
+        return store_readings(s, u, get_meter(s, u, mid, True), [r.model_dump() for r in i.readings])
+    @app.post("/meters/{mid}/readings/csv")
+    def add_readings_csv(mid: int, i: CsvIn, u=Depends(user), s=Depends(db)):
+        m = get_meter(s, u, mid, True)
+        try: rows = MT.parse_csv(i.csv)
+        except MT.MeterError as e: raise HTTPException(422, str(e))
+        return store_readings(s, u, m, rows)
+    @app.get("/meters/{mid}/readings")
+    def get_readings(mid: int, u=Depends(user), s=Depends(db)):
+        get_meter(s, u, mid)
+        return [dict(id=r.id, period_start=r.period_start, period_end=r.period_end, value=r.value, quality=r.quality, note=r.note, entered_by=r.entered_by)
+                for r in s.query(MeterReading).filter_by(meter_id=mid).order_by(MeterReading.period_start)]
+    @app.delete("/readings/{rid}")
+    def del_reading(rid: int, u=Depends(user), s=Depends(db)):
+        r = s.get(MeterReading, rid)
+        if not r: raise HTTPException(404, "not found")
+        get_meter(s, u, r.meter_id, True); log(s, u.email, "meter.reading.delete", f"meter:{r.meter_id}", dict(period_start=r.period_start, period_end=r.period_end, value=r.value))
+        s.delete(r); s.commit(); return {"ok": True}
+    def consumption(s, b, months):
+        ms = s.query(Meter).filter_by(building_id=b.id).all()
+        rb = {m.id: s.query(MeterReading).filter_by(meter_id=m.id).all() for m in ms}
+        return MT.summarise(ms, rb, months), MT
+    @app.get("/buildings/{bid}/consumption")
+    def get_consumption(bid: int, months: int = 12, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid)
+        if not 1 <= months <= 36: raise HTTPException(422, "months must be 1..36")
+        sm, _ = consumption(s, b, months); sm["indicators_ready"] = MT.indicators(sm, b.built_up_area) if months == 12 else {}; return sm
+    @app.post("/buildings/{bid}/consumption/record-indicators")
+    def record_measured(bid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid); sm, _ = consumption(s, b, 12)
+        ind = MT.indicators(sm, b.built_up_area)
+        if not ind: raise HTTPException(409, "not enough meter coverage (need 90% of the last 12 months for electricity, and any other energy meters)" + "; " + "; ".join(sm.get("notes", [])))
+        out = {}; period = f"{sm['window']['start']}..{sm['window']['end']}"
+        for k, inp in ind.items():
+            v, unit, method = SIMPLE[k](**inp)
+            s.add(CalcResult(building_id=b.id, indicator=k, value=v, unit=unit, basis="measured", inputs=inp, method=method + " (from meter readings)", period=period)); out[k] = round(v, 2)
+        log(s, u.email, "calc.measured", f"building:{b.id}", {"period": period, **out}); s.commit(); return {"period": period, "recorded": out}
     # ---- calculators (Phase 2) ----
     from . import calculators as C
     class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""

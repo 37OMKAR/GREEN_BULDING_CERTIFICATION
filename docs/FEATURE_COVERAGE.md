@@ -112,7 +112,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Waste diversion | DONE | Calculator only |
 | Operational carbon, scopes, versioned factors, offsets separate | DONE | No factor data shipped |
 | Embodied carbon by life-cycle stage | DONE | |
-| Meter readings, utility bill upload, time series | NOT STARTED | |
+| Meter readings, utility bill upload, time series | DONE (manual + CSV) | Meters per building, period readings with overlap checks, monthly allocation, coverage, spike/drop flags; no bill file upload, no live feed |
 | Water balance, rainwater and STP tools | NOT STARTED | |
 | Material/supplier/EPD database | NOT STARTED | |
 | Waste register, contractor records | NOT STARTED | |
@@ -145,7 +145,7 @@ Nothing built (sensor data, comfort surveys, thresholds). **NOT STARTED**.
 | Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
 
 ### 14 Operations and IoT
-Meter/BMS/sensor integration, alerts, monthly reports. **NOT STARTED**.
+Meters and readings (manual/CSV) done; measured EUI, renewable share and water intensity are derived from 12 months of readings. Still NOT STARTED: BMS/IoT/sensor feeds, alert rules, scheduled monthly reports.
 
 ### 15 Assessment and certification workflow
 | Feature | Status | Note |
@@ -195,5 +195,5 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
 4. ~~Row-level security~~ (done); ~~MFA; token revocation; rate limiting~~ (done); ~~admin UI~~ (done).
 5. ~~Owner and portfolio dashboards, portfolio PDF/Excel~~ (done); assessment and evidence-gap PDF/Excel reports remain.
-6. Meters/utility data and operations monitoring (Phase 3 start).
+6. ~~Meters/utility data~~ (manual+CSV done); BMS/IoT feeds, alerts, monthly reports remain.
 7. Real framework content once the client names the standard.
