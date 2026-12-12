@@ -262,3 +262,64 @@ def test_certificate_pdf_and_qr(c):
     c.post("/users", json={"email": "r2@x", "role": "owner", "org_id": org}, headers=a)
     assert c.get(f"/certificates/{num}/pdf", headers=H("r2@x")).status_code == 404
     assert c.get("/verify/NOPE/qr.png").status_code == 404
+
+import datetime as _dt
+
+def issue_cert(c, validity_years):
+    a = H("admin@platform"); fw = dict(FW, version="9.%d" % (validity_years or 0), validity_years=validity_years)
+    vid = c.post("/frameworks", json=fw, headers=a).json()["version_id"]; c.post(f"/framework-versions/{vid}/publish", headers=a)
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    b = c.post("/buildings", json=dict(name="Val Tower %s" % validity_years, category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    aid = c.post("/applications", json={"building_id": b["id"], "version_id": vid}, headers=o).json()["id"]
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
+    for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content="v%s" % validity_years, credit_ids=ids), headers=o).json()
+    c.post(f"/applications/{aid}/submit", headers=o); c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
+    for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 20), ("WA-001", 12)):
+        c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr[k]["id"], decision="Accepted", awarded_points=p), headers=asr)
+    c.post(f"/applications/{aid}/recommend", headers=asr)
+    return c.post(f"/applications/{aid}/approve", headers=au).json()["certificate"]
+
+def test_validity_and_reminders(c):
+    o = H("own@abc"); a = H("admin@platform")
+    num = issue_cert(c, 3)
+    v = c.get(f"/verify/{num}").json()
+    until = _dt.date.fromisoformat(v["valid_until"]); today = _dt.date.today()
+    assert until.year in (today.year + 3,) and v["valid"] and v["status"] == "Active"
+    # far from expiry: no reminders
+    assert c.post("/admin/run-reminders", headers=a).json()["created"] == 0
+    # 100 days before expiry -> the 180-day reminder only
+    d100 = (until - _dt.timedelta(days=100)).isoformat()
+    assert c.post("/admin/run-reminders", params={"today": d100}, headers=a).json()["created"] == 1
+    assert c.post("/admin/run-reminders", params={"today": d100}, headers=a).json()["created"] == 0  # deduplicated
+    d20 = (until - _dt.timedelta(days=20)).isoformat()
+    assert c.post("/admin/run-reminders", params={"today": d20}, headers=a).json()["created"] == 1  # one user, tightest stage (30d) is new
+    ns = c.get("/notifications", headers=o).json()
+    assert len(ns) == 2 and all(n["kind"] == "recertification_due" and num in n["message"] for n in ns) and not ns[0]["read"]
+    assert c.post(f"/notifications/{ns[0]['id']}/read", headers=o).status_code == 200
+    assert c.post(f"/notifications/{ns[0]['id']}/read", headers=H("asr@cb")).status_code == 404   # not their notification
+    assert c.get("/notifications", headers=H("asr@cb")).json() == []
+    assert c.post("/admin/run-reminders", headers=o).status_code == 403
+    assert c.post("/admin/run-reminders", params={"today": "nope"}, headers=a).status_code == 422
+    # expiry: effective status flips to Expired without any DB change; one expiry notification
+    after = (until + _dt.timedelta(days=1)).isoformat()
+    assert c.post("/admin/run-reminders", params={"today": after}, headers=a).json()["created"] == 1
+    assert any(n["kind"] == "certificate_expired" for n in c.get("/notifications", headers=o).json())
+
+def test_expired_status_and_no_expiry(c, monkeypatch):
+    import app.main as M
+    num = issue_cert(c, 2)
+    real = _dt.date; future = real.today().replace(year=real.today().year + 5)
+    class FakeDate(real):
+        @classmethod
+        def today(cls): return future
+    monkeypatch.setattr(M.dt, "date", FakeDate)
+    v = c.get(f"/verify/{num}").json()
+    assert v["status"] == "Expired" and v["valid"] is False
+    assert c.get("/certificates", headers=H("own@abc")).json()[0]["status"] == "Expired"
+    monkeypatch.undo()
+    num2 = issue_cert(c, None)
+    v2 = c.get(f"/verify/{num2}").json()
+    assert v2["valid_until"] is None and v2["valid"] is True

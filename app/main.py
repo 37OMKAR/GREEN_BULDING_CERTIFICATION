@@ -58,13 +58,13 @@ def create_app(db_url="sqlite:///./app.db"):
 
     # ---- frameworks (FWK) ----
     class FwIn(BaseModel):
-        code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]
+        code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None
     @app.post("/frameworks")
     def mk_fw(f: FwIn, u=Depends(user), s=Depends(db)):
         need(u, "admin")
         fw = s.query(Framework).filter_by(code=f.code).first() or Framework(code=f.code, name=f.name)
         s.add(fw); s.flush()
-        v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels)
+        v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years)
         s.add(v); s.flush()
         for c in f.credits: s.add(Credit(version_id=v.id, code=c["code"], category=c["category"], name=c["name"],
                                           mandatory=c["mandatory"], max_points=c["max_points"]))
@@ -248,22 +248,31 @@ def create_app(db_url="sqlite:///./app.db"):
         r, issues = approval_checks(s, a)
         if issues: raise HTTPException(422, {"issues": issues})
         s.add(ScoreVersion(application_id=aid, result=r, indicative=False))
-        c = Certificate(application_id=aid, rating=r["rating"], number=f"CERT-{dt.datetime.now().year}-{aid:05d}"); s.add(c)
+        v = s.get(FrameworkVersion, a.version_id); today = dt.date.today()
+        until = None
+        if v.validity_years:
+            try: until = today.replace(year=today.year + v.validity_years).isoformat()
+            except ValueError: until = today.replace(year=today.year + v.validity_years, day=28).isoformat()
+        c = Certificate(valid_until=until, application_id=aid, rating=r["rating"], number=f"CERT-{dt.datetime.now().year}-{aid:05d}"); s.add(c)
         a.status = "Certificate issued"; log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
         return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
     from . import certpdf as P
+    def eff_status(c, today=None):
+        today = today or dt.date.today()
+        if c.status == "Active" and c.valid_until and today.isoformat() > c.valid_until: return "Expired"
+        return c.status
     def cert_ctx(s, c):
         a = s.get(Application, c.application_id); b = s.get(Building, a.building_id); v = s.get(FrameworkVersion, a.version_id)
         fw = s.get(Framework, v.framework_id); org = s.get(Org, b.org_id)
         return b, dict(number=c.number, building=b.name, building_code=b.code, owner=org.name, framework=fw.name, version=v.version,
-                       category=b.category, rating=c.rating, issued=c.issued.date().isoformat(), status=c.status, reason=c.reason)
+                       category=b.category, rating=c.rating, issued=c.issued.date().isoformat(), status=eff_status(c), reason=c.reason, valid_until=c.valid_until)
     @app.get("/certificates")
     def list_certs(u=Depends(user), s=Depends(db)):
         out = []
         for c in s.query(Certificate).order_by(Certificate.id):
             b, ctx = cert_ctx(s, c)
             if u.role in ("owner", "consultant") and b.org_id != u.org_id: continue
-            out.append({"number": c.number, "building": b.name, "rating": c.rating, "status": c.status})
+            out.append({"number": c.number, "building": b.name, "rating": c.rating, "status": eff_status(c), "valid_until": c.valid_until})
         return out
     @app.get("/certificates/{num}/pdf")
     def cert_pdf(num: str, u=Depends(user), s=Depends(db)):
@@ -278,6 +287,37 @@ def create_app(db_url="sqlite:///./app.db"):
         if not c: raise HTTPException(404)
         b, ctx = cert_ctx(s, c)
         return Response(P.qr_png(P.verify_url(num, P.sign(num, b.code, c.rating, ctx["issued"]))), media_type="image/png")
+    REMIND_DAYS = (180, 90, 30)
+    def notify(s, user_id, kind, message, ref, dedupe):
+        if s.query(Notification).filter_by(dedupe=dedupe).first(): return False
+        s.add(Notification(user_id=user_id, kind=kind, message=message, ref=ref, dedupe=dedupe)); return True
+    @app.post("/admin/run-reminders")
+    def run_reminders(today: str | None = None, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        try: day = dt.date.fromisoformat(today) if today else dt.date.today()
+        except ValueError: raise HTTPException(422, "today must be YYYY-MM-DD")
+        created = 0
+        for c in s.query(Certificate).filter(Certificate.status == "Active", Certificate.valid_until.isnot(None)):
+            left = (dt.date.fromisoformat(c.valid_until) - day).days
+            a = s.get(Application, c.application_id); b = s.get(Building, a.building_id)
+            if left < 0: stage, kind, text = "expired", "certificate_expired", f"Certificate {c.number} for {b.name} expired on {c.valid_until}. Recertification is required."
+            else:
+                due = [d for d in REMIND_DAYS if left <= d]
+                if not due: continue
+                stage = f"d{min(due)}"; kind = "recertification_due"
+                text = f"Certificate {c.number} for {b.name} expires on {c.valid_until} ({left} days left). Start recertification."
+            for usr in s.query(User).filter(User.org_id == b.org_id, User.role.in_(("owner", "consultant"))):
+                if notify(s, usr.id, kind, text, c.number, f"{c.number}:{stage}:{usr.id}"): created += 1
+        log(s, u.email, "reminders.run", "system", {"day": day.isoformat(), "created": created}); s.commit(); return {"created": created}
+    @app.get("/notifications")
+    def my_notes(u=Depends(user), s=Depends(db)):
+        return [{"id": n.id, "kind": n.kind, "message": n.message, "ref": n.ref, "read": n.read, "created": str(n.created)}
+                for n in s.query(Notification).filter_by(user_id=u.id).order_by(Notification.id.desc())]
+    @app.post("/notifications/{nid}/read")
+    def read_note(nid: int, u=Depends(user), s=Depends(db)):
+        n = s.get(Notification, nid)
+        if not n or n.user_id != u.id: raise HTTPException(404)
+        n.read = True; s.commit(); return {"read": True}
     @app.post("/certificates/{num}/suspend")
     def suspend(num: str, reason: str, u=Depends(user), s=Depends(db)):
         need(u, "authority"); c = s.query(Certificate).filter_by(number=num).first()
@@ -288,8 +328,9 @@ def create_app(db_url="sqlite:///./app.db"):
         c = s.query(Certificate).filter_by(number=num).first()
         if not c: return {"valid": False}
         b, ctx = cert_ctx(s, c)
-        out = {"valid": c.status == "Active", "status": c.status, "building": b.name, "building_id": b.code,
-               "rating": c.rating, "issued": ctx["issued"]}
+        st = eff_status(c)
+        out = {"valid": st == "Active", "status": st, "building": b.name, "building_id": b.code,
+               "rating": c.rating, "issued": ctx["issued"], "valid_until": c.valid_until}
         if sig is not None:
             import hmac as _h
             out["integrity_token_matches"] = _h.compare_digest(sig, P.sign(num, b.code, c.rating, ctx["issued"]))

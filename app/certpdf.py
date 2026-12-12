@@ -28,7 +28,7 @@ def build_pdf(c):
     p.setFont("Helvetica", 13); p.drawCentredString(W / 2, H - 82 * mm, f"has achieved the rating")
     p.setFont("Helvetica-Bold", 26); p.drawCentredString(W / 2, H - 98 * mm, c["rating"])
     rows = [("Certificate no.", c["number"]), ("Building ID", c["building_code"]), ("Owner", c["owner"]),
-            ("Framework", f"{c['framework']} v{c['version']}"), ("Category", c["category"]), ("Issued", c["issued"])]
+            ("Framework", f"{c['framework']} v{c['version']}"), ("Category", c["category"]), ("Issued", c["issued"]), ("Valid until", c.get("valid_until") or "No expiry set")]
     y = H - 118 * mm; p.setFont("Helvetica", 11)
     for k, v in rows:
         p.drawString(30 * mm, y, f"{k}:"); p.drawString(65 * mm, y, str(v)[:60]); y -= 7 * mm

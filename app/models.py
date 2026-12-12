@@ -31,7 +31,7 @@ class Framework(Base):
 class FrameworkVersion(Base):
     __tablename__ = "framework_versions"
     id = Column(Integer, primary_key=True); framework_id = Column(Integer, ForeignKey("frameworks.id"))
-    version = Column(String); building_types = Column(JSON); levels = Column(JSON)
+    version = Column(String); building_types = Column(JSON); levels = Column(JSON); validity_years = Column(Integer, nullable=True)
     published = Column(Boolean, default=False)
     credits = relationship("Credit", cascade="all")
 
@@ -86,6 +86,7 @@ class Certificate(Base):
     id = Column(Integer, primary_key=True); number = Column(String, unique=True)
     application_id = Column(Integer, ForeignKey("applications.id")); rating = Column(String)
     status = Column(String, default="Active"); reason = Column(String); issued = Column(DateTime, default=now)
+    valid_until = Column(String, nullable=True)  # ISO date or None (no expiry)
 
 class Audit(Base):  # append-only
     __tablename__ = "audit"
@@ -139,6 +140,12 @@ class Attachment(Base):
     entity = Column(String)  # inspection:3, nc:2
     sha256 = Column(String); mime = Column(String); size = Column(Integer); original_name = Column(String)
     by = Column(String); created = Column(DateTime, default=now)
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id = Column(Integer, primary_key=True); user_id = Column(Integer, ForeignKey("users.id"))
+    kind = Column(String); message = Column(Text); ref = Column(String); dedupe = Column(String, unique=True)
+    read = Column(Boolean, default=False); created = Column(DateTime, default=now)
 
 def make_session(url="sqlite:///./app.db"):
     kw = {"connect_args": {"check_same_thread": False}}

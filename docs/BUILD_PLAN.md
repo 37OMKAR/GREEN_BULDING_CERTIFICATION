@@ -51,7 +51,10 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [ ] Storage prod note: swap local disk for object storage (S3-compatible) and add virus scanning (EVD-002)
 - [x] Carbon UI tab: factor list + admin add form, operational lines (scope 1/2/3) with gross/reductions/offsets shown separately, embodied carbon by life-cycle stage; `GET /emission-factors`
 - [x] Certificate PDF (reportlab) with QR to `/verify/{num}?sig=`, HMAC integrity token, status watermark when suspended; `/certificates`, `/certificates/{n}/pdf`, `/verify/{n}/qr.png`; UI Certificates tab. Set `PUBLIC_BASE_URL` and `APP_SECRET` in production (QR links use it)
-- [ ] Cert follow-ups: true digital signature (PKI), revocation list, expiry/validity dates, recertification reminders
+- [x] Validity: framework `validity_years` (optional; none = no expiry), `valid_until` set at issue, effective status `Expired` computed on read (verify page, list, PDF)
+- [x] Recertification reminders at 180/90/30 days + expiry notice via `POST /admin/run-reminders` (admin; optional `today` for testing), deduplicated per user/stage; `/notifications` + mark-read; UI Notifications tab
+- [ ] Reminders follow-ups: schedule the job (cron/worker, daily), email delivery, in-app unread badge, renewal application flow
+- [ ] Cert follow-ups: true digital signature (PKI), revocation list
 - [ ] M3 open: none blocking; see Backlog (needs factor admin screen), embodied carbon UI
 
 ### Backlog (not started)
@@ -78,3 +81,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Photo/attachment storage + UI upload, 16 tests | Pushed |
 | 2026-12-12 | Carbon UI screens, 17 tests | Pushed |
 | 2026-12-12 | PDF certificates + QR + integrity token, 18 tests | Pushed |
+| 2026-12-12 | Certificate validity + expiry status + reminders + notifications, 20 tests | Pushed |
