@@ -2,6 +2,8 @@
 
 Living file. **Update the checkboxes after every work step** so context is never lost. Requirement IDs refer to `docs/PRD.md`.
 
+> **Gap audit:** see `docs/FEATURE_COVERAGE.md` for what is done vs the original 18 modules. Update it when features change.
+
 ## Stack (Phase 1 prototype)
 - Database: `DATABASE_URL` (PostgreSQL via psycopg3; default SQLite for dev). Schema managed by Alembic (`alembic upgrade head`); SQLite dev/tests auto-create tables.
 - Python 3.13, FastAPI, SQLAlchemy 2 (SQLite for dev; PostgreSQL target), pytest.
@@ -70,6 +72,15 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [ ] SQLite to PostgreSQL data copy script (only needed if dev data must be kept)
 - [ ] New schema changes from now on MUST ship as Alembic revisions (`alembic revision --autogenerate`)
 
+### Milestone 5: Close audit gaps (from FEATURE_COVERAGE.md, in priority order)
+- [ ] 1. Store evidence files (currently hash+filename only) + standard folders + evidence expiry
+- [ ] 2. Reject/withdraw application, revoke/reinstate certificate, observation threads, technical reviewer step, workflow notifications
+- [ ] 3. Full building profile fields + edit, passport summary, project teams, extra roles
+- [ ] 4. Row-level security, MFA, token revocation, rate limiting, admin UI
+- [ ] 5. Owner/portfolio dashboards, PDF/Excel reports
+- [ ] 6. Meters/utility data, operations monitoring
+- [ ] 7. Real framework content (needs client + authorised documents)
+
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
 - [x] Basic web UI at `/ui` (mobile-friendly single page, done)
@@ -97,3 +108,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Certificate validity + expiry status + reminders + notifications, 20 tests | Pushed |
 | 2026-12-12 | Recertification application flow, 22 tests | Pushed |
 | 2026-12-12 | PostgreSQL migration: Alembic, DATABASE_URL, audit trigger, suite green on PG16, 24 tests | Pushed |
+| 2026-12-12 | Feature coverage audit written (`docs/FEATURE_COVERAGE.md`); found evidence file content is not stored | Pushed |

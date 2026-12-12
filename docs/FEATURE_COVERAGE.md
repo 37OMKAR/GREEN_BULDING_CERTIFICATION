@@ -1,0 +1,198 @@
+# Feature Coverage Audit
+
+Checked against: the original 18-module blueprint, the PRD (`docs/PRD.md`) requirement IDs, and the code actually in `app/` (63 routes, 22 tables, 24 tests; verified by listing the routes, not from memory).
+Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of it works, gaps listed. **NOT STARTED**.
+
+## Honest summary
+- The **core certification path works end to end**: register building, pick framework version, claim credits, attach evidence, assessor review with observations, approval checks, certificate with PDF/QR/expiry/recertification, public verification, audit log.
+- Phase 2 is **partly built** (calculators, carbon, GIS screening, inspections), but as calculation tools. There is no continuous data (meters, sensors, bills).
+- Phase 3 and 4 (IoT, BMS, BIM, AI, digital twin, benchmarking, marketplace, finance) are **not started**.
+- Scoring content is a **sample framework**, not real IGBC/GRIHA/LEED rules (must come from authorised documents).
+
+| Blueprint module | Status |
+|---|---|
+| 01 Organisation and user management | PARTIAL |
+| 02 Building registry and passport | PARTIAL |
+| 03 Project lifecycle | PARTIAL |
+| 04 Certification framework engine | PARTIAL (mostly done) |
+| 05 Sustainability assessment engine | PARTIAL |
+| 06 Document and evidence management | PARTIAL |
+| 07 Energy | PARTIAL (calculators only) |
+| 08 Water | PARTIAL (calculators only) |
+| 09 Carbon and GHG | PARTIAL (mostly done) |
+| 10 Materials and waste | PARTIAL (calculators only) |
+| 11 Indoor environmental quality | NOT STARTED |
+| 12 GIS and climate intelligence | PARTIAL |
+| 13 Construction monitoring | PARTIAL |
+| 14 Operations and IoT | NOT STARTED |
+| 15 Assessment and certification workflow | PARTIAL (mostly done) |
+| 16 Reporting and analytics | PARTIAL (minimal) |
+| 17 Recommendations and AI assistant | NOT STARTED |
+| 18 Administration, audit, integration | PARTIAL |
+
+## Detail by module
+
+### 01 Organisation and user management
+| Feature | Status | Note |
+|---|---|---|
+| Organisation registration (ORG-001) | PARTIAL | Name and type only. Missing registration details, address, contacts, org document repository |
+| Users and roles (ORG-003) | PARTIAL | 5 fixed roles in code (admin, owner, consultant, assessor, authority). Missing: contractor, facility manager, technical reviewer, regulator, investor roles; roles not configurable |
+| Invite flow (ORG-002) | NOT STARTED | Admin creates users directly with a password; no email invite/accept |
+| Login, signed tokens, hashed passwords | DONE | |
+| Project teams, assignment/reassignment (ORG-004) | NOT STARTED | Access is by organisation, not per-project team |
+| Tenant isolation (ORG-005) | PARTIAL | App-layer checks, tested. Database row-level security not done |
+| MFA (ORG-006), SSO (ORG-007) | NOT STARTED | |
+| In-app notifications (ORG-008) | PARTIAL | Only recertification/expiry reminders. No notices for assignments, observations, decisions. No email |
+| Subscription management | NOT STARTED | |
+| Token revocation, rate limiting | NOT STARTED | |
+
+### 02 Building registry and passport
+| Feature | Status | Note |
+|---|---|---|
+| Registration with generated ID (REG-001) | DONE | Duplicate flag included |
+| Wizard, drafts (REG-002) | NOT STARTED | Single endpoint; no draft/resume |
+| Fields: location, area, floors | PARTIAL | Missing: ownership type, developer, climate zone, elevation, plot/carpet/floor-wise/basement area, height, construction year, occupancy, systems (HVAC, STP, solar...) |
+| Digital passport (REG-003) | PARTIAL | Basic info + certification history. No energy/water/carbon/climate summary |
+| Campus, floors hierarchy (REG-004) | NOT STARTED | |
+| Ownership change history (REG-005) | NOT STARTED | |
+| CSV bulk import (REG-006) | NOT STARTED | |
+| Map view (REG-007) | NOT STARTED | Boundary is stored, but no map is drawn |
+| Edit building after creation | NOT STARTED | No update endpoint |
+
+### 03 Project lifecycle
+| Feature | Status | Note |
+|---|---|---|
+| Stage field (design, etc.) | PARTIAL | Stored on building; no transition endpoint or history (LIF-001) |
+| Basis tags (estimate vs measured) (LIF-002) | DONE | On calculations and evidence |
+| Stage checklists (LIF-003) | NOT STARTED | |
+| Feasibility/pre-design assessment | NOT STARTED | |
+
+### 04 Certification framework engine
+| Feature | Status | Note |
+|---|---|---|
+| Framework + version library, credits | DONE | |
+| Immutable published versions, draft edit | DONE | |
+| Applicability by building type | DONE | |
+| Project pinned to version | DONE | |
+| Credit attributes | PARTIAL | Has code, category, name, mandatory, max points. Missing objective, eligibility conditions, required calculations, evidence requirements, validation rules, review procedure, effective date |
+| Addenda, effective dates, migration with impact preview (FWK-003/004) | NOT STARTED | Only recertification can move to a newer version |
+| Admin UI for frameworks (FWK-005) | NOT STARTED | API only |
+| Draft validation, bulk import (FWK-006/007) | NOT STARTED | |
+| Real IGBC/GRIHA/LEED/ECBC content | NOT STARTED | Needs authorised documents |
+
+### 05 Sustainability assessment engine (scoring)
+| Feature | Status | Note |
+|---|---|---|
+| Prerequisites separate from credits | DONE | |
+| Points, caps, rating levels | DONE | |
+| Reproducible score versions, indicative vs final | DONE | |
+| Conditional criteria, alternative paths (SCR-001) | NOT STARTED | |
+| Assessor adjustments with reason (SCR-005) | PARTIAL | Assessor sets awarded points with a comment; no separate adjustment record |
+| Site/IEQ/materials assessment forms | NOT STARTED | |
+
+### 06 Document and evidence management
+| Feature | Status | Note |
+|---|---|---|
+| Evidence-to-credit mapping, versions, hashes, statuses | DONE | |
+| Duplicate detection | DONE | Same file hash within an application |
+| **Evidence file storage** | **NOT STARTED** | **Application evidence records store hash and filename only, not the file. File storage exists only for inspections and non-conformances** |
+| Standard folders (EVD-001) | NOT STARTED | |
+| Automated checks beyond duplicates (EVD-007) | NOT STARTED | Missing expiry, format, building-ID mismatch |
+| Evidence expiry status | NOT STARTED | |
+| Virus scanning | NOT STARTED | |
+| Object storage (S3) | NOT STARTED | Local disk |
+
+### 07-10 Energy, water, carbon, materials and waste
+| Feature | Status | Note |
+|---|---|---|
+| EUI, renewable share | DONE | Calculators only |
+| Energy baseline normalisation and savings | DONE | Estimated, labelled |
+| Water intensity and reuse | DONE | Calculators only |
+| Waste diversion | DONE | Calculator only |
+| Operational carbon, scopes, versioned factors, offsets separate | DONE | No factor data shipped |
+| Embodied carbon by life-cycle stage | DONE | |
+| Meter readings, utility bill upload, time series | NOT STARTED | |
+| Water balance, rainwater and STP tools | NOT STARTED | |
+| Material/supplier/EPD database | NOT STARTED | |
+| Waste register, contractor records | NOT STARTED | |
+| Net-zero (energy/water/waste/carbon) evaluation | NOT STARTED | |
+| Carbon targets, scenarios, year-on-year | NOT STARTED | |
+| Calculation results saved in a general report | PARTIAL | Listed in UI; no report document |
+
+### 11 Indoor environmental quality
+Nothing built (sensor data, comfort surveys, thresholds). **NOT STARTED**.
+
+### 12 GIS and climate intelligence
+| Feature | Status | Note |
+|---|---|---|
+| Site boundary validation, area, centroid | DONE | |
+| Climate indicators with evidence types and sources | DONE | Manually entered |
+| Hazard profile with "requires assessment" | DONE | |
+| Interactive map, satellite layers | NOT STARTED | |
+| Live hazard/vegetation/heat datasets | NOT STARTED | Needs approved sources |
+| Site climate risk score, resilience assessment, adaptation planner | NOT STARTED | |
+| GIS portfolio map | NOT STARTED | |
+
+### 13 Construction monitoring
+| Feature | Status | Note |
+|---|---|---|
+| Site inspection with GPS and photo | DONE | |
+| Non-conformance lifecycle | DONE | |
+| Milestones and progress dashboard | NOT STARTED | |
+| Contractor role, material procurement, recycled declarations | NOT STARTED | |
+| Inspection checklists and scheduling | NOT STARTED | |
+| Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
+
+### 14 Operations and IoT
+Meter/BMS/sensor integration, alerts, monthly reports. **NOT STARTED**.
+
+### 15 Assessment and certification workflow
+| Feature | Status | Note |
+|---|---|---|
+| Application, pre-submission validation | DONE | |
+| Assessor decisions, observations, closure | DONE | Single response per observation (no thread) |
+| Approval validation, certificate, QR, PDF | DONE | |
+| Public verification, suspend | DONE | |
+| Validity, expiry, reminders, recertification, superseding | DONE | Reminder job not scheduled; no email |
+| Conflict of interest | PARTIAL | Same-organisation block only; no declarations |
+| Reject / withdraw application | NOT STARTED | No endpoint |
+| Revoke / reinstate certificate | PARTIAL | Suspend exists; no reinstate or revoke |
+| Technical reviewer step, approval hierarchy (WFL-007) | NOT STARTED | |
+| SLA timers | NOT STARTED | |
+| Appeals and reassessment (WFL-008) | NOT STARTED | |
+| PKI digital signature | NOT STARTED | HMAC integrity token only |
+
+### 16 Reporting and analytics
+| Feature | Status | Note |
+|---|---|---|
+| Authority summary (counts by status) | PARTIAL | Missing processing time, workload, distributions |
+| Owner dashboard (RPT-001) | PARTIAL | Application and credit status screens; no energy/water/carbon summary |
+| Assessment and evidence-gap reports as PDF/Excel (RPT-003/004) | NOT STARTED | Pre-submission gaps are returned as JSON |
+| Portfolio dashboard, GIS portfolio, benchmarking | NOT STARTED | |
+
+### 17 Recommendations, optimisation and AI
+Document extraction, evidence mapping, gap analysis AI, chatbot, prediction, image inspection, recommendations with payback. **NOT STARTED**.
+
+### 18 Administration, audit and integration
+| Feature | Status | Note |
+|---|---|---|
+| Append-only audit log (DB trigger on PostgreSQL) | DONE | |
+| No silent edits to approved scores/certificates | DONE | |
+| PostgreSQL, Alembic migrations | DONE | |
+| Admin screens (users, orgs, frameworks, templates) | NOT STARTED | API only; no admin UI |
+| Fees and billing (ADM-006) | NOT STARTED | Open question for client |
+| Retention policy, data export | NOT STARTED | |
+| Integrations (BIM, BMS, ERP, finance, email, weather) | NOT STARTED | |
+| Conflict-of-interest declarations, security monitoring | NOT STARTED | |
+
+### Commercial and ecosystem extras (blueprint module 18 A-E and section 9)
+Consultant marketplace, green materials marketplace, tenant portal, green finance, digital twin, occupant engagement: **NOT STARTED** (Phase 4, by design).
+
+## Priority order to close the gaps
+1. **Evidence file storage** (real gap in the core path) + standard folders + evidence expiry.
+2. Reject/withdraw/reinstate/revoke; observation threads; technical reviewer step; notifications for workflow events.
+3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
+4. Row-level security; MFA; token revocation; rate limiting; admin UI.
+5. Owner and portfolio dashboards, PDF/Excel reports.
+6. Meters/utility data and operations monitoring (Phase 3 start).
+7. Real framework content once the client names the standard.
