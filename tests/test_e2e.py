@@ -9,6 +9,10 @@ FW.pop("_note")
 
 def H(e): return {"X-User": e}
 
+def PDF(tag):
+    import base64
+    return base64.b64encode(b"%PDF-1.4 evidence " + str(tag).encode()).decode()
+
 @pytest.fixture
 def c():
     pg = os.environ.get("TEST_DATABASE_URL")
@@ -48,8 +52,8 @@ def test_full_lifecycle(c):
     c.post(f"/applications/{aid}/claims", json={"credit_id": cr["WA-001"]["id"], "points": 12}, headers=o)
     assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 422
     ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
-    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content="v1", credit_ids=ids), headers=o).json()
-    assert c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content="v1", credit_ids=ids), headers=o).status_code == 409  # duplicate
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("v1"), credit_ids=ids), headers=o).json()
+    assert c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("v1"), credit_ids=ids), headers=o).status_code == 409  # duplicate
     assert c.get(f"/applications/{aid}/score", headers=o).json()["basis"] == "indicative"
     assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
     # separation of duties: applicant org cannot be assessor org; assessor from other org ok
@@ -58,7 +62,7 @@ def test_full_lifecycle(c):
     ob = c.post(f"/applications/{aid}/observations", json={"issue": "Reconcile water"}, headers=asr).json()
     assert ob["code"] == "OBS-00001"
     c.post(f"/observations/{ob['id']}/respond", params={"response": "revised"}, headers=o)
-    rev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a2.pdf", content="v2", credit_ids=ids, evidence_id=ev["evidence_id"], reason="revised water"), headers=o).json()
+    rev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a2.pdf", content_base64=PDF("v2"), credit_ids=ids, evidence_id=ev["evidence_id"], reason="revised water"), headers=o).json()
     assert rev["versions"] == 2  # old version retained
     c.post(f"/observations/{ob['id']}/close", headers=asr)
     c.post(f"/applications/{aid}/resubmit", headers=o)
@@ -72,7 +76,7 @@ def test_approval_and_verification(c):
     for k, p in (("EN-001", 20), ("WA-001", 12)):
         c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
     ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
-    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content="x", credit_ids=ids), headers=o).json()
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("x"), credit_ids=ids), headers=o).json()
     c.post(f"/applications/{aid}/submit", headers=o)
     c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
     c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
@@ -252,7 +256,7 @@ def test_certificate_pdf_and_qr(c):
     b, aid, cr = setup_app(c); o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
     for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
     ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
-    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content="zz", credit_ids=ids), headers=o).json()
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content_base64=PDF("zz"), credit_ids=ids), headers=o).json()
     c.post(f"/applications/{aid}/submit", headers=o); c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
     c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
     for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 20), ("WA-001", 12)):
@@ -286,7 +290,7 @@ def issue_cert(c, validity_years):
     cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
     for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
     ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
-    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content="v%s" % validity_years, credit_ids=ids), headers=o).json()
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content_base64=PDF("v%s" % validity_years), credit_ids=ids), headers=o).json()
     c.post(f"/applications/{aid}/submit", headers=o); c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
     c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
     for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 20), ("WA-001", 12)):
@@ -400,3 +404,49 @@ def test_url_normalisation():
     assert normalise_url("postgres://u@h/db") == "postgresql+psycopg://u@h/db"
     assert normalise_url("postgresql://u@h/db") == "postgresql+psycopg://u@h/db"
     assert normalise_url("sqlite:///x.db") == "sqlite:///x.db"
+
+def test_evidence_files_folders_expiry(c):
+    import base64
+    b, aid, cr = setup_app(c); o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001")]
+    raw = b"%PDF-1.4 real bytes \x00\x01\x02 for energy report"
+    body = dict(title="Energy sim", filename="../../sim.pdf", content_base64=base64.b64encode(raw).decode(), credit_ids=ids, folder="Energy", expires_on="2999-01-01")
+    r = c.post(f"/applications/{aid}/evidence", json=body, headers=o).json()
+    assert r["mime"] == "application/pdf" and r["size"] == len(raw) and r["folder"] == "Energy"
+    f = c.get(f"/evidence/{r['evidence_id']}/file", headers=o)
+    assert f.content == raw and f.headers["content-type"] == "application/pdf" and f.headers["x-content-type-options"] == "nosniff"
+    # validation
+    bad = lambda **kw: c.post(f"/applications/{aid}/evidence", json=dict(body, **kw), headers=o).status_code
+    assert bad(content_base64=base64.b64encode(b"<script>x</script>").decode()) == 422     # not an allowed type
+    assert bad(content_base64="%%%") == 422
+    assert bad(folder="Secrets") == 422
+    assert bad(credit_ids=[999999], content_base64=PDF("q")) == 422                        # credit not in this framework version
+    assert bad(credit_ids=[], content_base64=PDF("q2")) == 422
+    assert bad(expires_on="tomorrow", content_base64=PDF("q3")) == 422
+    # revision keeps the old file retrievable by version
+    rev = c.post(f"/applications/{aid}/evidence", json=dict(body, content_base64=PDF("rev2"), evidence_id=r["evidence_id"], reason="revised"), headers=o).json()
+    assert rev["versions"] == 2
+    assert c.get(f"/evidence/{r['evidence_id']}/file", headers=o).content.startswith(b"%PDF-1.4 evidence rev2")
+    # tenant isolation on download
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival4"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r4@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.get(f"/evidence/{r['evidence_id']}/file", headers=H("r4@x")).status_code == 404
+    # expired evidence cannot be accepted and blocks approval
+    ex = c.post(f"/applications/{aid}/evidence", json=dict(body, title="Old cert", content_base64=PDF("old"), expires_on="2020-01-01", folder="Certification"), headers=o).json()
+    lst = {e["id"]: e for e in c.get(f"/applications/{aid}/evidence", headers=o).json()}
+    assert lst[ex["evidence_id"]]["status"] == "Expired" and lst[ex["evidence_id"]]["has_file"] and lst[r["evidence_id"]]["folder"] == "Energy"
+    c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 5}, headers=o)
+    c.post(f"/applications/{aid}/evidence", json=dict(body, title="Rest", content_base64=PDF("rest"), credit_ids=[cr["WA-001"]["id"]]), headers=o)
+    c.post(f"/applications/{aid}/submit", headers=o)
+    assert c.post(f"/applications/{aid}/evidence", json=dict(body, content_base64=PDF("late")), headers=o).status_code == 409   # locked after submit
+    c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    assert c.post(f"/evidence/{ex['evidence_id']}/status", params={"status": "Accepted"}, headers=asr).status_code == 409
+    assert c.post("/evidence/99999/status", params={"status": "Accepted"}, headers=asr).status_code == 404
+    for e in lst.values():
+        if e["id"] != ex["evidence_id"]: c.post(f"/evidence/{e['id']}/status", params={"status": "Accepted"}, headers=asr)
+    chk = c.get(f"/applications/{aid}/approval-check", headers=au).json()
+    assert any("evidence" in i for i in chk["issues"])
+
+def test_ui_evidence_upload_wired(c):
+    h = c.get("/ui").text
+    assert "evup(" in h and "/evidence/" in h and "FOLDERS" in h and "Expiry date" in h

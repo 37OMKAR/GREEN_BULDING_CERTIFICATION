@@ -95,10 +95,10 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 |---|---|---|
 | Evidence-to-credit mapping, versions, hashes, statuses | DONE | |
 | Duplicate detection | DONE | Same file hash within an application |
-| **Evidence file storage** | **NOT STARTED** | **Application evidence records store hash and filename only, not the file. File storage exists only for inspections and non-conformances** |
-| Standard folders (EVD-001) | NOT STARTED | |
-| Automated checks beyond duplicates (EVD-007) | NOT STARTED | Missing expiry, format, building-ID mismatch |
-| Evidence expiry status | NOT STARTED | |
+| Evidence file storage | DONE | Files stored, type-checked, downloadable per version (added after the first audit found it missing) |
+| Standard folders (EVD-001) | DONE | Folder chosen per upload from the 11 standard folders + Other; not auto-created as empty folders |
+| Automated checks beyond duplicates (EVD-007) | PARTIAL | Duplicates, format, expiry, wrong-credit checks done. Building-ID mismatch and unreadable-file checks missing |
+| Evidence expiry status | DONE | Expired evidence cannot be accepted and blocks approval |
 | Virus scanning | NOT STARTED | |
 | Object storage (S3) | NOT STARTED | Local disk |
 
@@ -189,7 +189,7 @@ Document extraction, evidence mapping, gap analysis AI, chatbot, prediction, ima
 Consultant marketplace, green materials marketplace, tenant portal, green finance, digital twin, occupant engagement: **NOT STARTED** (Phase 4, by design).
 
 ## Priority order to close the gaps
-1. **Evidence file storage** (real gap in the core path) + standard folders + evidence expiry.
+1. ~~Evidence file storage, folders, expiry~~ (done).
 2. Reject/withdraw/reinstate/revoke; observation threads; technical reviewer step; notifications for workflow events.
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
 4. Row-level security; MFA; token revocation; rate limiting; admin UI.

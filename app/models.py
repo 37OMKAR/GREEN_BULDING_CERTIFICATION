@@ -63,6 +63,8 @@ class Evidence(Base):
     title = Column(String); basis = Column(String, default="design_estimate")
     status = Column(String, default="Uploaded")
     versions = relationship("EvidenceVersion", cascade="all", order_by="EvidenceVersion.id")
+    folder = Column(String, default="Other")
+    expires_on = Column(String, nullable=True)  # ISO date; evidence past this date counts as Expired
     credit_ids = Column(JSON, default=list)
     carried_from_id = Column(Integer, nullable=True)  # evidence id in the previous application
 
@@ -70,6 +72,7 @@ class EvidenceVersion(Base):
     __tablename__ = "evidence_versions"
     id = Column(Integer, primary_key=True); evidence_id = Column(Integer, ForeignKey("evidence.id"))
     sha256 = Column(String); filename = Column(String); reason = Column(String)
+    mime = Column(String, nullable=True); size = Column(Integer, nullable=True)
     uploaded_by = Column(Integer); created = Column(DateTime, default=now)
 
 class Observation(Base):

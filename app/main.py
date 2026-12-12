@@ -145,28 +145,57 @@ def create_app(db_url=None):
         s.add(ScoreVersion(application_id=aid, result=r, indicative=True)); s.commit(); return r
 
     # ---- evidence (EVD) ----
+    FOLDERS = ("Registration", "Site", "Architecture", "Energy", "Water", "Materials", "Waste", "Indoor Environment", "Climate", "Construction", "Certification", "Other")
     class EvIn(BaseModel):
-        title: str; filename: str; content: str; credit_ids: list[int]; basis: str = "design_estimate"; evidence_id: int | None = None; reason: str = "initial"
+        title: str; filename: str; content_base64: str; credit_ids: list[int]; basis: str = "design_estimate"
+        evidence_id: int | None = None; reason: str = "initial"; folder: str = "Other"; expires_on: str | None = None
+    def ev_status_now(e, today=None):
+        today = (today or dt.date.today()).isoformat()
+        return "Expired" if e.expires_on and today > e.expires_on and e.status != "Superseded" else e.status
     @app.post("/applications/{aid}/evidence")
     def upload(aid: int, e: EvIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); a = get_app(s, aid)
-        h = hashlib.sha256(e.content.encode()).hexdigest()
+        need(u, "owner", "consultant"); a = get_app(s, aid); own(s, u, s.get(Building, a.building_id))
+        if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, f"cannot upload evidence while application is {a.status}")
+        if e.folder not in FOLDERS: raise HTTPException(422, f"folder must be one of {FOLDERS}")
+        if e.expires_on:
+            try: dt.date.fromisoformat(e.expires_on)
+            except ValueError: raise HTTPException(422, "expires_on must be YYYY-MM-DD")
+        valid_credits = {c.id for c in s.get(FrameworkVersion, a.version_id).credits}
+        if not e.credit_ids or any(i not in valid_credits for i in e.credit_ids): raise HTTPException(422, "credit_ids must be credits of this application's framework version")
+        from . import storage as ST
+        try: data = ST.decode(e.content_base64); mime = ST.sniff(data); h = ST.save(data)
+        except ST.StorageError as ex: raise HTTPException(422, str(ex))
         dupe = s.query(EvidenceVersion).join(Evidence).filter(Evidence.application_id == aid, EvidenceVersion.sha256 == h).first()
-        if dupe: raise HTTPException(409, "duplicate file (same hash) already uploaded")
+        if dupe: raise HTTPException(409, "duplicate file (same content) already uploaded")
         if e.evidence_id:
             ev = s.get(Evidence, e.evidence_id)
             if not ev or ev.application_id != aid: raise HTTPException(404)
-            ev.status = "Pending verification"
+            ev.status = "Pending verification"; ev.credit_ids = e.credit_ids
+            if e.expires_on is not None: ev.expires_on = e.expires_on
         else:
-            ev = Evidence(application_id=aid, title=e.title, basis=e.basis, credit_ids=e.credit_ids); s.add(ev); s.flush()
-        s.add(EvidenceVersion(evidence_id=ev.id, sha256=h, filename=e.filename, reason=e.reason, uploaded_by=u.id))
-        log(s, u.email, "evidence.upload", f"evidence:{ev.id}", {"sha256": h}); s.commit()
-        return {"evidence_id": ev.id, "versions": len(ev.versions) , "sha256": h}
+            ev = Evidence(application_id=aid, title=e.title, basis=e.basis, credit_ids=e.credit_ids, folder=e.folder, expires_on=e.expires_on); s.add(ev); s.flush()
+        s.add(EvidenceVersion(evidence_id=ev.id, sha256=h, filename=e.filename[:200], reason=e.reason, uploaded_by=u.id, mime=mime, size=len(data)))
+        log(s, u.email, "evidence.upload", f"evidence:{ev.id}", {"sha256": h, "mime": mime, "size": len(data)}); s.flush(); s.refresh(ev); s.commit()
+        return {"evidence_id": ev.id, "versions": len(ev.versions), "sha256": h, "mime": mime, "size": len(data), "folder": ev.folder}
+    @app.get("/evidence/{eid}/file")
+    def ev_file(eid: int, version: int | None = None, u=Depends(user), s=Depends(db)):
+        from . import storage as ST
+        ev = s.get(Evidence, eid)
+        if not ev: raise HTTPException(404)
+        a = get_app(s, ev.application_id); own(s, u, s.get(Building, a.building_id))
+        vv = next((x for x in ev.versions if x.id == version), None) if version else (ev.versions[-1] if ev.versions else None)
+        if not vv or not vv.mime: raise HTTPException(404, "no stored file for this evidence version")
+        try: data = ST.load(vv.sha256)
+        except ST.StorageError: raise HTTPException(404, "file missing")
+        return Response(data, media_type=vv.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
     @app.post("/evidence/{eid}/status")
     def ev_status(eid: int, status: str, u=Depends(user), s=Depends(db)):
         need(u, "assessor")
         if status not in ("Accepted", "Rejected", "Clarification required"): raise HTTPException(422)
-        ev = s.get(Evidence, eid); ev.status = status; log(s, u.email, "evidence.status", f"evidence:{eid}", {"status": status}); s.commit()
+        ev = s.get(Evidence, eid)
+        if not ev: raise HTTPException(404)
+        if status == "Accepted" and ev_status_now(ev) == "Expired": raise HTTPException(409, "evidence has expired; upload a current version first")
+        ev.status = status; log(s, u.email, "evidence.status", f"evidence:{eid}", {"status": status}); s.commit()
         return {"status": status}
 
     # ---- submit / review ----
@@ -236,7 +265,8 @@ def create_app(db_url=None):
         if not r["prerequisites_met"]: issues.append("mandatory prerequisites not all accepted")
         if not r["rating"]: issues.append("minimum certification threshold not reached")
         if s.query(Observation).filter(Observation.application_id == a.id, Observation.status != "Closed").count(): issues.append("unresolved observations")
-        if s.query(Evidence).filter(Evidence.application_id == a.id, Evidence.status != "Accepted").count(): issues.append("evidence not all accepted")
+        evs = s.query(Evidence).filter_by(application_id=a.id).all()
+        if any(ev_status_now(e) != "Accepted" for e in evs): issues.append("evidence not all accepted (or expired)")
         return r, issues
     @app.get("/applications/{aid}/approval-check")
     def check(aid: int, u=Depends(user), s=Depends(db)):
@@ -293,7 +323,8 @@ def create_app(db_url=None):
     @app.get("/applications/{aid}/evidence")
     def list_ev(aid: int, u=Depends(user), s=Depends(db)):
         a = get_app(s, aid); own(s, u, s.get(Building, a.building_id))
-        return [{"id": e.id, "title": e.title, "status": e.status, "basis": e.basis, "credit_ids": e.credit_ids, "versions": len(e.versions),
+        return [{"id": e.id, "title": e.title, "status": ev_status_now(e), "basis": e.basis, "credit_ids": e.credit_ids, "versions": len(e.versions),
+                 "folder": e.folder, "expires_on": e.expires_on, "has_file": bool(e.versions and e.versions[-1].mime),
                  "carried_from_id": e.carried_from_id} for e in s.query(Evidence).filter_by(application_id=aid).order_by(Evidence.id)]
     class RecertIn(BaseModel): version_id: int | None = None
     @app.post("/certificates/{num}/recertify")
@@ -329,10 +360,10 @@ def create_app(db_url=None):
                 code = old_codes.get(cid)
                 if code in new_by_code: ids.append(new_by_code[code].id)
                 elif code: dropped.append(code)
-            ne = Evidence(application_id=a.id, title=ev.title, basis=ev.basis, status="Pending verification", credit_ids=ids, carried_from_id=ev.id)
+            ne = Evidence(application_id=a.id, title=ev.title, basis=ev.basis, status="Pending verification", credit_ids=ids, carried_from_id=ev.id, folder=ev.folder, expires_on=ev.expires_on)
             s.add(ne); s.flush()
             for vv in ev.versions:
-                s.add(EvidenceVersion(evidence_id=ne.id, sha256=vv.sha256, filename=vv.filename, reason=f"carried over from {num}", uploaded_by=u.id))
+                s.add(EvidenceVersion(evidence_id=ne.id, sha256=vv.sha256, filename=vv.filename, reason=f"carried over from {num}", uploaded_by=u.id, mime=vv.mime, size=vv.size))
             carried += 1
         log(s, u.email, "application.recertify", f"app:{a.id}", {"from": num, "carried_evidence": carried}); s.commit()
         return {"application_id": a.id, "version_id": new_v.id, "carried_evidence": carried, "dropped_credit_codes": sorted(set(dropped)),
