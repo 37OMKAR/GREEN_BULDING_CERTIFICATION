@@ -34,7 +34,7 @@ async function dash(){const bs=await api('/buildings'),as=await api('/applicatio
  +(as||[]).map(a=>`<div class=card onclick="open_(${a.id})"><b>#${a.id} ${esc(a.building)}</b> <span class=tag>${esc(a.status)}</span></div>`).join('')}
 async function newB(){const name=prompt('Building name');if(!name)return;
  await api('/buildings','POST',{name,category:'commercial',lat:19.07,lon:72.87,built_up_area:20000,floors:20});dash()}
-async function open_(id){const a=await api('/applications/'+id);if(!a)return;const evs=await api(`/applications/${id}/evidence`)||[];
+async function open_(id){const a=await api('/applications/'+id);if(!a)return;const evs=await api(`/applications/${id}/evidence`)||[];const hist=await api(`/applications/${id}/history`)||[];
  $('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>Application #${a.id} <span class=tag>${esc(a.status)}</span></h3>`
  +a.credits.map(c=>`<div class=card><b>${esc(c.code)}</b> ${esc(c.name)} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${esc(c.decision)}</small>
  <br><button onclick="claim(${a.id},${c.credit_id})">Claim</button><button onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div>`).join('')
@@ -47,7 +47,11 @@ async function open_(id){const a=await api('/applications/'+id);if(!a)return;con
  <label>Folder</label><select id=evd>${FOLDERS.map(f=>`<option>${f}</option>`).join('')}</select><label>Expiry date (optional)</label><input id=eve type=date>
  <label>Supports credits</label>${a.credits.map(c=>`<label><input type=checkbox class=evc value=${c.credit_id}> ${esc(c.code)}</label>`).join('')}
  <label>Revising existing evidence? (id, optional)</label><input id=evr type=number><br><button onclick="evup(${a.id})">Upload</button></div>`
- +['submit','recommend','approve'].map(x=>`<button onclick="act(${a.id},'${x}')">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}
+ +['submit','recommend','approve'].map(x=>`<button onclick="act(${a.id},'${x}')">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')
+ +`<button style="background:#b3261e" onclick="reasoned(${a.id},'reject')">Reject</button><button style="background:#777" onclick="reasoned(${a.id},'withdraw')">Withdraw</button>`
+ +`<h4>Status history</h4>`+hist.map(h=>`<div><small>${esc(h.from||'-')} → <b>${esc(h.to)}</b> · ${esc(h.by)} · ${esc(h.reason||'')}</small></div>`).join('')}
+async function reasoned(a,what){const reason=prompt('Reason (required, at least 5 characters)');if(!reason)return;
+ const r=await api(`/applications/${a}/${what}`,'POST',{reason});if(r)open_(a)}
 const FOLDERS=['Registration','Site','Architecture','Energy','Water','Materials','Waste','Indoor Environment','Climate','Construction','Certification','Other'];
 async function evup(a){const f=$('evf').files[0];if(!f)return alert('Choose a file');const ids=[...document.querySelectorAll('.evc:checked')].map(x=>+x.value);
  const b64=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result.split(',')[1]);fr.readAsDataURL(f)});
@@ -135,7 +139,12 @@ async function runM(){const r=await api('/carbon/embodied','POST',{building_id:+
 async function cert(){const cs=await api('/certificates')||[];
  $('out').innerHTML='<h3>Certificates</h3>'+(cs.length?cs.map(c=>`<div class=card><b>${esc(c.number)}</b> ${esc(c.building)} <span class=tag>${esc(c.rating)}</span> <span class=tag>${esc(c.status)}</span> <small>valid until ${esc(c.valid_until||'n/a')}</small><br>
  <button onclick="pdf('${esc(c.number)}')">Download PDF</button> <a href="/verify/${encodeURIComponent(c.number)}" target=_blank>Public verification</a> · <a href="/verify/${encodeURIComponent(c.number)}/qr.png" target=_blank>QR</a>
- ${['Active','Expired'].includes(c.status)?`<button onclick="recert('${esc(c.number)}')">Start recertification</button>`:''}</div>`).join(''):'<div class=card>No certificates issued yet.</div>')}
+ ${['Active','Expired'].includes(c.status)?`<button onclick="recert('${esc(c.number)}')">Start recertification</button>`:''}
+ <button style="background:#777" onclick="certact('${esc(c.number)}','suspend')">Suspend</button><button onclick="certact('${esc(c.number)}','reinstate')">Reinstate</button><button style="background:#b3261e" onclick="certact('${esc(c.number)}','revoke')">Revoke</button>
+ <button style="background:#555" onclick="certhist('${esc(c.number)}')">History</button></div>`).join(''):'<div class=card>No certificates issued yet.</div>')}
+async function certact(n,what){const reason=prompt(what+' — reason (required, at least 5 characters). Authority role only.');if(!reason)return;
+ const r=await api('/certificates/'+encodeURIComponent(n)+'/'+what+'?reason='+encodeURIComponent(reason),'POST');if(r)cert()}
+async function certhist(n){const h=await api('/certificates/'+encodeURIComponent(n)+'/history')||[];alert(h.length?h.map(x=>x.from+' → '+x.to+' ('+x.by+'): '+x.reason).join('\n'):'No status changes')}
 async function recert(n){if(!confirm('Start recertification for '+n+'? Earlier evidence is carried over but must be re-verified.'))return;
  const r=await api('/certificates/'+encodeURIComponent(n)+'/recertify','POST',{});if(r){alert('Application #'+r.application_id+' created. Carried evidence: '+r.carried_evidence+(r.dropped_credit_codes.length?'. Dropped (no matching credit): '+r.dropped_credit_codes.join(', '):''));go('dash')}}
 async function pdf(n){const r=await fetch('/certificates/'+encodeURIComponent(n)+'/pdf',{headers:{'Authorization':'Bearer '+window.tok}});

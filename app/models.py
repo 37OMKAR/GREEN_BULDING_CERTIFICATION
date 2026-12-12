@@ -152,6 +152,16 @@ class Notification(Base):
     kind = Column(String); message = Column(Text); ref = Column(String); dedupe = Column(String, unique=True)
     read = Column(Boolean, default=False); created = Column(DateTime, default=now)
 
+class CertStatusHistory(Base):  # append-only record of every certificate status change (CRT-004)
+    __tablename__ = "cert_status_history"
+    id = Column(Integer, primary_key=True); certificate_number = Column(String, index=True)
+    from_status = Column(String); to_status = Column(String); reason = Column(Text); by = Column(String); at = Column(DateTime, default=now)
+
+class AppStatusHistory(Base):
+    __tablename__ = "app_status_history"
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"), index=True)
+    from_status = Column(String); to_status = Column(String); reason = Column(Text); by = Column(String); at = Column(DateTime, default=now)
+
 def normalise_url(url):
     """Accept postgres:// and postgresql:// (common in hosting env vars) and force the psycopg3 driver."""
     if url.startswith("postgres://"): url = "postgresql://" + url[len("postgres://"):]

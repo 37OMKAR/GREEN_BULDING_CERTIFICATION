@@ -316,7 +316,7 @@ def test_validity_and_reminders(c):
     assert len(ns) == 2 and all(n["kind"] == "recertification_due" and num in n["message"] for n in ns) and not ns[0]["read"]
     assert c.post(f"/notifications/{ns[0]['id']}/read", headers=o).status_code == 200
     assert c.post(f"/notifications/{ns[0]['id']}/read", headers=H("asr@cb")).status_code == 404   # not their notification
-    assert c.get("/notifications", headers=H("asr@cb")).json() == []
+    assert not any(n["kind"] == "recertification_due" for n in c.get("/notifications", headers=H("asr@cb")).json())
     assert c.post("/admin/run-reminders", headers=o).status_code == 403
     assert c.post("/admin/run-reminders", params={"today": "nope"}, headers=a).status_code == 422
     # expiry: effective status flips to Expired without any DB change; one expiry notification
@@ -395,6 +395,15 @@ def test_pg_schema_matches_models_and_audit_is_immutable(c):
         assert compare_metadata(MigrationContext.configure(cx), Base.metadata) == []   # no drift between models and migrations
     c.post("/orgs", json={"name": "Audited"}, headers=H("admin@platform"))               # writes an audit row
     with eng.begin() as cx: assert cx.execute(text("select count(*) from audit")).scalar() > 0
+    au = H("auth@cb")
+    with eng.begin() as cx:
+        cx.execute(text("insert into cert_status_history(certificate_number, from_status, to_status, by) values('X','a','b','t')"))
+    with eng.begin() as cx:
+        trg = {r[0] for r in cx.execute(text("select tgname from pg_trigger where not tgisinternal"))}
+    assert {"audit_immutable", "cert_status_history_immutable", "app_status_history_immutable"} <= trg
+    for stmt in ("update cert_status_history set by='z'", "delete from cert_status_history"):
+        with pytest.raises(DBAPIError, match="append-only"):
+            with eng.begin() as cx: cx.execute(text(stmt))
     for stmt in ("update audit set actor='x'", "delete from audit", "truncate audit"):
         with pytest.raises(DBAPIError, match="append-only"):
             with eng.begin() as cx: cx.execute(text(stmt))
@@ -450,3 +459,95 @@ def test_evidence_files_folders_expiry(c):
 def test_ui_evidence_upload_wired(c):
     h = c.get("/ui").text
     assert "evup(" in h and "/evidence/" in h and "FOLDERS" in h and "Expiry date" in h
+
+
+def to_ready(c, name_suffix="r"):
+    """Drive a fresh application to 'Ready for approval' and return (building, aid, credit map)."""
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    b = c.post("/buildings", json=dict(name="Flow %s" % name_suffix, category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    aid = c.post("/applications", json={"building_id": b["id"], "version_id": c.vid}, headers=o).json()["id"]
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{c.vid}", headers=o).json()["credits"]}
+    for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content_base64=PDF("rr" + name_suffix), credit_ids=ids), headers=o).json()
+    c.post(f"/applications/{aid}/submit", headers=o); c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
+    for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 20), ("WA-001", 12)):
+        c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr[k]["id"], decision="Accepted", awarded_points=p), headers=asr)
+    c.post(f"/applications/{aid}/recommend", headers=asr)
+    return b, aid, cr
+
+def test_reject_and_withdraw(c):
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    b, aid, cr = to_ready(c, "rej")
+    assert c.post(f"/applications/{aid}/reject", json={"reason": "no"}, headers=au).status_code == 422          # reason too short
+    assert c.post(f"/applications/{aid}/reject", json={"reason": "Energy model not credible"}, headers=asr).status_code == 403  # only authority
+    assert c.post(f"/applications/{aid}/reject", json={"reason": "Energy model not credible"}, headers=au).json()["status"] == "Rejected"
+    assert c.post(f"/applications/{aid}/reject", json={"reason": "Energy model not credible"}, headers=au).status_code == 409   # already final
+    assert c.post(f"/applications/{aid}/approve", headers=au).status_code == 409                                 # cannot approve a rejected one
+    assert c.post(f"/applications/{aid}/withdraw", json={"reason": "changed my mind"}, headers=o).status_code == 409
+    n = c.get("/notifications", headers=o).json()
+    assert any(x["kind"] == "application_rejected" and "Energy model not credible" in x["message"] for x in n)
+    h = c.get(f"/applications/{aid}/history", headers=o).json()
+    assert [x["to"] for x in h][-1] == "Rejected" and h[-1]["by"] == "auth@cb" and h[-1]["reason"] == "Energy model not credible"
+    # reject only from 'Ready for approval'
+    b2 = c.post("/buildings", json=dict(name="Early", category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=o).json()
+    a2 = c.post("/applications", json={"building_id": b2["id"], "version_id": c.vid}, headers=o).json()["id"]
+    assert c.post(f"/applications/{a2}/reject", json={"reason": "too early to reject"}, headers=au).status_code == 409
+    # withdraw: applicant can, with reason; assessor is told; others cannot
+    b3, a3, _ = to_ready(c, "wd")
+    assert c.post(f"/applications/{a3}/withdraw", json={"reason": "changed my mind"}, headers=asr).status_code == 403
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival5"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r5@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.post(f"/applications/{a3}/withdraw", json={"reason": "not my application"}, headers=H("r5@x")).status_code == 404
+    assert c.post(f"/applications/{a3}/withdraw", json={"reason": "changed my mind"}, headers=o).json()["status"] == "Withdrawn"
+    assert any(x["kind"] == "application_withdrawn" for x in c.get("/notifications", headers=asr).json())
+    assert c.post(f"/applications/{a3}/recommend", headers=asr).status_code == 409 and c.get(f"/applications/{a3}", headers=o).json()["status"] == "Withdrawn"
+    assert c.post(f"/applications/{a3}/observations", json={"issue": "late observation"}, headers=asr).status_code == 409
+    assert c.post(f"/applications/{a3}/withdraw", json={"reason": "again please"}, headers=o).status_code == 409
+
+def test_withdrawn_cannot_be_driven_forward(c):
+    asr = H("asr@cb"); o = H("own@abc"); au = H("auth@cb")
+    b, aid, cr = to_ready(c, "frz")
+    c.post(f"/applications/{aid}/withdraw", json={"reason": "withdrawing now"}, headers=o)
+    assert c.post(f"/applications/{aid}/approve", headers=au).status_code == 409
+    assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 409
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au).status_code == 409
+
+def test_certificate_suspend_revoke_reinstate(c):
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    b, aid, cr = to_ready(c, "cert"); num = c.post(f"/applications/{aid}/approve", headers=au).json()["certificate"]
+    assert c.post(f"/certificates/{num}/suspend", params={"reason": "x"}, headers=au).status_code == 422          # short reason
+    assert c.post(f"/certificates/{num}/suspend", params={"reason": "Audit finding A-12"}, headers=o).status_code == 403
+    assert c.post(f"/certificates/{num}/reinstate", params={"reason": "nothing to reinstate"}, headers=au).status_code == 409   # not suspended
+    assert c.post(f"/certificates/{num}/suspend", params={"reason": "Audit finding A-12"}, headers=au).json()["status"] == "Suspended"
+    assert c.post(f"/certificates/{num}/suspend", params={"reason": "Audit finding A-12"}, headers=au).status_code == 409     # already
+    v = c.get(f"/verify/{num}").json(); assert v["valid"] is False and v["status"] == "Suspended" and "Audit" not in str(v)   # reason is not public
+    assert c.post(f"/certificates/{num}/recertify", json={}, headers=o).status_code == 409                       # not while suspended
+    assert c.post(f"/certificates/{num}/reinstate", params={"reason": "Finding closed"}, headers=au).json()["status"] == "Active"
+    assert c.get(f"/verify/{num}").json()["valid"] is True
+    assert c.post(f"/certificates/{num}/revoke", params={"reason": "Fraudulent evidence found"}, headers=au).json()["status"] == "Revoked"
+    assert c.post(f"/certificates/{num}/reinstate", params={"reason": "try to undo revoke"}, headers=au).status_code == 409    # terminal
+    assert c.post(f"/certificates/{num}/suspend", params={"reason": "after revoke ok?"}, headers=au).status_code == 409
+    assert c.get(f"/verify/{num}").json()["status"] == "Revoked"
+    h = c.get(f"/certificates/{num}/history", headers=o).json()
+    assert [(x["from"], x["to"]) for x in h] == [("Active", "Suspended"), ("Suspended", "Active"), ("Active", "Revoked")] and h[0]["by"] == "auth@cb"
+    kinds = [n["kind"] for n in c.get("/notifications", headers=o).json()]
+    assert {"certificate_suspended", "certificate_active", "certificate_revoked"} <= set(kinds)
+    assert any("Revoked" in l for l in [str(x) for x in c.get("/certificates", headers=o).json()])
+    assert c.get(f"/certificates/{num}/pdf", headers=o).status_code == 200                                       # PDF carries REVOKED watermark
+
+def test_reinstate_blocked_after_validity_ends(c, monkeypatch):
+    import app.main as M
+    au = H("auth@cb"); num = issue_cert(c, 1)
+    c.post(f"/certificates/{num}/suspend", params={"reason": "Audit finding B-1"}, headers=au)
+    real = _dt.date; later = real.today().replace(year=real.today().year + 2)
+    class FakeDate(real):
+        @classmethod
+        def today(cls): return later
+    monkeypatch.setattr(M.dt, "date", FakeDate)
+    assert c.post(f"/certificates/{num}/reinstate", params={"reason": "Finding closed"}, headers=au).status_code == 409
+
+def test_ui_reject_withdraw_revoke_wired(c):
+    h = c.get("/ui").text
+    for k in ("reasoned(", "'reject'", "'withdraw'", "certact(", "'revoke'", "'reinstate'", "Status history", "certhist("): assert k in h

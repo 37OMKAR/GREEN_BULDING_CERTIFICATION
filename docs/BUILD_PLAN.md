@@ -75,7 +75,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 ### Milestone 5: Close audit gaps (from FEATURE_COVERAGE.md, in priority order)
 - [x] 1. Evidence files stored (type-sniffed PDF/JPEG/PNG/WebP, 10 MB cap, content-addressed), 11 standard folders (+Other), evidence expiry (effective status `Expired`, cannot be accepted, blocks approval), per-version download with tenant check, uploads locked after submit, credit ids validated against the framework version; Alembic `0003`; UI upload/view/accept/reject on application page (browser-tested)
 - [ ] 1b. Still open for evidence: virus scan, object storage, auto-checks (building-ID mismatch, unreadable files), per-credit evidence checklist from the framework
-- [ ] 2. Reject/withdraw application, revoke/reinstate certificate, observation threads, technical reviewer step, workflow notifications
+- [x] 2a. Reject (authority, only from Ready for approval), withdraw (applicant, any non-final state), suspend/reinstate/revoke certificates (authority; revoked is terminal; reinstate blocked after validity ends); reason (5+ chars) mandatory; status history tables for applications and certificates (append-only via DB trigger on PG); notifications for assignment, reject, withdraw and certificate changes; state guards added to assign/observe/recommend (a withdrawn application can no longer be pushed forward); Alembic `0004`; UI buttons + history (browser-tested)
+- [ ] 2b. Still open: observation threads, technical reviewer step, SLA timers, appeals, notifications for observations/decisions, email
 - [ ] 3. Full building profile fields + edit, passport summary, project teams, extra roles
 - [ ] 4. Row-level security, MFA, token revocation, rate limiting, admin UI
 - [ ] 5. Owner/portfolio dashboards, PDF/Excel reports
@@ -111,3 +112,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | PostgreSQL migration: Alembic, DATABASE_URL, audit trigger, suite green on PG16, 24 tests | Pushed |
 | 2026-12-12 | Feature coverage audit written (`docs/FEATURE_COVERAGE.md`); found evidence file content is not stored | Pushed |
 | 2026-12-12 | Evidence file storage + folders + expiry + migration 0003, 26 tests (25 on PG) | Pushed |
+| 2026-12-12 | Reject/withdraw/revoke/reinstate + status history + guards + migration 0004, 31 tests (30 on PG) | Pushed |

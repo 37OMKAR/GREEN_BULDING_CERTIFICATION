@@ -207,20 +207,50 @@ def create_app(db_url=None):
                 evs = s.query(Evidence).filter_by(application_id=a.id).all()
                 if not any(c.id in (e.credit_ids or []) for e in evs): out.append(f"{c.code}: no evidence mapped")
         return out
+    TERMINAL_APP = ("Certificate issued", "Rejected", "Withdrawn")
+    def move_app(s, a, to, reason, u):
+        s.add(AppStatusHistory(application_id=a.id, from_status=a.status, to_status=to, reason=reason, by=u.email)); a.status = to
+    def org_users(s, org_id, roles=("owner", "consultant")): return s.query(User).filter(User.org_id == org_id, User.role.in_(roles)).all()
+    class ReasonIn(BaseModel): reason: str
+    def need_reason(r):
+        if not r.reason or len(r.reason.strip()) < 5: raise HTTPException(422, "a reason of at least 5 characters is required")
+        return r.reason.strip()
+    @app.post("/applications/{aid}/reject")
+    def reject(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
+        need(u, "authority"); a = get_app(s, aid); reason = need_reason(r)
+        if a.status != "Ready for approval": raise HTTPException(409, f"only applications ready for approval can be rejected (now {a.status})")
+        b = s.get(Building, a.building_id); move_app(s, a, "Rejected", reason, u)
+        for usr in org_users(s, b.org_id): notify(s, usr.id, "application_rejected", f"Application #{aid} for {b.name} was rejected: {reason}", f"app:{aid}", f"reject:{aid}:{usr.id}")
+        log(s, u.email, "application.reject", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
+    @app.post("/applications/{aid}/withdraw")
+    def withdraw(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); a = get_app(s, aid); b = s.get(Building, a.building_id); own(s, u, b); reason = need_reason(r)
+        if a.status in TERMINAL_APP: raise HTTPException(409, f"application is already {a.status}")
+        move_app(s, a, "Withdrawn", reason, u)
+        if a.assessor_id: notify(s, a.assessor_id, "application_withdrawn", f"Application #{aid} was withdrawn by the applicant: {reason}", f"app:{aid}", f"withdraw:{aid}")
+        log(s, u.email, "application.withdraw", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
+    @app.get("/applications/{aid}/history")
+    def app_history(aid: int, u=Depends(user), s=Depends(db)):
+        a = get_app(s, aid); own(s, u, s.get(Building, a.building_id))
+        return [{"from": h.from_status, "to": h.to_status, "reason": h.reason, "by": h.by, "at": str(h.at)} for h in s.query(AppStatusHistory).filter_by(application_id=aid).order_by(AppStatusHistory.id)]
     @app.post("/applications/{aid}/submit")
     def submit(aid: int, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); a = get_app(s, aid)
         if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, a.status)
         g = gaps(s, a)
         if g: raise HTTPException(422, {"gaps": g})
-        a.status = "Submitted"; log(s, u.email, "application.submit", f"app:{aid}"); s.commit(); return {"status": a.status}
+        move_app(s, a, "Submitted", "submitted", u); log(s, u.email, "application.submit", f"app:{aid}"); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/assign")
     def assign(aid: int, assessor_email: str, u=Depends(user), s=Depends(db)):
-        need(u, "admin", "authority"); a = get_app(s, aid); asr = s.query(User).filter_by(email=assessor_email, role="assessor").first()
+        need(u, "admin", "authority"); a = get_app(s, aid)
+        if a.status not in ("Submitted", "Under review", "Clarification requested"): raise HTTPException(409, f"cannot assign an assessor while application is {a.status}")
+        asr = s.query(User).filter_by(email=assessor_email, role="assessor").first()
         if not asr: raise HTTPException(404, "assessor")
         applicant = s.get(User, a.applicant_id)
         if asr.org_id == applicant.org_id: raise HTTPException(409, "conflict of interest: same organisation")
-        a.assessor_id = asr.id; a.status = "Under review"; log(s, u.email, "application.assign", f"app:{aid}"); s.commit(); return {"ok": True}
+        a.assessor_id = asr.id
+        if a.status == "Submitted": move_app(s, a, "Under review", "assigned", u)
+        log(s, u.email, "application.assign", f"app:{aid}"); notify(s, asr.id, "assigned", f"Application #{aid} has been assigned to you.", f"app:{aid}", f"assign:{aid}:{asr.id}"); s.commit(); return {"ok": True}
     def mine(u, a):
         if a.assessor_id != u.id: raise HTTPException(403, "not the assigned assessor")
     class DecIn(BaseModel): credit_id: int; decision: str; awarded_points: float = 0; comment: str = ""
@@ -238,8 +268,9 @@ def create_app(db_url=None):
     @app.post("/applications/{aid}/observations")
     def obs(aid: int, o: ObsIn, u=Depends(user), s=Depends(db)):
         need(u, "assessor"); a = get_app(s, aid); mine(u, a)
+        if a.status != "Under review": raise HTTPException(409, f"observations can only be raised while under review (now {a.status})")
         x = Observation(application_id=aid, **o.model_dump()); s.add(x); s.flush()
-        a.status = "Clarification requested"; log(s, u.email, "observation.open", f"obs:{x.id}"); s.commit(); return {"id": x.id, "code": f"OBS-{x.id:05d}"}
+        move_app(s, a, "Clarification requested", "observation raised", u); log(s, u.email, "observation.open", f"obs:{x.id}"); s.commit(); return {"id": x.id, "code": f"OBS-{x.id:05d}"}
     @app.post("/observations/{oid}/respond")
     def respond(oid: int, response: str, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); o = s.get(Observation, oid); o.response = response; o.status = "Responded"
@@ -253,11 +284,12 @@ def create_app(db_url=None):
     def resubmit(aid: int, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); a = get_app(s, aid)
         if a.status != "Clarification requested": raise HTTPException(409, a.status)
-        a.status = "Under review"; log(s, u.email, "application.resubmit", f"app:{aid}"); s.commit(); return {"status": a.status}
+        move_app(s, a, "Under review", "resubmitted", u); log(s, u.email, "application.resubmit", f"app:{aid}"); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/recommend")
     def recommend(aid: int, u=Depends(user), s=Depends(db)):
         need(u, "assessor"); a = get_app(s, aid); mine(u, a)
-        a.status = "Ready for approval"; log(s, u.email, "application.recommend", f"app:{aid}"); s.commit(); return {"status": a.status}
+        if a.status != "Under review": raise HTTPException(409, f"can only recommend while under review (now {a.status})")
+        move_app(s, a, "Ready for approval", "recommended", u); log(s, u.email, "application.recommend", f"app:{aid}"); s.commit(); return {"status": a.status}
 
     # ---- approval + certificate (CRT) ----
     def approval_checks(s, a):
@@ -287,7 +319,7 @@ def create_app(db_url=None):
         if a.previous_cert_number:
             old = s.query(Certificate).filter_by(number=a.previous_cert_number).first()
             if old and old.status == "Active": old.status, old.reason = "Superseded", f"replaced by {c.number}"
-        a.status = "Certificate issued"; log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
+        move_app(s, a, "Certificate issued", "approved", u); log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
         return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
     from . import certpdf as P
     def eff_status(c, today=None):
@@ -400,11 +432,33 @@ def create_app(db_url=None):
         n = s.get(Notification, nid)
         if not n or n.user_id != u.id: raise HTTPException(404)
         n.read = True; s.commit(); return {"read": True}
-    @app.post("/certificates/{num}/suspend")
-    def suspend(num: str, reason: str, u=Depends(user), s=Depends(db)):
+    CERT_MOVES = {"suspend": ({"Active"}, "Suspended"), "revoke": ({"Active", "Suspended"}, "Revoked"), "reinstate": ({"Suspended"}, "Active")}
+    def cert_action(s, u, num, action, reason):
         need(u, "authority"); c = s.query(Certificate).filter_by(number=num).first()
         if not c: raise HTTPException(404)
-        c.status, c.reason = "Suspended", reason; log(s, u.email, "certificate.suspend", num, {"reason": reason}); s.commit(); return {"status": c.status}
+        reason = need_reason(ReasonIn(reason=reason or "")); allowed, to = CERT_MOVES[action]
+        if c.status not in allowed: raise HTTPException(409, f"cannot {action} a certificate that is {c.status}")
+        if action == "reinstate" and c.valid_until and dt.date.today().isoformat() > c.valid_until:
+            raise HTTPException(409, "certificate validity has ended; start recertification instead of reinstating")
+        s.add(CertStatusHistory(certificate_number=num, from_status=c.status, to_status=to, reason=reason, by=u.email)); s.flush()
+        c.status, c.reason = to, reason
+        a = s.get(Application, c.application_id); b = s.get(Building, a.building_id)
+        hid = s.query(CertStatusHistory).filter_by(certificate_number=num).count()
+        for usr in org_users(s, b.org_id): notify(s, usr.id, f"certificate_{to.lower()}", f"Certificate {num} for {b.name} is now {to}: {reason}", num, f"cert:{num}:{hid}:{usr.id}")
+        log(s, u.email, f"certificate.{action}", num, {"reason": reason}); s.commit(); return {"status": c.status}
+    @app.post("/certificates/{num}/suspend")
+    def suspend(num: str, reason: str = "", u=Depends(user), s=Depends(db)): return cert_action(s, u, num, "suspend", reason)
+    @app.post("/certificates/{num}/revoke")
+    def revoke(num: str, reason: str = "", u=Depends(user), s=Depends(db)): return cert_action(s, u, num, "revoke", reason)
+    @app.post("/certificates/{num}/reinstate")
+    def reinstate(num: str, reason: str = "", u=Depends(user), s=Depends(db)): return cert_action(s, u, num, "reinstate", reason)
+    @app.get("/certificates/{num}/history")
+    def cert_history(num: str, u=Depends(user), s=Depends(db)):
+        c = s.query(Certificate).filter_by(number=num).first()
+        if not c: raise HTTPException(404)
+        b, _ = cert_ctx(s, c); own(s, u, b)
+        return [{"from": h.from_status, "to": h.to_status, "reason": h.reason, "by": h.by, "at": str(h.at)} for h in s.query(CertStatusHistory).filter_by(certificate_number=num).order_by(CertStatusHistory.id)]
+
     @app.get("/verify/{num}")  # public, no auth, no documents exposed
     def verify(num: str, sig: str | None = None, s=Depends(db)):
         c = s.query(Certificate).filter_by(number=num).first()

@@ -155,8 +155,8 @@ Meter/BMS/sensor integration, alerts, monthly reports. **NOT STARTED**.
 | Public verification, suspend | DONE | |
 | Validity, expiry, reminders, recertification, superseding | DONE | Reminder job not scheduled; no email |
 | Conflict of interest | PARTIAL | Same-organisation block only; no declarations |
-| Reject / withdraw application | NOT STARTED | No endpoint |
-| Revoke / reinstate certificate | PARTIAL | Suspend exists; no reinstate or revoke |
+| Reject / withdraw application | DONE | Reason required; status history kept |
+| Suspend / reinstate / revoke certificate | DONE | History, notices, revoked is terminal; reasons are not shown publicly |
 | Technical reviewer step, approval hierarchy (WFL-007) | NOT STARTED | |
 | SLA timers | NOT STARTED | |
 | Appeals and reassessment (WFL-008) | NOT STARTED | |
@@ -190,7 +190,7 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 
 ## Priority order to close the gaps
 1. ~~Evidence file storage, folders, expiry~~ (done).
-2. Reject/withdraw/reinstate/revoke; observation threads; technical reviewer step; notifications for workflow events.
+2. ~~Reject/withdraw/reinstate/revoke~~ (done); observation threads; technical reviewer step; notifications for workflow events.
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
 4. Row-level security; MFA; token revocation; rate limiting; admin UI.
 5. Owner and portfolio dashboards, PDF/Excel reports.
