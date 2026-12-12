@@ -40,7 +40,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
 - [x] Basic web UI at `/ui` (mobile-friendly single page, done)
-- [ ] Next: draft framework editing, real auth/MFA/SSO, object storage, PDF/QR generation, notifications, fees (OPEN), Phase 2+ modules
+- [x] Draft framework credit editing (published stays immutable)
+- [ ] Next: real auth/MFA/SSO, object storage, PDF/QR generation, notifications, fees (OPEN), Phase 2+ modules
 
 ## Progress log
 | Date | Step | Result |
@@ -49,3 +50,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Milestone 1 API built (`app/`), `pytest -q` = 3 passed | Local commit; push still blocked |
 | 2026-12-12 | Push fixed: remote repo uses SHA-256, so local repo was recreated as SHA-256 | Pushed to `origin/claude/gallant-shannon-otwrcn` |
 | 2026-12-12 | Web UI `/ui` + list/detail endpoints, 4 tests pass | Pushed |
+| 2026-12-12 | Draft credit editing, 5 tests | Pushed |

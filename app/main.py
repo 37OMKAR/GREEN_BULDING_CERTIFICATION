@@ -63,11 +63,16 @@ def create_app(db_url="sqlite:///./app.db"):
         need(u, "admin"); v = s.get(FrameworkVersion, vid)
         if not v or not v.credits: raise HTTPException(422, "version empty or missing")
         v.published = True; log(s, u.email, "framework.publish", f"version:{vid}"); s.commit(); return {"published": True}
+    class CreditEdit(BaseModel): name: str | None = None; mandatory: bool | None = None; max_points: float | None = None
     @app.put("/framework-versions/{vid}/credits/{cid}")
-    def edit_credit(vid: int, cid: int, u=Depends(user), s=Depends(db)):
-        v = s.get(FrameworkVersion, vid)
-        if v and v.published: raise HTTPException(409, "published versions are immutable")
-        raise HTTPException(501, "draft editing not implemented yet")
+    def edit_credit(vid: int, cid: int, e: CreditEdit, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = s.get(FrameworkVersion, vid)
+        if not v: raise HTTPException(404)
+        if v.published: raise HTTPException(409, "published versions are immutable")
+        c = s.get(Credit, cid)
+        if not c or c.version_id != vid: raise HTTPException(404)
+        for k, val in e.model_dump(exclude_none=True).items(): setattr(c, k, val)
+        log(s, u.email, "framework.credit.edit", f"credit:{cid}", e.model_dump(exclude_none=True)); s.commit(); return {"ok": True}
     @app.get("/framework-versions/{vid}")
     def get_ver(vid: int, u=Depends(user), s=Depends(db)):
         v = s.get(FrameworkVersion, vid)

@@ -75,7 +75,7 @@ def test_approval_and_verification(c):
 def test_rules(c):
     b, aid, cr = setup_app(c)
     assert c.post("/buildings", json=dict(name="ABC Tower", category="commercial", lat=1, lon=1, built_up_area=1, floors=1), headers=H("own@abc")).status_code == 409
-    assert c.put(f"/framework-versions/{c.vid}/credits/1", headers=H("admin@platform")).status_code == 409  # immutable
+    assert c.put(f"/framework-versions/{c.vid}/credits/1", json={"name": "x"}, headers=H("admin@platform")).status_code == 409  # immutable
     assert c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 99}, headers=H("own@abc")).status_code == 422
     assert c.get("/audit", headers=H("own@abc")).status_code == 403
     assert c.get(f"/buildings/{b['id']}/passport", headers=H("asr@cb")).status_code == 200
@@ -88,3 +88,10 @@ def test_ui_and_lists(c):
     assert c.get("/applications", headers=H("own@abc")).json()[0]["id"] == aid
     d = c.get(f"/applications/{aid}", headers=H("own@abc")).json()
     assert len(d["credits"]) == 5
+
+def test_draft_edit(c):
+    a = H("admin@platform"); fw = dict(FW, version="2.0")
+    v2 = c.post("/frameworks", json=fw, headers=a).json()["version_id"]
+    cid = c.get(f"/framework-versions/{v2}", headers=a).json()["credits"][1]["id"]
+    assert c.put(f"/framework-versions/{v2}/credits/{cid}", json={"max_points": 25}, headers=a).status_code == 200
+    assert c.get(f"/framework-versions/{v2}", headers=a).json()["credits"][1]["max_points"] == 25
