@@ -1,0 +1,99 @@
+import datetime as dt
+from sqlalchemy import (create_engine, Column, Integer, String, Float, Boolean, DateTime,
+                        ForeignKey, Text, JSON)
+from sqlalchemy.orm import declarative_base, sessionmaker, relationship
+
+Base = declarative_base()
+def now(): return dt.datetime.now(dt.timezone.utc)
+
+class Org(Base):
+    __tablename__ = "orgs"
+    id = Column(Integer, primary_key=True); name = Column(String, unique=True); type = Column(String)
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True); email = Column(String, unique=True)
+    role = Column(String)  # admin, owner, consultant, assessor, authority
+    org_id = Column(Integer, ForeignKey("orgs.id"))
+
+class Building(Base):
+    __tablename__ = "buildings"
+    id = Column(Integer, primary_key=True); code = Column(String, unique=True)
+    name = Column(String); category = Column(String); lat = Column(Float); lon = Column(Float)
+    built_up_area = Column(Float); floors = Column(Integer); stage = Column(String, default="design")
+    org_id = Column(Integer, ForeignKey("orgs.id")); created = Column(DateTime, default=now)
+
+class Framework(Base):
+    __tablename__ = "frameworks"
+    id = Column(Integer, primary_key=True); code = Column(String); name = Column(String)
+
+class FrameworkVersion(Base):
+    __tablename__ = "framework_versions"
+    id = Column(Integer, primary_key=True); framework_id = Column(Integer, ForeignKey("frameworks.id"))
+    version = Column(String); building_types = Column(JSON); levels = Column(JSON)
+    published = Column(Boolean, default=False)
+    credits = relationship("Credit", cascade="all")
+
+class Credit(Base):
+    __tablename__ = "credits"
+    id = Column(Integer, primary_key=True); version_id = Column(Integer, ForeignKey("framework_versions.id"))
+    code = Column(String); category = Column(String); name = Column(String)
+    mandatory = Column(Boolean); max_points = Column(Float)
+
+class Application(Base):
+    __tablename__ = "applications"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
+    version_id = Column(Integer, ForeignKey("framework_versions.id"))
+    applicant_id = Column(Integer, ForeignKey("users.id")); assessor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    status = Column(String, default="Draft"); created = Column(DateTime, default=now)
+    assessments = relationship("Assessment", cascade="all")
+
+class Assessment(Base):  # per-credit claim + assessor decision
+    __tablename__ = "assessments"
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
+    credit_id = Column(Integer, ForeignKey("credits.id")); claimed_points = Column(Float, default=0)
+    awarded_points = Column(Float, nullable=True); decision = Column(String, default="Pending")
+    comment = Column(Text)
+
+class Evidence(Base):
+    __tablename__ = "evidence"
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
+    title = Column(String); basis = Column(String, default="design_estimate")
+    status = Column(String, default="Uploaded")
+    versions = relationship("EvidenceVersion", cascade="all", order_by="EvidenceVersion.id")
+    credit_ids = Column(JSON, default=list)
+
+class EvidenceVersion(Base):
+    __tablename__ = "evidence_versions"
+    id = Column(Integer, primary_key=True); evidence_id = Column(Integer, ForeignKey("evidence.id"))
+    sha256 = Column(String); filename = Column(String); reason = Column(String)
+    uploaded_by = Column(Integer); created = Column(DateTime, default=now)
+
+class Observation(Base):
+    __tablename__ = "observations"
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
+    credit_id = Column(Integer, nullable=True); issue = Column(Text); response = Column(Text)
+    status = Column(String, default="Open")
+
+class ScoreVersion(Base):  # append-only
+    __tablename__ = "score_versions"
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
+    result = Column(JSON); indicative = Column(Boolean); created = Column(DateTime, default=now)
+
+class Certificate(Base):
+    __tablename__ = "certificates"
+    id = Column(Integer, primary_key=True); number = Column(String, unique=True)
+    application_id = Column(Integer, ForeignKey("applications.id")); rating = Column(String)
+    status = Column(String, default="Active"); reason = Column(String); issued = Column(DateTime, default=now)
+
+class Audit(Base):  # append-only
+    __tablename__ = "audit"
+    id = Column(Integer, primary_key=True); at = Column(DateTime, default=now)
+    actor = Column(String); action = Column(String); entity = Column(String); detail = Column(JSON)
+
+def make_session(url="sqlite:///./app.db"):
+    kw = {"connect_args": {"check_same_thread": False}}
+    if url.endswith(":memory:"):
+        from sqlalchemy.pool import StaticPool; kw["poolclass"] = StaticPool
+    eng = create_engine(url, **kw); Base.metadata.create_all(eng)
+    return sessionmaker(eng, expire_on_commit=False)

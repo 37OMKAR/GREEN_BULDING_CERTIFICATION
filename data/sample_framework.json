@@ -1,0 +1,10 @@
+{"_note":"SAMPLE ONLY - not real rating-system content",
+ "code":"SAMPLE","name":"Sample Green Framework","version":"1.0","building_types":["commercial","residential"],
+ "levels":[{"name":"Certified","min_points":10},{"name":"Silver","min_points":20},{"name":"Gold","min_points":30}],
+ "credits":[
+  {"code":"SITE-P1","category":"Site","name":"Site planning plan","mandatory":true,"max_points":0},
+  {"code":"EN-001","category":"Energy","name":"Energy performance","mandatory":false,"max_points":20},
+  {"code":"EN-P1","category":"Energy","name":"Minimum energy compliance","mandatory":true,"max_points":0},
+  {"code":"WA-001","category":"Water","name":"Water efficiency","mandatory":false,"max_points":15},
+  {"code":"WS-001","category":"Waste","name":"Waste management","mandatory":false,"max_points":10}
+ ]}

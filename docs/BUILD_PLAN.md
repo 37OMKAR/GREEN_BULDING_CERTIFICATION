@@ -1,0 +1,48 @@
+# Build Plan and Progress Tracker
+
+Living file. **Update the checkboxes after every work step** so context is never lost. Requirement IDs refer to `docs/PRD.md`.
+
+## Stack (Phase 1 prototype)
+- Python 3.13, FastAPI, SQLAlchemy 2 (SQLite for dev; PostgreSQL target), pytest.
+- Package: `app/`. Tests: `tests/`. Run: `uvicorn app.main:app --reload`. Test: `pytest -q`.
+- Framework content in `data/sample_framework.json` is **SAMPLE ONLY, not real IGBC/GRIHA/LEED content**. Real content must come from authorised documents.
+
+## Architecture decisions
+1. Frameworks, versions, credits and rules are data rows. Published versions are immutable (FWK-003).
+2. Scores are computed from rules + accepted evidence and stored as append-only versions (SCR-006/008).
+3. Audit log is append-only; no update/delete endpoints (ADM-001/003).
+4. Evidence files are hashed (SHA-256) and versioned; never overwritten (EVD-005/006).
+5. Roles checked per request via `X-User` header in the prototype (real auth/MFA/SSO is a later task).
+
+## Task checklist
+
+### Milestone 0: Setup
+- [x] PRD written (`docs/PRD.md`)
+- [x] This tracker
+- [x] Project scaffold, requirements.txt, .gitignore
+
+### Milestone 1: Core domain (Phase 1)
+- [x] Models: org, user, building, framework, version, credit, application, assessment, evidence, evidence version, evidence-credit link, observation, certificate, audit log
+- [x] ORG-001/003: organisations, users, roles
+- [x] REG-001/003: building registration, Building ID, duplicate flag, passport
+- [x] FWK-001..004: framework + version library, publish (immutability), project pinning
+- [x] SCR-001..004,006..008: scoring engine (prerequisites separate, thresholds, rating level, versions)
+- [x] EVD-003..006: evidence upload w/ hash, versions, credit mapping, statuses
+- [x] WFL-001..006,009: application, pre-submission validation, assessor actions, observations, approval validation, separation of duties
+- [x] CRT-001,002,004: certificate, public verification, suspend/revoke
+- [x] ADM-001/003: audit log, no silent edits
+- [x] RPT-001/002: owner and authority summary endpoints
+
+### Milestone 2: Quality
+- [x] pytest suite covering end-to-end happy path and rule violations (3 tests passing)
+- [ ] Commit + push after each milestone
+
+### Backlog (not started)
+- [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
+- [ ] Web UI, real auth/MFA/SSO, object storage, PDF/QR generation, notifications, fees (OPEN), Phase 2+ modules
+
+## Progress log
+| Date | Step | Result |
+|---|---|---|
+| 2026-12-12 | PRD committed locally | Push to GitHub failed (hash algorithm error); retry later |
+| 2026-12-12 | Milestone 1 API built (`app/`), `pytest -q` = 3 passed | Local commit; push still blocked |

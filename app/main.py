@@ -1,0 +1,262 @@
+import hashlib, json, pathlib
+from fastapi import FastAPI, Depends, Header, HTTPException
+from pydantic import BaseModel
+from .models import *
+from .scoring import score
+
+def create_app(db_url="sqlite:///./app.db"):
+    app = FastAPI(title="Green Building Certification Platform")
+    S = make_session(db_url)
+
+    def db():
+        s = S()
+        try: yield s
+        finally: s.close()
+
+    def user(x_user: str = Header(...), s=Depends(db)):
+        u = s.query(User).filter_by(email=x_user).first()
+        if not u: raise HTTPException(401, "unknown user")
+        return u
+
+    def need(u, *roles):
+        if u.role not in roles: raise HTTPException(403, f"role {u.role} not allowed")
+
+    def log(s, actor, action, entity, detail=None):
+        s.add(Audit(actor=actor, action=action, entity=entity, detail=detail or {}))
+
+    def own(s, u, building):  # tenant isolation (ORG-005)
+        if u.role in ("admin", "authority", "assessor"): return
+        if building.org_id != u.org_id: raise HTTPException(404, "not found")
+
+    class OrgIn(BaseModel): name: str; type: str = "developer"
+    class UserIn(BaseModel): email: str; role: str; org_id: int
+    @app.post("/bootstrap")  # prototype: create first admin
+    def bootstrap(o: OrgIn, s=Depends(db)):
+        if s.query(User).count(): raise HTTPException(409, "already bootstrapped")
+        org = Org(name=o.name, type=o.type); s.add(org); s.flush()
+        s.add(User(email="admin@platform", role="admin", org_id=org.id)); s.commit(); return {"org_id": org.id}
+    @app.post("/orgs")
+    def mk_org(o: OrgIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); org = Org(name=o.name, type=o.type); s.add(org); s.flush()
+        log(s, u.email, "org.create", f"org:{org.id}"); s.commit(); return {"id": org.id}
+    @app.post("/users")
+    def mk_user(n: UserIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = User(**n.model_dump()); s.add(x); s.flush()
+        log(s, u.email, "user.create", f"user:{x.id}"); s.commit(); return {"id": x.id}
+
+    # ---- frameworks (FWK) ----
+    class FwIn(BaseModel):
+        code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]
+    @app.post("/frameworks")
+    def mk_fw(f: FwIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        fw = s.query(Framework).filter_by(code=f.code).first() or Framework(code=f.code, name=f.name)
+        s.add(fw); s.flush()
+        v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels)
+        s.add(v); s.flush()
+        for c in f.credits: s.add(Credit(version_id=v.id, code=c["code"], category=c["category"], name=c["name"],
+                                          mandatory=c["mandatory"], max_points=c["max_points"]))
+        log(s, u.email, "framework.draft", f"version:{v.id}"); s.commit(); return {"version_id": v.id}
+    @app.post("/framework-versions/{vid}/publish")
+    def publish(vid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = s.get(FrameworkVersion, vid)
+        if not v or not v.credits: raise HTTPException(422, "version empty or missing")
+        v.published = True; log(s, u.email, "framework.publish", f"version:{vid}"); s.commit(); return {"published": True}
+    @app.put("/framework-versions/{vid}/credits/{cid}")
+    def edit_credit(vid: int, cid: int, u=Depends(user), s=Depends(db)):
+        v = s.get(FrameworkVersion, vid)
+        if v and v.published: raise HTTPException(409, "published versions are immutable")
+        raise HTTPException(501, "draft editing not implemented yet")
+    @app.get("/framework-versions/{vid}")
+    def get_ver(vid: int, u=Depends(user), s=Depends(db)):
+        v = s.get(FrameworkVersion, vid)
+        if not v: raise HTTPException(404)
+        return {"id": v.id, "version": v.version, "published": v.published, "levels": v.levels,
+                "credits": [{"id": c.id, "code": c.code, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]}
+
+    # ---- buildings (REG) ----
+    class BIn(BaseModel):
+        name: str; category: str; lat: float; lon: float; built_up_area: float; floors: int; stage: str = "design"
+    @app.post("/buildings")
+    def mk_b(b: BIn, force: bool = False, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant")
+        dup = s.query(Building).filter_by(org_id=u.org_id, name=b.name).first()
+        if dup and not force: raise HTTPException(409, f"possible duplicate of {dup.code}; resubmit with force=true")
+        n = s.query(Building).count() + 1
+        x = Building(**b.model_dump(), org_id=u.org_id, code=f"GB-{dt.datetime.now().year}-{n:05d}")
+        s.add(x); s.flush(); log(s, u.email, "building.register", x.code); s.commit(); return {"id": x.id, "code": x.code}
+    @app.get("/buildings/{bid}/passport")
+    def passport(bid: int, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        certs = (s.query(Certificate).join(Application, Certificate.application_id == Application.id)
+                 .filter(Application.building_id == bid).all())
+        return {"building_id": b.code, "name": b.name, "category": b.category, "area": b.built_up_area, "stage": b.stage,
+                "certification_history": [{"number": c.number, "rating": c.rating, "status": c.status} for c in certs]}
+
+    # ---- applications (WFL) ----
+    class AppIn(BaseModel): building_id: int; version_id: int
+    def get_app(s, aid):
+        a = s.get(Application, aid)
+        if not a: raise HTTPException(404)
+        return a
+    @app.post("/applications")
+    def mk_app(i: AppIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); b = s.get(Building, i.building_id); v = s.get(FrameworkVersion, i.version_id)
+        if not b: raise HTTPException(404, "building"); own(s, u, b)
+        if not v or not v.published: raise HTTPException(422, "framework version must be published")
+        if b.category not in v.building_types: raise HTTPException(422, "framework not applicable to building category")
+        a = Application(building_id=b.id, version_id=v.id, applicant_id=u.id); s.add(a); s.flush()
+        for c in v.credits: s.add(Assessment(application_id=a.id, credit_id=c.id, claimed_points=0, decision="Pending"))
+        log(s, u.email, "application.create", f"app:{a.id}"); s.commit(); return {"id": a.id, "status": a.status}
+    class ClaimIn(BaseModel): credit_id: int; points: float
+    @app.post("/applications/{aid}/claims")
+    def claim(aid: int, c: ClaimIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); a = get_app(s, aid)
+        if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, f"cannot edit in {a.status}")
+        x = next((x for x in a.assessments if x.credit_id == c.credit_id), None)
+        cr = s.get(Credit, c.credit_id)
+        if not x: raise HTTPException(404, "credit not in application")
+        if c.points < 0 or c.points > cr.max_points: raise HTTPException(422, "points outside 0..max")
+        x.claimed_points = c.points; x.decision = "Pending" if x.decision in ("Rejected", "Ineligible") else x.decision
+        log(s, u.email, "claim", f"app:{aid}", c.model_dump()); s.commit(); return {"ok": True}
+    @app.get("/applications/{aid}/score")
+    def indicative(aid: int, u=Depends(user), s=Depends(db)):
+        a = get_app(s, aid); v = s.get(FrameworkVersion, a.version_id)
+        r = score(v.credits, a.assessments, v.levels, final=False)
+        s.add(ScoreVersion(application_id=aid, result=r, indicative=True)); s.commit(); return r
+
+    # ---- evidence (EVD) ----
+    class EvIn(BaseModel):
+        title: str; filename: str; content: str; credit_ids: list[int]; basis: str = "design_estimate"; evidence_id: int | None = None; reason: str = "initial"
+    @app.post("/applications/{aid}/evidence")
+    def upload(aid: int, e: EvIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); a = get_app(s, aid)
+        h = hashlib.sha256(e.content.encode()).hexdigest()
+        dupe = s.query(EvidenceVersion).join(Evidence).filter(Evidence.application_id == aid, EvidenceVersion.sha256 == h).first()
+        if dupe: raise HTTPException(409, "duplicate file (same hash) already uploaded")
+        if e.evidence_id:
+            ev = s.get(Evidence, e.evidence_id)
+            if not ev or ev.application_id != aid: raise HTTPException(404)
+            ev.status = "Pending verification"
+        else:
+            ev = Evidence(application_id=aid, title=e.title, basis=e.basis, credit_ids=e.credit_ids); s.add(ev); s.flush()
+        s.add(EvidenceVersion(evidence_id=ev.id, sha256=h, filename=e.filename, reason=e.reason, uploaded_by=u.id))
+        log(s, u.email, "evidence.upload", f"evidence:{ev.id}", {"sha256": h}); s.commit()
+        return {"evidence_id": ev.id, "versions": len(ev.versions) , "sha256": h}
+    @app.post("/evidence/{eid}/status")
+    def ev_status(eid: int, status: str, u=Depends(user), s=Depends(db)):
+        need(u, "assessor")
+        if status not in ("Accepted", "Rejected", "Clarification required"): raise HTTPException(422)
+        ev = s.get(Evidence, eid); ev.status = status; log(s, u.email, "evidence.status", f"evidence:{eid}", {"status": status}); s.commit()
+        return {"status": status}
+
+    # ---- submit / review ----
+    def gaps(s, a):
+        v = s.get(FrameworkVersion, a.version_id); out = []
+        for c in v.credits:
+            x = next(x for x in a.assessments if x.credit_id == c.id)
+            if x.claimed_points > 0 or c.mandatory:
+                evs = s.query(Evidence).filter_by(application_id=a.id).all()
+                if not any(c.id in (e.credit_ids or []) for e in evs): out.append(f"{c.code}: no evidence mapped")
+        return out
+    @app.post("/applications/{aid}/submit")
+    def submit(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); a = get_app(s, aid)
+        if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, a.status)
+        g = gaps(s, a)
+        if g: raise HTTPException(422, {"gaps": g})
+        a.status = "Submitted"; log(s, u.email, "application.submit", f"app:{aid}"); s.commit(); return {"status": a.status}
+    @app.post("/applications/{aid}/assign")
+    def assign(aid: int, assessor_email: str, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "authority"); a = get_app(s, aid); asr = s.query(User).filter_by(email=assessor_email, role="assessor").first()
+        if not asr: raise HTTPException(404, "assessor")
+        applicant = s.get(User, a.applicant_id)
+        if asr.org_id == applicant.org_id: raise HTTPException(409, "conflict of interest: same organisation")
+        a.assessor_id = asr.id; a.status = "Under review"; log(s, u.email, "application.assign", f"app:{aid}"); s.commit(); return {"ok": True}
+    def mine(u, a):
+        if a.assessor_id != u.id: raise HTTPException(403, "not the assigned assessor")
+    class DecIn(BaseModel): credit_id: int; decision: str; awarded_points: float = 0; comment: str = ""
+    @app.post("/applications/{aid}/decisions")
+    def decide(aid: int, d: DecIn, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); a = get_app(s, aid); mine(u, a)
+        if a.status != "Under review": raise HTTPException(409, a.status)
+        if d.decision not in ("Accepted", "Rejected", "Ineligible"): raise HTTPException(422)
+        x = next((x for x in a.assessments if x.credit_id == d.credit_id), None); cr = s.get(Credit, d.credit_id)
+        if not x: raise HTTPException(404)
+        if d.awarded_points < 0 or d.awarded_points > cr.max_points: raise HTTPException(422, "awarded points outside range")
+        x.decision, x.awarded_points, x.comment = d.decision, d.awarded_points, d.comment
+        log(s, u.email, "decision", f"app:{aid}", d.model_dump()); s.commit(); return {"ok": True}
+    class ObsIn(BaseModel): issue: str; credit_id: int | None = None
+    @app.post("/applications/{aid}/observations")
+    def obs(aid: int, o: ObsIn, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); a = get_app(s, aid); mine(u, a)
+        x = Observation(application_id=aid, **o.model_dump()); s.add(x); s.flush()
+        a.status = "Clarification requested"; log(s, u.email, "observation.open", f"obs:{x.id}"); s.commit(); return {"id": x.id, "code": f"OBS-{x.id:05d}"}
+    @app.post("/observations/{oid}/respond")
+    def respond(oid: int, response: str, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); o = s.get(Observation, oid); o.response = response; o.status = "Responded"
+        log(s, u.email, "observation.respond", f"obs:{oid}"); s.commit(); return {"status": o.status}
+    @app.post("/observations/{oid}/close")
+    def close(oid: int, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); o = s.get(Observation, oid)
+        if o.status != "Responded": raise HTTPException(409, "needs a response first")
+        o.status = "Closed"; log(s, u.email, "observation.close", f"obs:{oid}"); s.commit(); return {"status": "Closed"}
+    @app.post("/applications/{aid}/resubmit")
+    def resubmit(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); a = get_app(s, aid)
+        if a.status != "Clarification requested": raise HTTPException(409, a.status)
+        a.status = "Under review"; log(s, u.email, "application.resubmit", f"app:{aid}"); s.commit(); return {"status": a.status}
+    @app.post("/applications/{aid}/recommend")
+    def recommend(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); a = get_app(s, aid); mine(u, a)
+        a.status = "Ready for approval"; log(s, u.email, "application.recommend", f"app:{aid}"); s.commit(); return {"status": a.status}
+
+    # ---- approval + certificate (CRT) ----
+    def approval_checks(s, a):
+        v = s.get(FrameworkVersion, a.version_id); r = score(v.credits, a.assessments, v.levels, final=True); issues = []
+        if not r["prerequisites_met"]: issues.append("mandatory prerequisites not all accepted")
+        if not r["rating"]: issues.append("minimum certification threshold not reached")
+        if s.query(Observation).filter(Observation.application_id == a.id, Observation.status != "Closed").count(): issues.append("unresolved observations")
+        if s.query(Evidence).filter(Evidence.application_id == a.id, Evidence.status != "Accepted").count(): issues.append("evidence not all accepted")
+        return r, issues
+    @app.get("/applications/{aid}/approval-check")
+    def check(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "authority"); r, i = approval_checks(s, get_app(s, aid)); return {"issues": i, "score": r}
+    @app.post("/applications/{aid}/approve")
+    def approve(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "authority"); a = get_app(s, aid)
+        if a.status != "Ready for approval": raise HTTPException(409, a.status)
+        r, issues = approval_checks(s, a)
+        if issues: raise HTTPException(422, {"issues": issues})
+        s.add(ScoreVersion(application_id=aid, result=r, indicative=False))
+        c = Certificate(application_id=aid, rating=r["rating"], number=f"CERT-{dt.datetime.now().year}-{aid:05d}"); s.add(c)
+        a.status = "Certificate issued"; log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
+        return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
+    @app.post("/certificates/{num}/suspend")
+    def suspend(num: str, reason: str, u=Depends(user), s=Depends(db)):
+        need(u, "authority"); c = s.query(Certificate).filter_by(number=num).first()
+        if not c: raise HTTPException(404)
+        c.status, c.reason = "Suspended", reason; log(s, u.email, "certificate.suspend", num, {"reason": reason}); s.commit(); return {"status": c.status}
+    @app.get("/verify/{num}")  # public, no auth, no documents exposed
+    def verify(num: str, s=Depends(db)):
+        c = s.query(Certificate).filter_by(number=num).first()
+        if not c: return {"valid": False}
+        a = s.get(Application, c.application_id); b = s.get(Building, a.building_id)
+        return {"valid": c.status == "Active", "status": c.status, "building": b.name, "building_id": b.code,
+                "rating": c.rating, "issued": c.issued.date().isoformat()}
+
+    # ---- reports / audit ----
+    @app.get("/reports/authority")
+    def rep(u=Depends(user), s=Depends(db)):
+        need(u, "authority", "admin"); out = {}
+        for a in s.query(Application).all(): out[a.status] = out.get(a.status, 0) + 1
+        return {"applications_by_status": out}
+    @app.get("/audit")
+    def audit(u=Depends(user), s=Depends(db)):
+        need(u, "admin", "authority")
+        return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in s.query(Audit).order_by(Audit.id)]
+    return app
+
+app = create_app()
