@@ -927,6 +927,22 @@ def create_app(db_url=None):
         return out
 
     # ---- reports / audit ----
+    from . import portfolio as PF
+    def portfolio_scope(u, org_id):
+        if u.role in ("owner", "consultant"): return u.org_id          # applicants only ever see their own organisation
+        if u.role in ("admin", "authority"): return org_id             # None = all organisations
+        raise HTTPException(403, f"role {u.role} not allowed")
+    @app.get("/dashboard/portfolio")
+    def dash_portfolio(org_id: int | None = None, u=Depends(user), s=Depends(db)):
+        return PF.build(s, portfolio_scope(u, org_id))
+    @app.get("/reports/portfolio.pdf")
+    def rep_pf_pdf(org_id: int | None = None, u=Depends(user), s=Depends(db)):
+        d = PF.build(s, portfolio_scope(u, org_id)); log(s, u.email, "report.portfolio.pdf", f"org:{org_id or u.org_id or 'all'}"); s.commit()
+        return Response(PF.to_pdf(d), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="portfolio-report.pdf"'})
+    @app.get("/reports/portfolio.xlsx")
+    def rep_pf_xlsx(org_id: int | None = None, u=Depends(user), s=Depends(db)):
+        d = PF.build(s, portfolio_scope(u, org_id)); log(s, u.email, "report.portfolio.xlsx", f"org:{org_id or u.org_id or 'all'}"); s.commit()
+        return Response(PF.to_xlsx(d), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="portfolio-report.xlsx"'})
     @app.get("/reports/authority")
     def rep(u=Depends(user), s=Depends(db)):
         need(u, "authority", "admin"); out = {}

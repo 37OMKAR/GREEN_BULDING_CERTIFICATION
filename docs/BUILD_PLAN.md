@@ -90,7 +90,7 @@ Living file. **Update the checkboxes after every work step** so context is never
   - Lockout: 5 failures / 15 min per email+IP (20 per IP or per email), HTTP 429 + Retry-After, DB-backed (shared across workers); unknown emails look identical; `RATE_LIMIT_PER_MIN` is a per-process request limiter; `TRUST_PROXY=1` to use X-Forwarded-For
   - Limits: SSO/SAML/OIDC not done; a user may update own `users` row under RLS (role changes are blocked only in app code); password min length not applied at admin user creation
 - [x] 4b-ii. Admin UI: Admin tab (admin only) lists/creates orgs and users, edits role/org, resets password, disables/enables, resets MFA, lists frameworks, creates draft from JSON, publishes, shows recent audit. API: GET /orgs, /users, /frameworks, PUT /users/{id}; role/duplicate-email validation; role/org/password change ends the user's sessions
-- [ ] 5. Owner/portfolio dashboards, PDF/Excel reports
+- [x] 5. Portfolio dashboard (`GET /dashboard/portfolio`), PDF and Excel reports (`/reports/portfolio.pdf|.xlsx`), Portfolio UI tab. Owners/consultants see only their organisation; admin/authority see all or `?org_id=`. Still open: assessment and evidence-gap reports, benchmarking, map view
 - [ ] 6. Meters/utility data, operations monitoring
 - [ ] 7. Real framework content (needs client + authorised documents)
 
@@ -129,3 +129,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | PostgreSQL row-level security (migration 0007) + restricted app role + RLS test, 43 tests under RLS | Pushed |
 | 2026-12-12 | MFA (TOTP), session revocation, refresh, password change, login lockout, request limiter + migration 0008; 51 tests (SQLite and PG under RLS) | Pushed |
 | 2026-12-12 | Admin UI + admin list/edit endpoints; 52 tests on SQLite | Pushed |
+| 2026-12-12 | Portfolio dashboard + PDF/Excel reports + UI tab; 53 tests on PG under RLS, 51 on SQLite | Pushed |

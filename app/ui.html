@@ -26,8 +26,8 @@ async function login(){const r=await fetch('/login',{method:'POST',headers:{'Con
   const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
   const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;window.role=j2.role;return go('dash')}
  window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim,carb,cert,note,sec,adm})[t]()}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb,port,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -221,5 +221,17 @@ async function resetPw(id){const p=prompt('New password (min 10 characters)');if
 async function userAct(id,a){if(await api('/users/'+id+'/'+a,'POST'))adm()}
 async function pubFw(v){if(confirm('Publish? Published versions are immutable.')&&await api('/framework-versions/'+v+'/publish','POST'))adm()}
 async function addFw(){let b;try{b=JSON.parse($('fwj').value)}catch(e){return alert('Invalid JSON')}if(await api('/frameworks','POST',b))adm()}
+async function port(){const orgq=window.role=='admin'||window.role=='authority'?'':'';const d=await api('/dashboard/portfolio');if(!d)return;const T=d.totals,kv=m=>Object.entries(m).map(([k,v])=>`<span class=tag>${esc(k)}: ${v}</span> `).join('')||'–';
+ const tile=(l,v)=>`<div class=card style="display:inline-block;min-width:130px;margin-right:6px"><small>${l}</small><br><b style="font-size:20px">${v}</b></div>`;
+ $('out').innerHTML=`<h3>Portfolio · ${esc(d.scope)}</h3><small>as of ${esc(d.as_of)}</small><br>
+ <button onclick="dl('/reports/portfolio.pdf','portfolio-report.pdf')">Download PDF</button> <button onclick="dl('/reports/portfolio.xlsx','portfolio-report.xlsx')">Download Excel</button><br>
+ ${tile('Buildings',T.buildings)}${tile('Built-up m²',T.built_up_area)}${tile('Active certificates',T.certified_active)}${tile('Average EUI',T.avg_eui??'–')}${tile('Open observations',T.open_observations)}${tile('Open NCs',T.open_non_conformances)}${tile('Expired evidence',T.expired_evidence)}
+ <div class=card><b>Stage</b> ${kv(d.by_stage)}<br><b>Ratings</b> ${kv(d.ratings)}<br><b>Certificates</b> ${kv(d.certificate_status)}<br><b>Applications</b> ${kv(d.application_status)}</div>
+ <h3>Expiring / expired certificates</h3>${d.expiring.length?d.expiring.map(x=>`<div class="card warn">${esc(x.number)} · ${esc(x.building)} · ${esc(x.valid_until)} (${x.days_left<0?'expired '+(-x.days_left)+' d ago':x.days_left+' d left'})</div>`).join(''):'<div class=card>None within 90 days.</div>'}
+ <h3>Buildings</h3>${d.buildings.map(r=>`<div class=card onclick="bprofile(${r.id})" style="cursor:pointer"><b>${esc(r.name)}</b> <span class=tag>${esc(r.code)}</span> <small>${esc(r.stage)}</small><br>
+  <small>${r.certificate?esc(r.certificate.rating)+' ('+esc(r.certificate.status)+(r.certificate.valid_until?' until '+esc(r.certificate.valid_until):'')+')':'No certificate'} · ${r.application?esc(r.application.status):'no application'}</small><br>
+  <small>${Object.entries(r.indicators).map(([k,v])=>esc(k)+' '+v[0]+' '+esc(v[1])).join(' · ')||'no indicators yet'}</small><br>
+  <small>${r.open_observations} obs · ${r.expired_evidence} expired evidence · ${r.open_non_conformances} NCs</small></div>`).join('')}`}
+async function dl(p,name){const r=await fetch(p,{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('Download failed');const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=name;a.click()}
 async function mark(id){await api('/notifications/'+id+'/read','POST');note()}
 </script></body></html>

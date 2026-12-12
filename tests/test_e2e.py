@@ -993,3 +993,36 @@ def test_admin_management(c, monkeypatch):
     monkeypatch.setenv("ALLOW_DEV_HEADER", "1")
     fws = c.get("/frameworks", headers=a).json(); assert fws and "versions" in fws[0]
     assert len(c.get("/audit?limit=3", headers=a).json()) == 3
+
+
+def test_portfolio_dashboard_and_reports(c):
+    import io
+    a = H("admin@platform"); o = H("own@abc")
+    num = issue_cert(c, 1)
+    b = [x for x in c.get("/buildings", headers=o).json() if x["name"] == "Val Tower 1"][0]
+    c.post("/calculations", json=dict(building_id=b["id"], indicator="eui", inputs=dict(annual_kwh=500000, area_m2=10000)), headers=o)
+    d = c.get("/dashboard/portfolio", headers=o).json()
+    row = [r for r in d["buildings"] if r["id"] == b["id"]][0]
+    assert row["certificate"]["number"] == num and row["certificate"]["status"] == "Active"
+    assert row["indicators"]["eui"][0] == 50 and d["totals"]["avg_eui"] is not None
+    assert d["totals"]["certified_active"] >= 1 and sum(d["ratings"].values()) == d["totals"]["certified_active"]
+    # tenancy: another organisation sees none of it; applicants cannot ask for someone else's org
+    org2 = c.post("/orgs", json={"name": "Pf Rival"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "pf@x", "role": "owner", "org_id": org2}, headers=a)
+    d2 = c.get("/dashboard/portfolio", params={"org_id": 1}, headers=H("pf@x")).json()
+    assert d2["totals"]["buildings"] == 0 and d2["buildings"] == []
+    assert c.get("/dashboard/portfolio", headers=H("asr@cb")).status_code == 403
+    # authority sees all, and can narrow to an organisation
+    all_ = c.get("/dashboard/portfolio", headers=H("auth@cb")).json(); assert all_["totals"]["buildings"] >= d["totals"]["buildings"]
+    assert c.get("/dashboard/portfolio", params={"org_id": org2}, headers=H("auth@cb")).json()["totals"]["buildings"] == 0
+    # reports
+    pdf = c.get("/reports/portfolio.pdf", headers=o); assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+    from pypdf import PdfReader
+    txt = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages); assert "Val Tower 1" in txt and "Portfolio report" in txt
+    x = c.get("/reports/portfolio.xlsx", headers=o); assert x.status_code == 200
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(x.content)); assert wb.sheetnames == ["Summary", "Buildings", "Expiring certificates"]
+    assert any(r[1] == "Val Tower 1" for r in wb["Buildings"].iter_rows(values_only=True))
+    rv = load_workbook(io.BytesIO(c.get("/reports/portfolio.xlsx", headers=H("pf@x")).content))      # rival's export holds none of our buildings
+    assert not any(r[1] == "Val Tower 1" for r in rv["Buildings"].iter_rows(values_only=True))
+    assert isinstance(d["expiring"], list)
