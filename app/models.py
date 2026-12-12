@@ -33,7 +33,7 @@ class FrameworkVersion(Base):
     id = Column(Integer, primary_key=True); framework_id = Column(Integer, ForeignKey("frameworks.id"))
     version = Column(String); building_types = Column(JSON); levels = Column(JSON); validity_years = Column(Integer, nullable=True)
     published = Column(Boolean, default=False)
-    credits = relationship("Credit", cascade="all")
+    credits = relationship("Credit", cascade="all", order_by="Credit.id")
 
 class Credit(Base):
     __tablename__ = "credits"
@@ -48,7 +48,7 @@ class Application(Base):
     applicant_id = Column(Integer, ForeignKey("users.id")); assessor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     status = Column(String, default="Draft"); created = Column(DateTime, default=now)
     previous_cert_number = Column(String, nullable=True)  # set for recertification applications
-    assessments = relationship("Assessment", cascade="all")
+    assessments = relationship("Assessment", cascade="all", order_by="Assessment.id")
 
 class Assessment(Base):  # per-credit claim + assessor decision
     __tablename__ = "assessments"
@@ -149,9 +149,27 @@ class Notification(Base):
     kind = Column(String); message = Column(Text); ref = Column(String); dedupe = Column(String, unique=True)
     read = Column(Boolean, default=False); created = Column(DateTime, default=now)
 
-def make_session(url="sqlite:///./app.db"):
-    kw = {"connect_args": {"check_same_thread": False}}
-    if url.endswith(":memory:"):
-        from sqlalchemy.pool import StaticPool; kw["poolclass"] = StaticPool
-    eng = create_engine(url, **kw); Base.metadata.create_all(eng)
+def normalise_url(url):
+    """Accept postgres:// and postgresql:// (common in hosting env vars) and force the psycopg3 driver."""
+    if url.startswith("postgres://"): url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"): url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+def database_url():
+    import os
+    return normalise_url(os.environ.get("DATABASE_URL", "sqlite:///./app.db"))
+
+def make_session(url=None):
+    import os
+    url = normalise_url(url) if url else database_url()
+    kw = {}
+    if url.startswith("sqlite"):
+        kw["connect_args"] = {"check_same_thread": False}
+        if url.endswith(":memory:"):
+            from sqlalchemy.pool import StaticPool; kw["poolclass"] = StaticPool
+    else:
+        kw["pool_pre_ping"] = True
+    eng = create_engine(url, **kw)
+    # SQLite (dev/tests) is created directly; other databases use Alembic migrations unless explicitly overridden.
+    if url.startswith("sqlite") or os.environ.get("AUTO_CREATE_SCHEMA") == "1": Base.metadata.create_all(eng)
     return sessionmaker(eng, expire_on_commit=False)

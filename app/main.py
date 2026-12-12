@@ -7,7 +7,7 @@ from .scoring import score
 from .security import hash_pw, check_pw, make_token, read_token
 import os
 
-def create_app(db_url="sqlite:///./app.db"):
+def create_app(db_url=None):
     app = FastAPI(title="Green Building Certification Platform")
     S = make_session(db_url)
 

@@ -11,7 +11,19 @@ def H(e): return {"X-User": e}
 
 @pytest.fixture
 def c():
-    cl = TestClient(create_app("sqlite:///:memory:"))
+    pg = os.environ.get("TEST_DATABASE_URL")
+    if pg:   # run the whole suite against PostgreSQL, building the schema with the real migrations
+        from sqlalchemy import create_engine, text
+        from alembic import command
+        from alembic.config import Config
+        from app.models import normalise_url
+        os.environ["DATABASE_URL"] = normalise_url(pg)
+        eng = create_engine(normalise_url(pg))
+        with eng.begin() as cx: cx.execute(text("drop schema public cascade")); cx.execute(text("create schema public"))
+        eng.dispose(); command.upgrade(Config(str(pathlib.Path(__file__).parent.parent / "alembic.ini")), "head")
+        cl = TestClient(create_app(pg))
+    else:
+        cl = TestClient(create_app("sqlite:///:memory:"))
     cl.post("/bootstrap", json={"name": "Platform", "type": "platform"})
     a = H("admin@platform")
     dev = cl.post("/orgs", json={"name": "ABC Developers"}, headers=a).json()["id"]
@@ -364,3 +376,27 @@ def test_recert_no_expiry_and_other_org(c):
     a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival3"}, headers=a).json()["id"]
     c.post("/users", json={"email": "r3@x", "role": "owner", "org_id": org}, headers=a)
     assert c.post(f"/certificates/{num}/recertify", json={}, headers=H("r3@x")).status_code == 404
+
+pg_only = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="needs TEST_DATABASE_URL (PostgreSQL)")
+
+@pg_only
+def test_pg_schema_matches_models_and_audit_is_immutable(c):
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.exc import DBAPIError
+    from alembic.migration import MigrationContext
+    from alembic.autogenerate import compare_metadata
+    from app.models import Base, normalise_url
+    eng = create_engine(normalise_url(os.environ["TEST_DATABASE_URL"]))
+    with eng.connect() as cx:
+        assert compare_metadata(MigrationContext.configure(cx), Base.metadata) == []   # no drift between models and migrations
+    c.post("/orgs", json={"name": "Audited"}, headers=H("admin@platform"))               # writes an audit row
+    with eng.begin() as cx: assert cx.execute(text("select count(*) from audit")).scalar() > 0
+    for stmt in ("update audit set actor='x'", "delete from audit", "truncate audit"):
+        with pytest.raises(DBAPIError, match="append-only"):
+            with eng.begin() as cx: cx.execute(text(stmt))
+
+def test_url_normalisation():
+    from app.models import normalise_url
+    assert normalise_url("postgres://u@h/db") == "postgresql+psycopg://u@h/db"
+    assert normalise_url("postgresql://u@h/db") == "postgresql+psycopg://u@h/db"
+    assert normalise_url("sqlite:///x.db") == "sqlite:///x.db"
