@@ -16,6 +16,29 @@ class User(Base):
     password_hash = Column(String, nullable=True)
     role = Column(String)  # admin, owner, consultant, assessor, authority
     org_id = Column(Integer, ForeignKey("orgs.id"))
+    is_active = Column(Boolean, default=True, nullable=False, server_default="1")
+    mfa_enabled = Column(Boolean, default=False, nullable=False, server_default="0")
+    mfa_secret_enc = Column(String, nullable=True)      # TOTP secret, Fernet-encrypted
+    mfa_pending_enc = Column(String, nullable=True)     # secret awaiting first code during enrolment
+    mfa_last_step = Column(Integer, default=0)          # last accepted TOTP step (replay protection)
+    recovery_hashes = Column(JSON, nullable=True)       # SHA-256 of unused recovery codes
+    password_changed_at = Column(DateTime, nullable=True)
+    sessions_valid_after = Column(Integer, default=0)   # tokens issued before this unix time are void
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+    id = Column(Integer, primary_key=True); jti = Column(String, unique=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    created = Column(DateTime, default=now); expires = Column(DateTime); last_seen = Column(DateTime, default=now)
+    revoked = Column(Boolean, default=False, nullable=False, server_default="0")
+    ip = Column(String); user_agent = Column(String)
+    __mapper_args__ = {"eager_defaults": False}
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+    id = Column(Integer, primary_key=True); email = Column(String, index=True); ip = Column(String, index=True)
+    at = Column(DateTime, default=now, index=True); ok = Column(Boolean, default=False)
+    __mapper_args__ = {"eager_defaults": False}
 
 class Building(Base):
     __tablename__ = "buildings"

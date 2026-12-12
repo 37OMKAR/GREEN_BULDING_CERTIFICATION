@@ -24,3 +24,8 @@ for its transaction; policies then limit what any query can see or change, even 
 - Run migrations as the owner: `MIGRATION_DATABASE_URL=postgresql://owner@host/gb alembic upgrade head`; run the app with `DATABASE_URL=postgresql://gb_app@host/gb`.
 - Tests under the restricted role: `TEST_DATABASE_URL=<owner url> TEST_APP_DATABASE_URL=<gb_app url> pytest` (wipes the database).
 - SQLite (dev) has no RLS; the app-layer checks still apply there.
+
+## Authentication settings
+`APP_SECRET` (required in production), `MFA_ENC_KEY` (Fernet key for TOTP secrets, optional), `REQUIRE_MFA_ROLES` (comma list, e.g. `admin,assessor`),
+`TOKEN_TTL_SECONDS` (3600), `SESSION_MAX_SECONDS` (43200), `LOGIN_MAX_FAILURES` (5), `LOGIN_LOCK_MINUTES` (15), `RATE_LIMIT_PER_MIN` (0 = off, per process),
+`MIN_PASSWORD_LENGTH` (10, applied on password change), `TRUST_PROXY=1` behind a reverse proxy.

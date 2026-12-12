@@ -8,3 +8,4 @@ qrcode[pil]
 pypdf
 psycopg[binary]>=3.2
 alembic
+cryptography>=42

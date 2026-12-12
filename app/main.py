@@ -1,30 +1,71 @@
 import hashlib, json, pathlib
 from fastapi.responses import HTMLResponse, Response
-from fastapi import FastAPI, Depends, Header, HTTPException
+from fastapi import FastAPI, Depends, Header, HTTPException, Request
+import datetime as dt
 from pydantic import BaseModel
 from .models import *
 from .scoring import score
-from .security import hash_pw, check_pw, make_token, read_token
+from .security import *
 import os
 
 def create_app(db_url=None):
     app = FastAPI(title="Green Building Certification Platform")
     S = make_session(db_url)
 
+    # coarse per-client request limiter (in-process, so per worker; login lockout below is database-backed and shared)
+    import collections, time as _time
+    hits = collections.defaultdict(collections.deque)
+    @app.middleware("http")
+    async def rate_limit(request: Request, call_next):
+        lim = int(os.environ.get("RATE_LIMIT_PER_MIN", "0"))
+        if lim:
+            key = request.headers.get("authorization", "")[-24:] or client_ip(request); q = hits[key]; t0 = _time.time()
+            while q and q[0] < t0 - 60: q.popleft()
+            if len(q) >= lim: return Response("rate limit exceeded", status_code=429, headers={"Retry-After": "60"})
+            q.append(t0)
+        return await call_next(request)
+
     def db():
         s = S()
         try: yield s
         finally: s.close()
 
-    def user(authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
-        email = None
+    TOKEN_TTL = int(os.environ.get("TOKEN_TTL_SECONDS", "3600")); SESSION_MAX = int(os.environ.get("SESSION_MAX_SECONDS", str(12 * 3600)))
+    def utc(d): return d if d is None or d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+    def client_ip(req):
+        if os.environ.get("TRUST_PROXY") == "1" and req.headers.get("x-forwarded-for"): return req.headers["x-forwarded-for"].split(",")[0].strip()
+        return req.client.host if req.client else "?"
+
+    def resolve(authorization, x_user, s, scopes=("full",)):
+        """Bearer token -> active user. Checks signature, expiry, scope, server-side session (revocation) and account status."""
         set_ctx(s, "auth")        # may only look the user up; replaced by the user's own context below
-        if authorization and authorization.startswith("Bearer "): email = read_token(authorization[7:])
+        email = None; sess = None
+        if authorization and authorization.startswith("Bearer "):
+            cl = read_claims(authorization[7:])
+            if not cl or cl.get("s", "full") not in scopes: raise HTTPException(401, "authentication required")
+            email = cl["e"]
+            if cl.get("s", "full") == "full":
+                sess = s.query(AuthSession).filter_by(jti=cl.get("j")).first() if cl.get("j") else None
+                if not sess or sess.revoked or utc(sess.expires) < now(): raise HTTPException(401, "session ended")
         elif x_user and os.environ.get("ALLOW_DEV_HEADER") == "1": email = x_user  # dev/test only
         u = s.query(User).filter_by(email=email).first() if email else None
-        if not u: raise HTTPException(401, "authentication required")
+        if not u or not u.is_active: raise HTTPException(401, "authentication required")
+        if sess and (sess.user_id != u.id or cl.get("i", 0) < (u.sessions_valid_after or 0)): raise HTTPException(401, "session ended")
         set_ctx(s, u.role, u.org_id, u.id)   # PostgreSQL row-level security now sees this user's organisation and role
+        if sess:
+            u._session = sess
+            if (now() - utc(sess.last_seen)).total_seconds() > 300: sess.last_seen = now(); s.commit()
         return u
+
+    def user(authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
+        u = resolve(authorization, x_user, s)
+        need_mfa = [r.strip() for r in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if r.strip()]
+        if u.role in need_mfa and not u.mfa_enabled and getattr(u, "_session", None) is not None:
+            raise HTTPException(403, "mfa enrolment required: use /mfa/setup")
+        return u
+
+    def user_mfa_setup(authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
+        return resolve(authorization, x_user, s, scopes=("full", "mfa_setup"))
 
     def need(u, *roles):
         if u.role not in roles: raise HTTPException(403, f"role {u.role} not allowed")
@@ -45,12 +86,137 @@ def create_app(db_url=None):
         if s.query(User).count(): raise HTTPException(409, "already bootstrapped")
         org = Org(name=o.name, type=o.type); s.add(org); s.flush()
         s.add(User(email="admin@platform", role="admin", org_id=org.id, password_hash=hash_pw(o.admin_password) if o.admin_password else None)); s.commit(); return {"org_id": org.id}
+    # ---- sign-in: rate limiting, MFA, server-side sessions ----
+    LOCK_N = int(os.environ.get("LOGIN_MAX_FAILURES", "5")); LOCK_MIN = int(os.environ.get("LOGIN_LOCK_MINUTES", "15"))
+    def throttle(s, email, ip):
+        """DB-backed so it holds across workers. Raises 429 when this email+IP, this IP or this email failed too often recently."""
+        since = now() - dt.timedelta(minutes=LOCK_MIN); email = (email or "").lower()
+        q = s.query(LoginAttempt).filter(LoginAttempt.ok == False, LoginAttempt.at > since)
+        if q.filter_by(email=email, ip=ip).count() >= LOCK_N or q.filter_by(ip=ip).count() >= LOCK_N * 4 or q.filter_by(email=email).count() >= LOCK_N * 4:
+            raise HTTPException(429, "too many failed attempts; try again later", headers={"Retry-After": str(LOCK_MIN * 60)})
+    def attempt(s, email, ip, ok):
+        s.add(LoginAttempt(email=(email or "").lower(), ip=ip, ok=ok)); s.commit()
+    def start_session(s, u, req):
+        jti = new_jti(); exp = now() + dt.timedelta(seconds=TOKEN_TTL)
+        s.add(AuthSession(jti=jti, user_id=u.id, expires=exp, last_seen=now(), ip=client_ip(req), user_agent=(req.headers.get("user-agent") or "")[:200]))
+        return {"token": make_token(u.email, TOKEN_TTL, jti), "role": u.role, "expires_in": TOKEN_TTL}
+    def use_mfa_code(u, code):
+        """True if `code` is a valid TOTP (not replayed) or an unused recovery code. Consumes what it matches."""
+        st = totp_verify(dec_secret(u.mfa_secret_enc), code, u.mfa_last_step) if u.mfa_secret_enc else None
+        if st: u.mfa_last_step = st; return True
+        h = hash_recovery(code or "")
+        if h in (u.recovery_hashes or []): u.recovery_hashes = [x for x in u.recovery_hashes if x != h]; return "recovery"
+        return False
     @app.post("/login")
-    def login(i: LoginIn, s=Depends(db)):
-        set_ctx(s, "auth")
+    def login(i: LoginIn, req: Request, s=Depends(db)):
+        set_ctx(s, "auth"); ip = client_ip(req); throttle(s, i.email, ip)
         u = s.query(User).filter_by(email=i.email).first()
-        if not u or not check_pw(i.password, u.password_hash): raise HTTPException(401, "invalid credentials")
-        log(s, u.email, "login", f"user:{u.id}"); s.commit(); return {"token": make_token(u.email), "role": u.role}
+        ok = check_pw(i.password, u.password_hash) if u else (burn_time(i.password), False)[1]
+        if not u or not ok or not u.is_active:
+            attempt(s, i.email, ip, False); raise HTTPException(401, "invalid credentials")
+        if u.mfa_enabled:       # password is right; second factor still needed, no session yet
+            return {"mfa_required": True, "mfa_token": make_token(u.email, 300, scope="mfa_pending")}
+        attempt(s, i.email, ip, True)
+        r = start_session(s, u, req); log(s, u.email, "login", f"user:{u.id}"); s.commit()
+        need_mfa = [x.strip() for x in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if x.strip()]
+        if u.role in need_mfa: r["mfa_setup_required"] = True
+        return r
+    class MfaLoginIn(BaseModel): mfa_token: str; code: str
+    @app.post("/login/mfa")
+    def login_mfa(i: MfaLoginIn, req: Request, s=Depends(db)):
+        set_ctx(s, "auth"); ip = client_ip(req); cl = read_claims(i.mfa_token)
+        if not cl or cl.get("s") != "mfa_pending": raise HTTPException(401, "invalid or expired mfa token")
+        throttle(s, cl["e"], ip)
+        u = s.query(User).filter_by(email=cl["e"]).first()
+        how = use_mfa_code(u, i.code) if u and u.is_active and u.mfa_enabled else False
+        if not how: attempt(s, cl["e"], ip, False); raise HTTPException(401, "invalid code")
+        attempt(s, cl["e"], ip, True)
+        r = start_session(s, u, req); log(s, u.email, "login.mfa" + (".recovery" if how == "recovery" else ""), f"user:{u.id}"); s.commit()
+        if how == "recovery": r["recovery_codes_left"] = len(u.recovery_hashes or [])
+        return r
+    @app.post("/logout")
+    def logout(u=Depends(user), s=Depends(db)):
+        ss = getattr(u, "_session", None)
+        if ss: ss.revoked = True; log(s, u.email, "logout", f"user:{u.id}"); s.commit()
+        return {"ok": True}
+    @app.post("/logout-all")
+    def logout_all(u=Depends(user), s=Depends(db)):
+        n = s.query(AuthSession).filter_by(user_id=u.id, revoked=False).update({"revoked": True}); log(s, u.email, "logout.all", f"user:{u.id}", {"sessions": n}); s.commit()
+        return {"revoked": n}
+    @app.get("/sessions")
+    def my_sessions(u=Depends(user), s=Depends(db)):
+        cur = getattr(u, "_session", None)
+        rows = s.query(AuthSession).filter_by(user_id=u.id, revoked=False).order_by(AuthSession.id.desc()).all()
+        return [dict(id=r.id, created=str(r.created), last_seen=str(r.last_seen), expires=str(r.expires), ip=r.ip, user_agent=r.user_agent, current=bool(cur and cur.id == r.id))
+                for r in rows if utc(r.expires) > now()]
+    @app.delete("/sessions/{sid}")
+    def end_session(sid: int, u=Depends(user), s=Depends(db)):
+        r = s.query(AuthSession).filter_by(id=sid, user_id=u.id).first()
+        if not r: raise HTTPException(404, "not found")
+        r.revoked = True; log(s, u.email, "session.revoke", f"user:{u.id}", {"session": sid}); s.commit(); return {"ok": True}
+    @app.post("/token/refresh")
+    def refresh(u=Depends(user), s=Depends(db)):
+        ss = getattr(u, "_session", None)
+        if not ss: raise HTTPException(400, "no session to refresh")
+        left = (utc(ss.created) + dt.timedelta(seconds=SESSION_MAX) - now()).total_seconds()
+        if left <= 0: raise HTTPException(401, "session reached its maximum lifetime; sign in again")
+        ttl = int(min(TOKEN_TTL, left)); ss.expires = now() + dt.timedelta(seconds=ttl); s.commit()
+        return {"token": make_token(u.email, ttl, ss.jti), "expires_in": ttl}
+    class PwIn(BaseModel): current: str; new: str
+    @app.post("/password")
+    def change_pw(i: PwIn, u=Depends(user), s=Depends(db)):
+        minlen = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
+        if not check_pw(i.current, u.password_hash): raise HTTPException(403, "current password is wrong")
+        if len(i.new) < minlen: raise HTTPException(422, f"password must be at least {minlen} characters")
+        if i.new == i.current: raise HTTPException(422, "new password must differ")
+        u.password_hash = hash_pw(i.new); u.password_changed_at = now()
+        ss = getattr(u, "_session", None)
+        n = s.query(AuthSession).filter(AuthSession.user_id == u.id, AuthSession.revoked == False, AuthSession.id != (ss.id if ss else 0)).update({"revoked": True})
+        log(s, u.email, "password.change", f"user:{u.id}", {"other_sessions_revoked": n}); s.commit(); return {"ok": True, "other_sessions_revoked": n}
+    # ---- MFA (TOTP) ----
+    @app.post("/mfa/setup")
+    def mfa_setup(u=Depends(user_mfa_setup), s=Depends(db)):
+        if u.mfa_enabled: raise HTTPException(409, "mfa already enabled; disable it first")
+        sec = new_totp_secret(); u.mfa_pending_enc = enc_secret(sec); s.commit()
+        return {"secret": sec, "otpauth_uri": otpauth_uri(sec, u.email)}
+    class CodeIn(BaseModel): code: str
+    @app.post("/mfa/enable")
+    def mfa_enable(i: CodeIn, u=Depends(user_mfa_setup), s=Depends(db)):
+        if u.mfa_enabled or not u.mfa_pending_enc: raise HTTPException(409, "start with /mfa/setup")
+        st = totp_verify(dec_secret(u.mfa_pending_enc), i.code)
+        if not st: raise HTTPException(422, "code does not match; check your authenticator's clock")
+        codes = new_recovery_codes()
+        u.mfa_secret_enc, u.mfa_pending_enc, u.mfa_enabled, u.mfa_last_step = u.mfa_pending_enc, None, True, st
+        u.recovery_hashes = [hash_recovery(c) for c in codes]
+        log(s, u.email, "mfa.enable", f"user:{u.id}"); s.commit()
+        return {"enabled": True, "recovery_codes": codes}   # shown once
+    class MfaOffIn(BaseModel): password: str; code: str
+    @app.post("/mfa/disable")
+    def mfa_disable(i: MfaOffIn, u=Depends(user), s=Depends(db)):
+        if not u.mfa_enabled: raise HTTPException(409, "mfa is not enabled")
+        if not check_pw(i.password, u.password_hash) or not use_mfa_code(u, i.code): raise HTTPException(403, "password or code is wrong")
+        u.mfa_enabled = False; u.mfa_secret_enc = None; u.recovery_hashes = None; u.mfa_last_step = 0
+        log(s, u.email, "mfa.disable", f"user:{u.id}"); s.commit(); return {"enabled": False}
+    @app.get("/me")
+    def me(u=Depends(user)):
+        return dict(email=u.email, role=u.role, org_id=u.org_id, mfa_enabled=u.mfa_enabled, recovery_codes_left=len(u.recovery_hashes or []))
+    @app.post("/users/{uid}/disable")
+    def disable_user(uid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(User, uid)
+        if not x: raise HTTPException(404, "not found")
+        if x.id == u.id: raise HTTPException(400, "you cannot disable yourself")
+        x.is_active = False; s.query(AuthSession).filter_by(user_id=x.id, revoked=False).update({"revoked": True}); log(s, u.email, "user.disable", f"user:{x.id}"); s.commit(); return {"ok": True}
+    @app.post("/users/{uid}/enable")
+    def enable_user(uid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(User, uid)
+        if not x: raise HTTPException(404, "not found")
+        x.is_active = True; log(s, u.email, "user.enable", f"user:{x.id}"); s.commit(); return {"ok": True}
+    @app.post("/users/{uid}/mfa-reset")
+    def mfa_reset(uid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(User, uid)
+        if not x: raise HTTPException(404, "not found")
+        x.mfa_enabled = False; x.mfa_secret_enc = None; x.mfa_pending_enc = None; x.recovery_hashes = None
+        s.query(AuthSession).filter_by(user_id=x.id, revoked=False).update({"revoked": True}); log(s, u.email, "mfa.reset", f"user:{x.id}"); s.commit(); return {"ok": True}
     @app.post("/orgs")
     def mk_org(o: OrgIn, u=Depends(user), s=Depends(db)):
         need(u, "admin"); org = Org(name=o.name, type=o.type); s.add(org); s.flush()

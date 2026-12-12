@@ -853,3 +853,123 @@ def test_row_level_security_in_the_database(c):
     assert q("owner", org_a, "update frameworks set name='x'") == 0 and q("admin", None, "update frameworks set name=name") >= 1
     # 9. the app role really is a plain role, so these guarantees are not bypassed
     assert q("", None, "select rolsuper or rolbypassrls from pg_roles where rolname = current_user")[0][0] is False
+
+
+# ---------- MFA, token revocation, rate limiting ----------
+from app import security as SEC
+
+def sign_in(c, email, pw):
+    r = c.post("/login", json={"email": email, "password": pw}); assert r.status_code == 200, r.text
+    return r.json()
+
+def B(tok): return {"Authorization": "Bearer " + tok}
+
+def mkuser(c, email, pw="long-enough-pw1", role="owner", org="Sec Org"):
+    a = H("admin@platform")
+    oid = next((o["id"] for o in c.get("/orgs", headers=a).json() if o["name"] == org), None) if c.get("/orgs", headers=a).status_code == 200 else None
+    if oid is None: oid = c.post("/orgs", json={"name": org}, headers=a).json()["id"]
+    return c.post("/users", json={"email": email, "role": role, "org_id": oid, "password": pw}, headers=a).json()["id"]
+
+def test_totp_rfc6238_vectors():
+    sec = __import__("base64").b32encode(b"12345678901234567890").decode()
+    assert SEC.totp_now(sec, at=59) == "287082" and SEC.totp_now(sec, at=1111111109) == "081804"
+    assert SEC.totp_verify(sec, "287082", at=59) == 1
+    assert SEC.totp_verify(sec, "287082", last_step=1, at=59) is None          # replay refused
+    assert SEC.totp_verify(sec, "287082", at=59 + 30) == 1                     # one step of drift tolerated
+    assert SEC.totp_verify(sec, "287082", at=59 + 90) is None
+    assert SEC.dec_secret(SEC.enc_secret("ABC")) == "ABC"
+
+def test_logout_revokes_token_and_sessions(c, monkeypatch):
+    mkuser(c, "rev@x"); monkeypatch.delenv("ALLOW_DEV_HEADER")
+    t1 = sign_in(c, "rev@x", "long-enough-pw1")["token"]; t2 = sign_in(c, "rev@x", "long-enough-pw1")["token"]
+    assert c.get("/buildings", headers=B(t1)).status_code == 200
+    assert len(c.get("/sessions", headers=B(t1)).json()) == 2
+    assert c.post("/logout", headers=B(t1)).status_code == 200
+    assert c.get("/buildings", headers=B(t1)).status_code == 401              # revoked server-side even though signature is valid
+    assert c.get("/buildings", headers=B(t2)).status_code == 200
+    sid = c.get("/sessions", headers=B(t2)).json()[0]["id"]
+    t3 = sign_in(c, "rev@x", "long-enough-pw1")["token"]
+    assert c.post("/logout-all", headers=B(t3)).json()["revoked"] == 2
+    assert c.get("/buildings", headers=B(t2)).status_code == 401 and c.get("/buildings", headers=B(t3)).status_code == 401
+
+def test_refresh_and_max_lifetime(c, monkeypatch):
+    mkuser(c, "ref@x"); monkeypatch.delenv("ALLOW_DEV_HEADER")
+    tok = sign_in(c, "ref@x", "long-enough-pw1")["token"]
+    r = c.post("/token/refresh", headers=B(tok)); assert r.status_code == 200
+    assert c.get("/buildings", headers=B(r.json()["token"])).status_code == 200
+    monkeypatch.setattr(SEC.time, "time", lambda: REAL_TIME() + 4000)   # token itself expires
+    assert c.get("/buildings", headers=B(tok)).status_code == 401
+
+REAL_TIME = __import__("time").time
+
+def test_password_change_and_disable_user(c, monkeypatch):
+    uid = mkuser(c, "pwc@x"); monkeypatch.delenv("ALLOW_DEV_HEADER")
+    t1 = sign_in(c, "pwc@x", "long-enough-pw1")["token"]; t2 = sign_in(c, "pwc@x", "long-enough-pw1")["token"]
+    assert c.post("/password", json={"current": "nope", "new": "another-long-pw9"}, headers=B(t1)).status_code == 403
+    assert c.post("/password", json={"current": "long-enough-pw1", "new": "short"}, headers=B(t1)).status_code == 422
+    assert c.post("/password", json={"current": "long-enough-pw1", "new": "another-long-pw9"}, headers=B(t1)).json()["other_sessions_revoked"] == 1
+    assert c.get("/buildings", headers=B(t2)).status_code == 401 and c.get("/buildings", headers=B(t1)).status_code == 200
+    assert c.post("/login", json={"email": "pwc@x", "password": "long-enough-pw1"}).status_code == 401
+    monkeypatch.setenv("ALLOW_DEV_HEADER", "1")
+    assert c.post(f"/users/{uid}/disable", headers=H("admin@platform")).status_code == 200
+    monkeypatch.delenv("ALLOW_DEV_HEADER")
+    assert c.get("/buildings", headers=B(t1)).status_code == 401              # existing token dies with the account
+    assert c.post("/login", json={"email": "pwc@x", "password": "another-long-pw9"}).status_code == 401
+
+def test_login_lockout(c, monkeypatch):
+    mkuser(c, "lock@x"); monkeypatch.delenv("ALLOW_DEV_HEADER")
+    for _ in range(5): assert c.post("/login", json={"email": "lock@x", "password": "bad"}).status_code == 401
+    r = c.post("/login", json={"email": "lock@x", "password": "long-enough-pw1"})
+    assert r.status_code == 429 and r.headers["retry-after"]                  # even the right password is refused while locked
+    assert c.post("/login", json={"email": "nobody@x", "password": "bad"}).status_code == 401   # unknown email: same answer as wrong password
+    for _ in range(5): c.post("/login", json={"email": "ghost@x", "password": "bad"})
+    assert c.post("/login", json={"email": "ghost@x", "password": "bad"}).status_code == 429     # unknown emails are limited too
+
+def test_mfa_flow(c, monkeypatch):
+    uid = mkuser(c, "mfa@x"); monkeypatch.delenv("ALLOW_DEV_HEADER")
+    tok = sign_in(c, "mfa@x", "long-enough-pw1")["token"]
+    sec = c.post("/mfa/setup", headers=B(tok)).json()["secret"]
+    assert c.post("/mfa/enable", json={"code": "000000"}, headers=B(tok)).status_code == 422
+    en = c.post("/mfa/enable", json={"code": SEC.totp_now(sec)}, headers=B(tok)).json(); codes = en["recovery_codes"]; assert len(codes) == 8
+    # password alone no longer gives a session
+    r = c.post("/login", json={"email": "mfa@x", "password": "long-enough-pw1"}).json()
+    assert r["mfa_required"] and "token" not in r
+    assert c.get("/buildings", headers=B(r["mfa_token"])).status_code == 401  # pending token is not a session
+    assert c.post("/login/mfa", json={"mfa_token": r["mfa_token"], "code": "123456"}).status_code == 401
+    # the code used at enrolment cannot be replayed at login
+    assert c.post("/login/mfa", json={"mfa_token": r["mfa_token"], "code": SEC.totp_now(sec)}).status_code == 401
+    # next step's code works once
+    nxt = SEC.totp_now(sec, at=REAL_TIME() + 30)
+    ok = c.post("/login/mfa", json={"mfa_token": r["mfa_token"], "code": nxt}); assert ok.status_code == 200
+    assert c.get("/buildings", headers=B(ok.json()["token"])).status_code == 200
+    assert c.post("/login/mfa", json={"mfa_token": r["mfa_token"], "code": nxt}).status_code == 401
+    # recovery code: single use
+    r = c.post("/login", json={"email": "mfa@x", "password": "long-enough-pw1"}).json()
+    rc = c.post("/login/mfa", json={"mfa_token": r["mfa_token"], "code": codes[0]}); assert rc.status_code == 200 and rc.json()["recovery_codes_left"] == 7
+    r = c.post("/login", json={"email": "mfa@x", "password": "long-enough-pw1"}).json()
+    assert c.post("/login/mfa", json={"mfa_token": r["mfa_token"], "code": codes[0]}).status_code == 401
+    # disable needs password + code
+    t = rc.json()["token"]
+    assert c.post("/mfa/disable", json={"password": "bad", "code": codes[1]}, headers=B(t)).status_code == 403
+    assert c.post("/mfa/disable", json={"password": "long-enough-pw1", "code": codes[1]}, headers=B(t)).json() == {"enabled": False}
+    assert "mfa_token" not in c.post("/login", json={"email": "mfa@x", "password": "long-enough-pw1"}).json()
+
+def test_admin_mfa_reset_and_required_roles(c, monkeypatch):
+    uid = mkuser(c, "req@x", role="assessor"); monkeypatch.delenv("ALLOW_DEV_HEADER")
+    monkeypatch.setenv("REQUIRE_MFA_ROLES", "assessor")
+    r = sign_in(c, "req@x", "long-enough-pw1"); assert r["mfa_setup_required"]
+    tok = r["token"]
+    assert c.get("/buildings", headers=B(tok)).status_code == 403             # blocked until enrolled
+    sec = c.post("/mfa/setup", headers=B(tok)).json()["secret"]
+    assert c.post("/mfa/enable", json={"code": SEC.totp_now(sec)}, headers=B(tok)).status_code == 200
+    assert c.get("/buildings", headers=B(tok)).status_code == 200
+    monkeypatch.setenv("ALLOW_DEV_HEADER", "1")
+    assert c.post(f"/users/{uid}/mfa-reset", headers=H("admin@platform")).status_code == 200
+    monkeypatch.delenv("ALLOW_DEV_HEADER")
+    assert c.get("/buildings", headers=B(tok)).status_code == 401              # reset also ends sessions
+    assert "mfa_required" not in sign_in(c, "req@x", "long-enough-pw1")
+
+def test_request_rate_limit(c, monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "5")
+    codes = [c.get("/buildings", headers=H("admin@platform")).status_code for _ in range(8)]
+    assert codes.count(429) >= 3

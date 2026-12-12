@@ -41,10 +41,11 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Login, signed tokens, hashed passwords | DONE | |
 | Project teams, assignment/reassignment (ORG-004) | NOT STARTED | Access is by organisation, not per-project team |
 | Tenant isolation (ORG-005) | DONE | App-layer checks plus PostgreSQL row-level security (needs the app to connect as a non-superuser role). SQLite dev mode has app-layer checks only |
-| MFA (ORG-006), SSO (ORG-007) | NOT STARTED | |
+| MFA (ORG-006) | DONE | TOTP + recovery codes, optional enforcement per role |
+| SSO (ORG-007) | NOT STARTED | |
 | In-app notifications (ORG-008) | PARTIAL | Only recertification/expiry reminders. No notices for assignments, observations, decisions. No email |
 | Subscription management | NOT STARTED | |
-| Token revocation, rate limiting | NOT STARTED | |
+| Token revocation, rate limiting | DONE | Server-side sessions, logout/refresh, lockout (DB-backed), per-process request limiter |
 
 ### 02 Building registry and passport
 | Feature | Status | Note |
@@ -192,7 +193,7 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 1. ~~Evidence file storage, folders, expiry~~ (done).
 2. ~~Reject/withdraw/reinstate/revoke, observation threads, technical reviewer, workflow notifications~~ (done). Remaining here: SLA timers, appeals, email.
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
-4. ~~Row-level security~~ (done); MFA; token revocation; rate limiting; admin UI.
+4. ~~Row-level security~~ (done); ~~MFA; token revocation; rate limiting~~ (done); admin UI.
 5. Owner and portfolio dashboards, PDF/Excel reports.
 6. Meters/utility data and operations monitoring (Phase 3 start).
 7. Real framework content once the client names the standard.

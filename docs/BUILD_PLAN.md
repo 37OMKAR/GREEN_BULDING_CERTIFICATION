@@ -83,7 +83,13 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] 3a. Building profile: ownership, developer, address/PIN, climate zone, plot/carpet/basement areas, height, year, occupancy, systems (typed keys), validation (`app/profile.py`), completeness % + missing list, edit with append-only field history (core fields lock during assessment), lifecycle stage endpoint with history (backwards = admin + reason), floors (area cannot exceed built-up), campuses, ownership transfer (admin only, history kept, old owner loses access), CSV bulk import (dry-run first, row report), near-coordinate duplicate check (25 m), richer passport (performance with basis, climate pending, open NCs, applications, certificates); building code now derived from id (was count+1, could collide); Alembic `0006` (+ ownership backfill); UI register form, profile page, stage buttons, floors, history (browser-tested)
 - [ ] 3b. Still open: project teams (per-project access), extra roles (contractor, facility manager, regulator, investor), per-credit evidence checklist, map view
 - [x] 4a. Row-level security (see Milestone 4)
-- [ ] 4b. MFA, token revocation, rate limiting, admin UI
+- [x] 4b-i. MFA (TOTP + recovery codes), server-side sessions/token revocation, login lockout + request rate limit (migration 0008)
+  - TOTP RFC 6238 (tested against RFC vectors), ±1 step drift, replay refused, secret Fernet-encrypted (`MFA_ENC_KEY` or derived from `APP_SECRET`), 8 single-use recovery codes stored hashed
+  - `REQUIRE_MFA_ROLES=assessor,admin` forces enrolment (other endpoints return 403 until enrolled)
+  - Tokens carry a session id; `/logout`, `/logout-all`, `/sessions`, `/token/refresh` (12 h absolute cap), `/password` (min 10, ends other sessions), admin disable/enable user and MFA reset
+  - Lockout: 5 failures / 15 min per email+IP (20 per IP or per email), HTTP 429 + Retry-After, DB-backed (shared across workers); unknown emails look identical; `RATE_LIMIT_PER_MIN` is a per-process request limiter; `TRUST_PROXY=1` to use X-Forwarded-For
+  - Limits: SSO/SAML/OIDC not done; a user may update own `users` row under RLS (role changes are blocked only in app code); password min length not applied at admin user creation
+- [ ] 4b-ii. Admin UI (users/orgs/frameworks)
 - [ ] 5. Owner/portfolio dashboards, PDF/Excel reports
 - [ ] 6. Meters/utility data, operations monitoring
 - [ ] 7. Real framework content (needs client + authorised documents)
@@ -121,3 +127,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Observation threads + technical reviewer + tenancy fix on application endpoints + migration 0005, 37 tests (36 on PG) | Pushed |
 | 2026-12-12 | Building profile, edit history, stage, floors, campuses, transfer, CSV import, passport + migration 0006, 47 tests (46 on PG) | Pushed |
 | 2026-12-12 | PostgreSQL row-level security (migration 0007) + restricted app role + RLS test, 43 tests under RLS | Pushed |
+| 2026-12-12 | MFA (TOTP), session revocation, refresh, password change, login lockout, request limiter + migration 0008; 51 tests (SQLite and PG under RLS) | Pushed |
