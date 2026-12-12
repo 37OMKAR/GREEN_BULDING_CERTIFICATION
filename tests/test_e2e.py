@@ -80,3 +80,11 @@ def test_rules(c):
     assert c.get("/audit", headers=H("own@abc")).status_code == 403
     assert c.get(f"/buildings/{b['id']}/passport", headers=H("asr@cb")).status_code == 200
     assert c.get("/audit", headers=H("admin@platform")).json()
+
+def test_ui_and_lists(c):
+    b, aid, cr = setup_app(c)
+    assert "GreenBuild" in c.get("/ui").text
+    assert len(c.get("/buildings", headers=H("own@abc")).json()) == 1
+    assert c.get("/applications", headers=H("own@abc")).json()[0]["id"] == aid
+    d = c.get(f"/applications/{aid}", headers=H("own@abc")).json()
+    assert len(d["credits"]) == 5

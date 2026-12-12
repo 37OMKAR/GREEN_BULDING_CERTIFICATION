@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GreenBuild</title>
+<style>body{font:15px system-ui;margin:0;background:#f4f7f5;color:#1d2b24}header{background:#1f6f4a;color:#fff;padding:12px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header input{padding:6px;border-radius:6px;border:0}main{padding:16px;max-width:900px;margin:auto}.card{background:#fff;border-radius:10px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
+button{background:#1f6f4a;color:#fff;border:0;border-radius:6px;padding:7px 12px;margin:2px;cursor:pointer}small{color:#666}pre{white-space:pre-wrap}.tag{background:#e0efe7;border-radius:10px;padding:2px 8px;font-size:12px}</style></head>
+<body><header><b>GreenBuild</b><input id="u" placeholder="user email" value="admin@platform"><button onclick="load()">Sign in</button></header>
+<main><div id="out"></div></main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'X-User':$('u').value,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+ const j=await r.json().catch(()=>({}));if(!r.ok)alert(JSON.stringify(j.detail||j));return j}
+async function load(){const bs=await api('/buildings'),as=await api('/applications');
+ $('out').innerHTML='<h3>Buildings</h3>'+(Array.isArray(bs)?bs.map(b=>`<div class=card><b>${b.name}</b> <span class=tag>${b.code}</span> <small>${b.category} / ${b.stage}</small></div>`).join(''):'')
+ +'<button onclick="newB()">+ Register building</button><h3>Applications</h3>'
+ +(Array.isArray(as)?as.map(a=>`<div class=card onclick="open_(${a.id})"><b>#${a.id} ${a.building}</b> <span class=tag>${a.status}</span></div>`).join(''):'')}
+async function newB(){const name=prompt('Building name');if(!name)return;
+ await api('/buildings','POST',{name,category:'commercial',lat:19.07,lon:72.87,built_up_area:20000,floors:20});load()}
+async function open_(id){const a=await api('/applications/'+id);
+ $('out').innerHTML=`<button onclick="load()">Back</button><h3>Application #${a.id} <span class=tag>${a.status}</span></h3>`
+ +a.credits.map(c=>`<div class=card><b>${c.code}</b> ${c.name} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${c.decision}</small>
+ <br><button onclick="claim(${a.id},${c.credit_id})">Claim</button><button onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div>`).join('')
+ +a.observations.map(o=>`<div class=card>OBS-${o.id}: ${o.issue} <span class=tag>${o.status}</span></div>`).join('')
+ +`<button onclick="act(${a.id},'submit')">Submit</button><button onclick="act(${a.id},'recommend')">Recommend</button><button onclick="act(${a.id},'approve')">Approve</button>`}
+async function claim(a,c){const p=parseFloat(prompt('Points'));await api(`/applications/${a}/claims`,'POST',{credit_id:c,points:p});open_(a)}
+async function dec(a,c,d,p){await api(`/applications/${a}/decisions`,'POST',{credit_id:c,decision:d,awarded_points:p});open_(a)}
+async function act(a,x){const r=await api(`/applications/${a}/${x}`,'POST');if(r.verify_url)alert('Certificate '+r.certificate+' '+r.rating+' '+r.verify_url);open_(a)}
+</script></body></html>

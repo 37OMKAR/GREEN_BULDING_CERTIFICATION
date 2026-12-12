@@ -1,4 +1,5 @@
 import hashlib, json, pathlib
+from fastapi.responses import HTMLResponse
 from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel
 from .models import *
@@ -257,6 +258,31 @@ def create_app(db_url="sqlite:///./app.db"):
     def audit(u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority")
         return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in s.query(Audit).order_by(Audit.id)]
+    # ---- list endpoints for the UI ----
+    @app.get("/buildings")
+    def list_b(u=Depends(user), s=Depends(db)):
+        q = s.query(Building)
+        if u.role in ("owner", "consultant"): q = q.filter_by(org_id=u.org_id)
+        return [{"id": b.id, "code": b.code, "name": b.name, "category": b.category, "stage": b.stage} for b in q]
+    @app.get("/applications")
+    def list_a(u=Depends(user), s=Depends(db)):
+        out = []
+        for a in s.query(Application):
+            b = s.get(Building, a.building_id)
+            if u.role in ("owner", "consultant") and b.org_id != u.org_id: continue
+            if u.role == "assessor" and a.assessor_id != u.id: continue
+            out.append({"id": a.id, "building": b.name, "status": a.status, "version_id": a.version_id})
+        return out
+    @app.get("/applications/{aid}")
+    def app_detail(aid: int, u=Depends(user), s=Depends(db)):
+        a = get_app(s, aid); v = s.get(FrameworkVersion, a.version_id); cr = {c.id: c for c in v.credits}
+        return {"id": a.id, "status": a.status, "credits": [
+            {"credit_id": x.credit_id, "code": cr[x.credit_id].code, "name": cr[x.credit_id].name,
+             "mandatory": cr[x.credit_id].mandatory, "max": cr[x.credit_id].max_points,
+             "claimed": x.claimed_points, "awarded": x.awarded_points, "decision": x.decision} for x in a.assessments],
+            "observations": [{"id": o.id, "issue": o.issue, "status": o.status} for o in s.query(Observation).filter_by(application_id=aid)]}
+    @app.get("/ui", response_class=HTMLResponse)
+    def ui(): return (pathlib.Path(__file__).parent / "ui.html").read_text()
     return app
 
 app = create_app()
