@@ -217,13 +217,42 @@ def create_app(db_url=None):
         if not x: raise HTTPException(404, "not found")
         x.mfa_enabled = False; x.mfa_secret_enc = None; x.mfa_pending_enc = None; x.recovery_hashes = None
         s.query(AuthSession).filter_by(user_id=x.id, revoked=False).update({"revoked": True}); log(s, u.email, "mfa.reset", f"user:{x.id}"); s.commit(); return {"ok": True}
+    ROLES = ("admin", "owner", "consultant", "assessor", "reviewer", "authority")
+    @app.get("/orgs")
+    def list_orgs(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); return [dict(id=o.id, name=o.name, type=o.type, users=s.query(User).filter_by(org_id=o.id).count()) for o in s.query(Org).order_by(Org.id)]
+    @app.get("/users")
+    def list_users(u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        return [dict(id=x.id, email=x.email, role=x.role, org_id=x.org_id, active=x.is_active, mfa=x.mfa_enabled, has_password=bool(x.password_hash)) for x in s.query(User).order_by(User.id)]
+    class UserEdit(BaseModel): role: str | None = None; org_id: int | None = None; password: str | None = None
+    @app.put("/users/{uid}")
+    def edit_user(uid: int, e: UserEdit, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(User, uid)
+        if not x: raise HTTPException(404, "not found")
+        ch = {}
+        if e.role is not None:
+            if e.role not in ROLES: raise HTTPException(422, "unknown role")
+            if x.id == u.id and e.role != "admin": raise HTTPException(400, "you cannot remove your own admin role")
+            x.role = e.role; ch["role"] = e.role
+        if e.org_id is not None:
+            if not s.get(Org, e.org_id): raise HTTPException(422, "unknown organisation")
+            x.org_id = e.org_id; ch["org_id"] = e.org_id
+        if e.password:
+            if len(e.password) < int(os.environ.get("MIN_PASSWORD_LENGTH", "10")): raise HTTPException(422, "password too short")
+            x.password_hash = hash_pw(e.password); x.password_changed_at = now(); ch["password"] = "reset"
+        if ch: s.query(AuthSession).filter_by(user_id=x.id, revoked=False).update({"revoked": True})   # privileges changed: sign in again
+        log(s, u.email, "user.edit", f"user:{x.id}", ch); s.commit(); return {"ok": True}
     @app.post("/orgs")
     def mk_org(o: OrgIn, u=Depends(user), s=Depends(db)):
         need(u, "admin"); org = Org(name=o.name, type=o.type); s.add(org); s.flush()
         log(s, u.email, "org.create", f"org:{org.id}"); s.commit(); return {"id": org.id}
     @app.post("/users")
     def mk_user(n: UserIn, u=Depends(user), s=Depends(db)):
-        need(u, "admin"); d = n.model_dump(); pw = d.pop("password"); x = User(**d, password_hash=hash_pw(pw) if pw else None); s.add(x); s.flush()
+        need(u, "admin")
+        if n.role not in ROLES: raise HTTPException(422, "unknown role")
+        if s.query(User).filter_by(email=n.email).first(): raise HTTPException(409, "email already in use")
+        d = n.model_dump(); pw = d.pop("password"); x = User(**d, password_hash=hash_pw(pw) if pw else None); s.add(x); s.flush()
         log(s, u.email, "user.create", f"user:{x.id}"); s.commit(); return {"id": x.id}
 
     # ---- frameworks (FWK) ----
@@ -254,6 +283,11 @@ def create_app(db_url=None):
         if not c or c.version_id != vid: raise HTTPException(404)
         for k, val in e.model_dump(exclude_none=True).items(): setattr(c, k, val)
         log(s, u.email, "framework.credit.edit", f"credit:{cid}", e.model_dump(exclude_none=True)); s.commit(); return {"ok": True}
+    @app.get("/frameworks")
+    def list_fw(u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        return [dict(id=f.id, code=f.code, name=f.name, versions=[dict(id=v.id, version=v.version, published=v.published, credits=len(v.credits), validity_years=v.validity_years,
+                requires_technical_review=v.requires_technical_review) for v in s.query(FrameworkVersion).filter_by(framework_id=f.id).order_by(FrameworkVersion.id)]) for f in s.query(Framework).order_by(Framework.id)]
     @app.get("/framework-versions/{vid}")
     def get_ver(vid: int, u=Depends(user), s=Depends(db)):
         v = s.get(FrameworkVersion, vid)
@@ -899,8 +933,9 @@ def create_app(db_url=None):
         for a in s.query(Application).all(): out[a.status] = out.get(a.status, 0) + 1
         return {"applications_by_status": out}
     @app.get("/audit")
-    def audit(u=Depends(user), s=Depends(db)):
+    def audit(limit: int = 0, u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority")
+        if limit > 0: return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in reversed(s.query(Audit).order_by(Audit.id.desc()).limit(min(limit, 1000)).all())]
         return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in s.query(Audit).order_by(Audit.id)]
     # ---- calculators (Phase 2) ----
     from . import calculators as C

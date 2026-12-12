@@ -24,10 +24,10 @@ async function login(){const r=await fetch('/login',{method:'POST',headers:{'Con
  const j=await r.json();if(r.status==429)return alert('Too many failed attempts. Try again later.');if(!r.ok)return alert('Login failed');
  if(j.mfa_required){const code=prompt('Enter the 6-digit code from your authenticator app (or a recovery code)');if(!code)return;
   const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
-  const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;return go('dash')}
- window.tok=j.token;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['cert','Certificates'],['note','Notifications'],['sec','Security']].map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim,carb,cert,note,sec})[t]()}
+  const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;window.role=j2.role;return go('dash')}
+ window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -202,5 +202,24 @@ async function mfaOff(){const password=prompt('Password');const code=prompt('Aut
 async function chpw(){const r=await api('/password','POST',{current:$('pw0').value,new:$('pw1').value});if(r){alert('Password changed; '+r.other_sessions_revoked+' other session(s) signed out');sec()}}
 async function endSess(id){await api('/sessions/'+id,'DELETE');sec()}
 async function logoutAll(){await api('/logout-all','POST');window.tok='';$('out').innerHTML='Signed out everywhere.'}
+const ROLES=['admin','owner','consultant','assessor','reviewer','authority'];
+async function adm(){const [os,us,fs,au]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30')]);if(!os)return;
+ const ro=r=>ROLES.map(x=>`<option ${x==r?'selected':''}>${x}</option>`).join(''),oo=v=>os.map(o=>`<option value=${o.id} ${o.id==v?'selected':''}>${esc(o.name)}</option>`).join('');
+ $('out').innerHTML=`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}
+ <div class=card><input id=on placeholder="new organisation name"><select id=ot><option>developer</option><option>consultancy</option><option>authority</option></select><button onclick="addOrg()">Add organisation</button></div>
+ <h3>Users</h3>${us.map(x=>`<div class=card ${x.active?'':'style="opacity:.55"'}><b>${esc(x.email)}</b> ${x.mfa?'<span class=tag>MFA</span>':''}${x.active?'':' <span class=tag>disabled</span>'}<br>
+  <select id=r${x.id}>${ro(x.role)}</select><select id=o${x.id}>${oo(x.org_id)}</select><button onclick="saveUser(${x.id})">Save</button>
+  <button onclick="resetPw(${x.id})">Reset password</button> <button onclick="userAct(${x.id},'${x.active?'disable':'enable'}')">${x.active?'Disable':'Enable'}</button>${x.mfa?` <button onclick="userAct(${x.id},'mfa-reset')">Reset MFA</button>`:''}</div>`).join('')}
+ <div class=card><input id=ne placeholder="email"><select id=nr>${ro('owner')}</select><select id=no>${oo()}</select><input id=np type=password placeholder="password (min 10)"><button onclick="addUser()">Add user</button></div>
+ <h3>Frameworks</h3>${fs.map(f=>`<div class=card><b>${esc(f.name)}</b> <span class=tag>${esc(f.code)}</span>${f.versions.map(v=>`<div><small>v${esc(v.version)} · ${v.credits} credits · ${v.published?'published':`draft <button onclick="pubFw(${v.id})">Publish</button>`}</small></div>`).join('')}</div>`).join('')}
+ <div class=card><b>New framework version (JSON)</b><textarea id=fwj rows=6 style="width:100%" placeholder='{"code":"X","name":"X","version":"1","building_types":["commercial"],"levels":[...],"credits":[...]}'></textarea><button onclick="addFw()">Create draft</button></div>
+ <h3>Recent audit</h3><div class=card><small>${au.map(a=>`${esc(a.at.slice(0,19))} ${esc(a.actor)} ${esc(a.action)} ${esc(a.entity)}`).join('<br>')}</small></div>`}
+async function addOrg(){if(await api('/orgs','POST',{name:$('on').value,type:$('ot').value}))adm()}
+async function addUser(){if(await api('/users','POST',{email:$('ne').value,role:$('nr').value,org_id:+$('no').value,password:$('np').value||null}))adm()}
+async function saveUser(id){if(await api('/users/'+id,'PUT',{role:$('r'+id).value,org_id:+$('o'+id).value}))adm()}
+async function resetPw(id){const p=prompt('New password (min 10 characters)');if(p&&await api('/users/'+id,'PUT',{password:p}))alert('Password reset; user signed out')}
+async function userAct(id,a){if(await api('/users/'+id+'/'+a,'POST'))adm()}
+async function pubFw(v){if(confirm('Publish? Published versions are immutable.')&&await api('/framework-versions/'+v+'/publish','POST'))adm()}
+async function addFw(){let b;try{b=JSON.parse($('fwj').value)}catch(e){return alert('Invalid JSON')}if(await api('/frameworks','POST',b))adm()}
 async function mark(id){await api('/notifications/'+id+'/read','POST');note()}
 </script></body></html>

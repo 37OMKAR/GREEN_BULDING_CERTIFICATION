@@ -77,7 +77,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Project pinned to version | DONE | |
 | Credit attributes | PARTIAL | Has code, category, name, mandatory, max points. Missing objective, eligibility conditions, required calculations, evidence requirements, validation rules, review procedure, effective date |
 | Addenda, effective dates, migration with impact preview (FWK-003/004) | NOT STARTED | Only recertification can move to a newer version |
-| Admin UI for frameworks (FWK-005) | NOT STARTED | API only |
+| Admin UI for frameworks (FWK-005) | PARTIAL | Admin tab: list, create from JSON, publish; no visual credit editor |
 | Draft validation, bulk import (FWK-006/007) | NOT STARTED | |
 | Real IGBC/GRIHA/LEED/ECBC content | NOT STARTED | Needs authorised documents |
 
@@ -180,7 +180,7 @@ Document extraction, evidence mapping, gap analysis AI, chatbot, prediction, ima
 | Append-only audit log (DB trigger on PostgreSQL) | DONE | |
 | No silent edits to approved scores/certificates | DONE | |
 | PostgreSQL, Alembic migrations | DONE | |
-| Admin screens (users, orgs, frameworks, templates) | NOT STARTED | API only; no admin UI |
+| Admin screens (users, orgs, frameworks, templates) | PARTIAL | users, orgs, frameworks, audit done; templates (notification/report) not started |
 | Fees and billing (ADM-006) | NOT STARTED | Open question for client |
 | Retention policy, data export | NOT STARTED | |
 | Integrations (BIM, BMS, ERP, finance, email, weather) | NOT STARTED | |
@@ -193,7 +193,7 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 1. ~~Evidence file storage, folders, expiry~~ (done).
 2. ~~Reject/withdraw/reinstate/revoke, observation threads, technical reviewer, workflow notifications~~ (done). Remaining here: SLA timers, appeals, email.
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
-4. ~~Row-level security~~ (done); ~~MFA; token revocation; rate limiting~~ (done); admin UI.
+4. ~~Row-level security~~ (done); ~~MFA; token revocation; rate limiting~~ (done); ~~admin UI~~ (done).
 5. Owner and portfolio dashboards, PDF/Excel reports.
 6. Meters/utility data and operations monitoring (Phase 3 start).
 7. Real framework content once the client names the standard.

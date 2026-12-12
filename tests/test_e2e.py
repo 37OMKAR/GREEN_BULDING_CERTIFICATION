@@ -973,3 +973,23 @@ def test_request_rate_limit(c, monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_PER_MIN", "5")
     codes = [c.get("/buildings", headers=H("admin@platform")).status_code for _ in range(8)]
     assert codes.count(429) >= 3
+
+
+def test_admin_management(c, monkeypatch):
+    a = H("admin@platform"); uid = mkuser(c, "adm1@x", role="owner", org="Adm Org")
+    assert any(o["name"] == "Adm Org" and o["users"] >= 1 for o in c.get("/orgs", headers=a).json())
+    assert any(x["email"] == "adm1@x" and x["active"] for x in c.get("/users", headers=a).json())
+    assert c.get("/users", headers=H("adm1@x")).status_code == 403 and c.get("/orgs", headers=H("adm1@x")).status_code == 403
+    assert c.post("/users", json={"email": "adm1@x", "role": "owner", "org_id": 1}, headers=a).status_code == 409
+    assert c.post("/users", json={"email": "bad@x", "role": "king", "org_id": 1}, headers=a).status_code == 422
+    assert c.put(f"/users/{uid}", json={"role": "king"}, headers=a).status_code == 422
+    assert c.put(f"/users/{uid}", json={"password": "short"}, headers=a).status_code == 422
+    assert c.put(f"/users/{uid}", json={"role": "consultant", "password": "reset-pass-12345"}, headers=a).status_code == 200
+    assert [x for x in c.get("/users", headers=a).json() if x["id"] == uid][0]["role"] == "consultant"
+    me = [x for x in c.get("/users", headers=a).json() if x["email"] == "admin@platform"][0]["id"]
+    assert c.put(f"/users/{me}", json={"role": "owner"}, headers=a).status_code == 400
+    monkeypatch.delenv("ALLOW_DEV_HEADER")
+    assert c.post("/login", json={"email": "adm1@x", "password": "reset-pass-12345"}).status_code == 200
+    monkeypatch.setenv("ALLOW_DEV_HEADER", "1")
+    fws = c.get("/frameworks", headers=a).json(); assert fws and "versions" in fws[0]
+    assert len(c.get("/audit?limit=3", headers=a).json()) == 3
