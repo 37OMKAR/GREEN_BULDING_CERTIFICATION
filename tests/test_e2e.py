@@ -1194,3 +1194,54 @@ def test_monthly_operations_report(c):
     org2 = c.post("/orgs", json={"name": "Ops Rival"}, headers=a).json()["id"]; c.post("/users", json={"email": "or@x", "role": "owner", "org_id": org2}, headers=a)
     for path in (f"/ops-reports/{lst[0]['id']}", f"/ops-reports/{lst[0]['id']}.pdf", f"/buildings/{bid}/ops-reports"): assert c.get(path, headers=H("or@x")).status_code == 404
     assert c.get(f"/buildings/{bid}/ops-report?month={month}", headers=H("or@x")).status_code == 404
+
+
+def test_tariff_math():
+    from app import tariffs as TF
+    class T: pass
+    t = T(); t.fixed_monthly = 100; t.slabs = [dict(up_to=100, rate=5.0), dict(up_to=300, rate=7.0), dict(up_to=None, rate=10.0)]
+    assert TF.month_cost(t, 50) == 100 + 250 and TF.month_cost(t, 100) == 600 and TF.month_cost(t, 250) == 100 + 500 + 1050 and TF.month_cost(t, 400) == 100 + 500 + 1400 + 1000
+    from app.metering import MeterError
+    for bad in ([dict(up_to=100, rate=5)], [dict(up_to=None, rate=5), dict(up_to=None, rate=6)], [dict(up_to=200, rate=5), dict(up_to=100, rate=6), dict(up_to=None, rate=7)], []):
+        with pytest.raises(MeterError): TF.check_tariff("electricity", bad, 0, "2025-01-01", None, "INR")
+    with pytest.raises(MeterError): TF.check_tariff("solar", [dict(up_to=None, rate=1)], 0, "2025-01-01", None, "INR")
+
+def test_bills_tariffs_and_costs(c):
+    o = H("own@abc"); a = H("admin@platform")
+    b = c.post("/buildings", json=dict(name="Cost Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json(); bid = b["id"]
+    el = c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity"), headers=o).json()["id"]
+    first_this = _dt.date.today().replace(day=1); lm_end = first_this - _dt.timedelta(days=1); lm = lm_end.replace(day=1); month = f"{lm.year}-{lm.month:02d}"
+    bill = dict(bill_number="B-001", period_start=lm.isoformat(), period_end=lm_end.isoformat(), units=400, amount=2900, currency="INR", filename="bill.pdf", content_base64=PDF("bill1"))
+    assert c.post(f"/meters/{el}/bills", json=dict(bill, content_base64="Zm9v"), headers=o).status_code == 422                # not a PDF/image
+    assert c.post(f"/meters/{el}/bills", json=dict(bill, currency="rupees"), headers=o).status_code == 422
+    r = c.post(f"/meters/{el}/bills", json=bill, headers=o); assert r.status_code == 200 and r.json()["reading_id"]
+    assert c.post(f"/meters/{el}/bills", json=bill, headers=o).status_code == 409                                               # duplicate bill number
+    assert c.post(f"/meters/{el}/bills", json=dict(bill, bill_number="B-002"), headers=o).status_code == 409                    # period already billed
+    assert c.post(f"/meters/{el}/bills", json=dict(bill, bill_number="B-002", create_reading=False), headers=o).status_code == 409
+    old = dict(bill, bill_number="B-000", period_start=(lm - _dt.timedelta(days=60)).isoformat(), period_end=(lm - _dt.timedelta(days=31)).isoformat(), content_base64=PDF("bill0"), create_reading=False)
+    assert c.post(f"/meters/{el}/bills", json=old, headers=o).status_code == 200                                                # record-only bill for an earlier period
+    bl = c.get(f"/meters/{el}/bills", headers=o).json(); assert len(bl) == 2 and bl[1]["has_reading"] and not bl[0]["has_reading"]; bl = bl[::-1]
+    f = c.get(f"/bills/{bl[0]['id']}/file", headers=o); assert f.status_code == 200 and f.content[:4] == b"%PDF"
+    assert c.get(f"/meters/{el}/readings", headers=o).json()[0]["value"] == 400
+    # tariff: 100 @5, next 200 @7, rest @10, fixed 100  -> 400 units = 100 + 500 + 1400 + 1000 = 3000
+    tf = dict(kind="electricity", name="Commercial 2025", effective_from="2020-01-01", slabs=[dict(up_to=100, rate=5), dict(up_to=300, rate=7), dict(up_to=None, rate=10)], fixed_monthly=100)
+    assert c.post(f"/buildings/{bid}/tariffs", json=dict(tf, slabs=[dict(up_to=100, rate=5)]), headers=o).status_code == 422
+    tid = c.post(f"/buildings/{bid}/tariffs", json=tf, headers=o).json()["id"]
+    assert c.post(f"/buildings/{bid}/tariffs", json=dict(tf, name="dup"), headers=o).status_code == 409
+    rep = c.get(f"/buildings/{bid}/ops-report", params={"month": month}, headers=o).json()
+    cst = rep["cost"]["electricity"]; assert cst["billed"] == 2900 and cst["estimated"] == 3000 and cst["currency"] == "INR" and cst["tariff"] == "Commercial 2025"
+    cc = c.get(f"/buildings/{bid}/costs", params={"months": 4}, headers=o).json()
+    assert cc["months"][-1]["month"] == month and cc["total"] == 5800 and cc["cost_per_m2"] == 5.8   # includes the earlier record-only bill (2900)
+    import io
+    from pypdf import PdfReader
+    pdf = c.get(f"/buildings/{bid}/ops-report.pdf", params={"month": month}, headers=o)
+    assert "Commercial 2025" in "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
+    # ending a tariff lets a successor start
+    assert c.post(f"/tariffs/{tid}/end", json={"effective_to": "2024-12-31"}, headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/tariffs", json=dict(tf, name="Next", effective_from="2025-01-01"), headers=o).status_code == 200
+    assert len(c.get(f"/buildings/{bid}/tariffs", headers=o).json()) == 2
+    # tenancy / roles
+    org2 = c.post("/orgs", json={"name": "Cost Rival"}, headers=a).json()["id"]; c.post("/users", json={"email": "cr@x", "role": "owner", "org_id": org2}, headers=a)
+    for path in (f"/meters/{el}/bills", f"/bills/{bl[0]['id']}/file", f"/buildings/{bid}/tariffs", f"/buildings/{bid}/costs"): assert c.get(path, headers=H("cr@x")).status_code == 404
+    assert c.post(f"/buildings/{bid}/tariffs", json=tf, headers=H("asr@cb")).status_code == 403
+    assert c.post(f"/meters/{el}/bills", json=dict(bill, bill_number="B-9"), headers=H("cr@x")).status_code == 404

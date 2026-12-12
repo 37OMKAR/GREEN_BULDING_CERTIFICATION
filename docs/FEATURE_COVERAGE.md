@@ -145,7 +145,7 @@ Nothing built (sensor data, comfort surveys, thresholds). **NOT STARTED**.
 | Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
 
 ### 14 Operations and IoT
-Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interval samples rolled up to daily readings, alert rules for no data, daily maximum and spikes) are done. Monthly operations reports (live, PDF, scheduled immutable snapshots with notifications) are done. Still NOT STARTED: sensor-type data (temperature, CO2), protocol adapters (BACnet, MQTT).
+Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interval samples rolled up to daily readings, alert rules for no data, daily maximum and spikes) are done. Monthly operations reports (live, PDF, scheduled immutable snapshots with notifications) are done. Utility bill upload, slab tariffs and cost reporting are done. Still NOT STARTED: sensor-type data (temperature, CO2), protocol adapters (BACnet, MQTT).
 
 ### 15 Assessment and certification workflow
 | Feature | Status | Note |

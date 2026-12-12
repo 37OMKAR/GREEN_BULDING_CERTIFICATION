@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from .models import *
 from .scoring import score
 from .security import *
-import os
+import os, re
 
 def create_app(db_url=None):
     app = FastAPI(title="Green Building Certification Platform")
@@ -1162,11 +1162,92 @@ def create_app(db_url=None):
         try: nw = dt.datetime.fromisoformat(now_utc) if now_utc else None
         except ValueError: raise HTTPException(422, "now_utc must be ISO 8601")
         n = sum(evaluate_alerts(s, bid, nw) for (bid,) in s.query(AlertRule.building_id).filter_by(active=True).distinct().all()); s.commit(); return {"alerts_raised": n}
+    # ---- utility bills and tariffs ----
+    from . import tariffs as TF, storage as ST2
+    class BillIn(BaseModel):
+        bill_number: str; period_start: str; period_end: str; units: float; amount: float; currency: str = "INR"
+        filename: str; content_base64: str; create_reading: bool = True
+    @app.post("/meters/{mid}/bills")
+    def add_bill(mid: int, i: BillIn, u=Depends(user), s=Depends(db)):
+        m = get_meter(s, u, mid, True)
+        if not i.bill_number.strip(): raise HTTPException(422, "bill_number is required")
+        if i.amount < 0 or i.units < 0: raise HTTPException(422, "units and amount must be zero or more")
+        if not re.fullmatch(r"[A-Z]{3}", i.currency): raise HTTPException(422, "currency must be a 3-letter code such as INR")
+        if s.query(UtilityBill).filter_by(meter_id=mid, bill_number=i.bill_number.strip()).first(): raise HTTPException(409, "this bill number is already recorded for the meter")
+        try: data = ST2.decode(i.content_base64); mime = ST2.sniff(data); h = ST2.save(data)
+        except ST2.StorageError as e: raise HTTPException(422, str(e))
+        try: row = MT.check_reading(dict(period_start=i.period_start, period_end=i.period_end, value=i.units, quality="actual", note=f"bill {i.bill_number.strip()}"))
+        except MT.MeterError as e: raise HTTPException(422, str(e))
+        for ob in s.query(UtilityBill).filter_by(meter_id=mid):
+            if row["period_start"] <= ob.period_end and row["period_end"] >= ob.period_start: raise HTTPException(409, f"overlaps bill {ob.bill_number} ({ob.period_start} to {ob.period_end}); bills must not overlap or costs would be counted twice")
+        rid = None
+        if i.create_reading:
+            if not m.active: raise HTTPException(409, "meter is retired")
+            msg = MT.overlaps([row], [(r.period_start, r.period_end) for r in s.query(MeterReading).filter_by(meter_id=mid)])
+            if msg: raise HTTPException(409, msg + "; use create_reading=false to keep the bill as a record only")
+            r = MeterReading(meter_id=mid, entered_by=u.email, origin="manual", **row); s.add(r); s.flush(); rid = r.id
+        b = UtilityBill(meter_id=mid, bill_number=i.bill_number.strip(), period_start=row["period_start"], period_end=row["period_end"], units=i.units, amount=i.amount, currency=i.currency,
+                        filename=i.filename[:200], mime=mime, sha256=h, reading_id=rid, uploaded_by=u.email); s.add(b); s.flush()
+        log(s, u.email, "bill.upload", f"meter:{mid}", {"bill": b.bill_number, "amount": i.amount, "sha256": h}); s.commit(); return {"id": b.id, "reading_id": rid}
+    @app.get("/meters/{mid}/bills")
+    def list_bills(mid: int, u=Depends(user), s=Depends(db)):
+        get_meter(s, u, mid)
+        return [dict(id=b.id, bill_number=b.bill_number, period_start=b.period_start, period_end=b.period_end, units=b.units, amount=b.amount, currency=b.currency, filename=b.filename,
+                     has_reading=b.reading_id is not None, uploaded_by=b.uploaded_by) for b in s.query(UtilityBill).filter_by(meter_id=mid).order_by(UtilityBill.period_start)]
+    @app.get("/bills/{bid}/file")
+    def bill_file(bid: int, u=Depends(user), s=Depends(db)):
+        b = s.get(UtilityBill, bid)
+        if not b: raise HTTPException(404, "not found")
+        get_meter(s, u, b.meter_id)
+        try: data = ST2.load(b.sha256)
+        except ST2.StorageError: raise HTTPException(404, "file missing")
+        return Response(data, media_type=b.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
+    class TariffIn(BaseModel): kind: str; name: str; effective_from: str; effective_to: str | None = None; slabs: list[dict]; fixed_monthly: float = 0; currency: str = "INR"
+    @app.post("/buildings/{bid}/tariffs")
+    def add_tariff(bid: int, i: TariffIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        try: slabs = TF.check_tariff(i.kind, i.slabs, i.fixed_monthly, i.effective_from, i.effective_to, i.currency)
+        except MT.MeterError as e: raise HTTPException(422, str(e))
+        clash = TF.overlap(s.query(Tariff).filter_by(building_id=bid).all(), i.kind, i.effective_from, i.effective_to)
+        if clash: raise HTTPException(409, f"overlaps tariff '{clash.name}' ({clash.effective_from} to {clash.effective_to or 'open'}); end it first")
+        t = Tariff(building_id=bid, kind=i.kind, name=i.name, effective_from=i.effective_from, effective_to=i.effective_to, slabs=slabs, fixed_monthly=i.fixed_monthly, currency=i.currency); s.add(t); s.flush()
+        log(s, u.email, "tariff.create", f"building:{bid}", {"kind": i.kind, "name": i.name}); s.commit(); return {"id": t.id}
+    @app.get("/buildings/{bid}/tariffs")
+    def list_tariffs(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid)
+        return [dict(id=t.id, kind=t.kind, name=t.name, effective_from=t.effective_from, effective_to=t.effective_to, slabs=t.slabs, fixed_monthly=t.fixed_monthly, currency=t.currency, active=t.active)
+                for t in s.query(Tariff).filter_by(building_id=bid).order_by(Tariff.kind, Tariff.effective_from)]
+    class EndIn(BaseModel): effective_to: str
+    @app.post("/tariffs/{tid}/end")
+    def end_tariff(tid: int, i: EndIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); t = s.get(Tariff, tid)
+        if not t: raise HTTPException(404, "not found")
+        get_b(s, u, t.building_id)
+        try: d_ = dt.date.fromisoformat(i.effective_to)
+        except ValueError: raise HTTPException(422, "effective_to must be YYYY-MM-DD")
+        if i.effective_to < t.effective_from: raise HTTPException(422, "effective_to is before effective_from")
+        t.effective_to = i.effective_to; log(s, u.email, "tariff.end", f"building:{t.building_id}", {"tariff": tid, "to": i.effective_to}); s.commit(); return {"ok": True}
+    @app.get("/buildings/{bid}/costs")
+    def costs(bid: int, months: int = 12, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid)
+        if not 1 <= months <= 36: raise HTTPException(422, "months must be 1..36")
+        end = MT.utcnow().date().replace(day=1) - dt.timedelta(days=1); first = MT._shift(end.replace(day=1), -(months - 1)); out = []; tot = {}
+        cur = first
+        while cur <= end:
+            r = compute_report(s, b, f"{cur.year}-{cur.month:02d}"); row = dict(month=r["month"], cost=r["cost"])
+            for k, c in r["cost"].items():
+                v = c["billed"] if c["billed"] is not None else c["estimated"]
+                if v is not None: tot[k] = round(tot.get(k, 0) + v, 2)
+            out.append(row); cur = MT._shift(cur, 1)
+        area = b.built_up_area or 0; grand = round(sum(tot.values()), 2)
+        return dict(from_month=out[0]["month"], to_month=out[-1]["month"], months=out, totals_by_utility=tot, total=grand, cost_per_m2=round(grand / area, 2) if area else None,
+                    note="Each month uses the billed amount where bills exist, otherwise the tariff estimate (only when the month has at least 90% meter coverage).")
     # ---- monthly operations reports ----
     def compute_report(s, b, month):
         ms = s.query(Meter).filter_by(building_id=b.id).all()
         rbm = {m.id: s.query(MeterReading).filter_by(meter_id=m.id).all() for m in ms}
-        return MT.month_report(b, ms, rbm, s.query(Alert).filter_by(building_id=b.id).all(), month)
+        bills = {m.id: s.query(UtilityBill).filter_by(meter_id=m.id).all() for m in ms}
+        return MT.month_report(b, ms, rbm, s.query(Alert).filter_by(building_id=b.id).all(), month, s.query(Tariff).filter_by(building_id=b.id).all(), bills)
     def check_month(month):
         try: first, last = MT.month_bounds(month)
         except MT.MeterError as e: raise HTTPException(422, str(e))

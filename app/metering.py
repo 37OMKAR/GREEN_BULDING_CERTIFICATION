@@ -182,7 +182,7 @@ def _kind_month(meters, rbm, kind, first, last):
 def pct(a, b): return None if not b else round((a - b) / b * 100, 1)
 
 
-def month_report(building, meters, rbm, alerts, month):
+def month_report(building, meters, rbm, alerts, month, tariffs=(), bills_by_meter=None):
     first, last = month_bounds(month); prev = _shift(first, -1); prev_last = first - dt.timedelta(days=1)
     ly = _shift(first, -12); ly_last = dt.date(ly.year, ly.month, calendar.monthrange(ly.year, ly.month)[1])
     area = building.built_up_area or 0; kinds = {}; notes = []
@@ -204,11 +204,21 @@ def month_report(building, meters, rbm, alerts, month):
         tot = sum(kinds[k]["total"] for k in en); ind["energy_use_kwh_per_m2"] = round(tot / area, 2)
         if "solar" in kinds and tot: ind["renewable_share_pct"] = round(min(kinds["solar"]["total"], tot) / tot * 100, 1)
     if "water" in kinds and area and kinds["water"]["coverage"] >= 0.9: ind["water_litres_per_m2"] = round((kinds["water"]["total"] + kinds.get("recycled_water", {}).get("total", 0)) * 1000 / area, 1)
+    cost = {}
+    from . import tariffs as TF
+    bills_by_meter = bills_by_meter or {}
+    for k, v in kinds.items():
+        bills = [b for m in meters if m.kind == k for b in bills_by_meter.get(m.id, [])]
+        billed = TF.bill_alloc(bills, first, last) if bills else None
+        tf = TF.in_effect(tariffs, k, last); est_c = TF.month_cost(tf, v["total"]) if tf and v["coverage"] >= 0.9 else None
+        if billed is not None or est_c is not None:
+            cost[k] = dict(billed=billed, estimated=est_c, currency=(tf.currency if tf else (bills[0].currency if bills else None)), tariff=tf.name if tf else None)
+            if billed and est_c and abs(billed - est_c) / billed > 0.15: notes.append(f"{k}: billed {billed} differs from tariff estimate {est_c} by more than 15% - check the tariff or the bill")
     est = sum(1 for m in meters for r in rbm.get(m.id, []) if r.quality == "estimated" and r.period_start <= last.isoformat() and r.period_end >= first.isoformat())
     if est: notes.append(f"{est} estimated reading(s) contribute to this month")
     al = [dict(message=a.message, raised=str(a.raised)[:16], status=a.status) for a in alerts if first.isoformat() <= str(a.raised)[:10] <= last.isoformat()]
     return dict(building=dict(id=building.id, code=building.code, name=building.name, area_m2=area), month=month, period=dict(start=first.isoformat(), end=last.isoformat()),
-                kinds=kinds, indicators=ind, alerts=al, notes=notes, generated=utcnow().isoformat(timespec="seconds") + "Z")
+                kinds=kinds, indicators=ind, cost=cost, alerts=al, notes=notes, generated=utcnow().isoformat(timespec="seconds") + "Z")
 
 
 def report_pdf(r):
@@ -231,6 +241,10 @@ def report_pdf(r):
     if r["indicators"]:
         names = {"energy_use_kwh_per_m2": "Energy use (kWh/m²)", "renewable_share_pct": "Renewable share (%)", "water_litres_per_m2": "Water use (L/m²)"}
         el += [Spacer(1, 8), P("Indicators", "Heading3"), P(" · ".join(f"{names[k]}: {v}" for k, v in r["indicators"].items()))]
+    if r.get("cost"):
+        el += [Spacer(1, 8), P("Cost", "Heading3")]
+        t2 = Table([["Utility", "Billed", "Estimated from tariff", "Tariff"]] + [[k, f(c["billed"]) + " " + (c["currency"] or ""), f(c["estimated"]), c["tariff"] or "–"] for k, c in r["cost"].items()])
+        t2.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), green), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTSIZE", (0, 0), (-1, -1), 8), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey)])); el.append(t2)
     for k, v in r["kinds"].items():
         if not v["daily"]: continue
         mx = max(x["value"] for x in v["daily"]) or 1; W, H = 500, 50; dr = Drawing(W, H); bw = W / len(v["daily"])

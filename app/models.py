@@ -187,6 +187,23 @@ class MeterReading(Base):
     note = Column(String, nullable=True); entered_by = Column(String); created = Column(DateTime, default=now)
     origin = Column(String, default="manual", server_default="manual")   # manual | feed (rolled up from BMS/IoT samples)
 
+class UtilityBill(Base):
+    __tablename__ = "utility_bills"
+    id = Column(Integer, primary_key=True); meter_id = Column(Integer, ForeignKey("meters.id"), index=True)
+    bill_number = Column(String); period_start = Column(String); period_end = Column(String)
+    units = Column(Float); amount = Column(Float); currency = Column(String, default="INR")
+    filename = Column(String); mime = Column(String); sha256 = Column(String); reading_id = Column(Integer, nullable=True)
+    uploaded_by = Column(String); created = Column(DateTime, default=now)
+    __table_args__ = (UniqueConstraint("meter_id", "bill_number", name="uq_utility_bills_meter_number"),)
+
+class Tariff(Base):
+    __tablename__ = "tariffs"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    kind = Column(String); name = Column(String); effective_from = Column(String); effective_to = Column(String, nullable=True)
+    slabs = Column(JSON)            # [{"up_to": 100, "rate": 5.0}, ..., {"up_to": null, "rate": 8.0}]; one slab = flat rate
+    fixed_monthly = Column(Float, default=0); currency = Column(String, default="INR")
+    active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
+
 class IngestKey(Base):
     __tablename__ = "ingest_keys"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
