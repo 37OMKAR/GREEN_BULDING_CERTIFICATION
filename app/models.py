@@ -207,6 +207,12 @@ class AlertRule(Base):
     kind = Column(String)       # no_data (threshold = hours) | daily_max (threshold = units/day) | daily_spike (threshold = multiple of 14-day median)
     threshold = Column(Float); active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
 
+class OpsReport(Base):   # immutable monthly snapshot
+    __tablename__ = "ops_reports"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    month = Column(String); data = Column(JSON); created = Column(DateTime, default=now)
+    __table_args__ = (UniqueConstraint("building_id", "month", name="uq_ops_reports_building_month"),)
+
 class Alert(Base):
     __tablename__ = "alerts"
     id = Column(Integer, primary_key=True); rule_id = Column(Integer, ForeignKey("alert_rules.id")); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)

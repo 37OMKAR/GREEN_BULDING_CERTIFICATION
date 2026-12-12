@@ -1157,3 +1157,40 @@ def test_bms_feed_ingestion_and_alerts(c):
     for path in (f"/buildings/{bid}/ingest-keys", f"/buildings/{bid}/alerts", f"/buildings/{bid}/alert-rules", f"/meters/{m1}/samples"): assert c.get(path, headers=H("fr@x")).status_code == 404
     # measured indicators can use feed data in the consumption summary
     assert "electricity" in c.get(f"/buildings/{bid}/consumption", headers=o).json()["kinds"]
+
+
+def test_monthly_operations_report(c):
+    import io
+    from pypdf import PdfReader
+    o = H("own@abc"); a = H("admin@platform")
+    b = c.post("/buildings", json=dict(name="Ops Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json(); bid = b["id"]
+    el = c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity"), headers=o).json()["id"]
+    so = c.post(f"/buildings/{bid}/meters", json=dict(name="PV", kind="solar"), headers=o).json()["id"]
+    first_this = _dt.date.today().replace(day=1); lm_end = first_this - _dt.timedelta(days=1); lm = lm_end.replace(day=1)
+    pm_end = lm - _dt.timedelta(days=1); pm = pm_end.replace(day=1)
+    month = f"{lm.year}-{lm.month:02d}"
+    rd = lambda s, e, v: dict(period_start=s.isoformat(), period_end=e.isoformat(), value=v)
+    c.post(f"/meters/{el}/readings", json={"readings": [rd(pm, pm_end, 10000), rd(lm, lm_end, 12000)]}, headers=o)
+    c.post(f"/meters/{so}/readings", json={"readings": [rd(lm, lm_end, 3000)]}, headers=o)
+    r = c.get(f"/buildings/{bid}/ops-report", params={"month": month}, headers=o).json()
+    e = r["kinds"]["electricity"]
+    assert e["total"] == 12000 and e["previous_month"] == 10000 and e["change_vs_previous_pct"] == 20.0 and e["same_month_last_year"] is None
+    assert r["indicators"]["energy_use_kwh_per_m2"] == 15.0 and r["indicators"]["renewable_share_pct"] == 20.0     # (12000+3000)/1000 m2, 3000/15000
+    assert len(e["daily"]) == lm_end.day
+    assert c.get(f"/buildings/{bid}/ops-report", params={"month": "2999-01"}, headers=o).status_code == 422
+    assert c.get(f"/buildings/{bid}/ops-report", params={"month": "garbage"}, headers=o).status_code == 422
+    pdf = c.get(f"/buildings/{bid}/ops-report.pdf", params={"month": month}, headers=o)
+    txt = "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
+    assert pdf.content[:4] == b"%PDF" and "Ops Tower" in txt and month in txt
+    # scheduled snapshot: admin only, idempotent, immutable, notifies
+    assert c.post("/admin/run-monthly-reports", params={"month": month}, headers=o).status_code == 403
+    assert c.post("/admin/run-monthly-reports", params={"month": month}, headers=a).json()["created"] >= 1
+    assert c.post("/admin/run-monthly-reports", params={"month": month}, headers=a).json()["created"] == 0
+    lst = c.get(f"/buildings/{bid}/ops-reports", headers=o).json(); assert len(lst) == 1 and lst[0]["month"] == month
+    c.post(f"/meters/{so}/readings", json={"readings": [rd(pm, pm_end, 1)]}, headers=o)             # later data changes the live report, not the snapshot
+    snap = c.get(f"/ops-reports/{lst[0]['id']}", headers=o).json(); assert snap["kinds"]["electricity"]["total"] == 12000
+    assert c.get(f"/ops-reports/{lst[0]['id']}.pdf", headers=o).content[:4] == b"%PDF"
+    assert any(n["kind"] == "ops_report" for n in c.get("/notifications", headers=o).json())
+    org2 = c.post("/orgs", json={"name": "Ops Rival"}, headers=a).json()["id"]; c.post("/users", json={"email": "or@x", "role": "owner", "org_id": org2}, headers=a)
+    for path in (f"/ops-reports/{lst[0]['id']}", f"/ops-reports/{lst[0]['id']}.pdf", f"/buildings/{bid}/ops-reports"): assert c.get(path, headers=H("or@x")).status_code == 404
+    assert c.get(f"/buildings/{bid}/ops-report?month={month}", headers=H("or@x")).status_code == 404

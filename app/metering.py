@@ -148,3 +148,94 @@ def parse_ts(x):
 def median_prev(days, day, n=14):
     prev = [v for k, v in days.items() if day - dt.timedelta(days=n) <= k < day and v > 0]
     return (statistics.median(prev), len(prev)) if prev else (None, 0)
+
+
+# ---------------- monthly operations report ----------------
+import calendar
+
+
+def month_bounds(month):
+    try: y, m = map(int, month.split("-")); first = dt.date(y, m, 1)
+    except Exception: raise MeterError("month must be YYYY-MM")
+    return first, dt.date(y, m, calendar.monthrange(y, m)[1])
+
+
+def _shift(first, months):
+    y, m = first.year, first.month + months
+    while m < 1: m += 12; y -= 1
+    while m > 12: m -= 12; y += 1
+    return dt.date(y, m, 1)
+
+
+def _kind_month(meters, rbm, kind, first, last):
+    ms = [x for x in meters if x.kind == kind and x.active]
+    if not ms: return None
+    days = (last - first).days + 1; total = 0.0; cov = []; daily = {}
+    for mt in ms:
+        alloc, covered = allocate(rbm.get(mt.id, []), first, last); total += sum(alloc.values()); cov.append(len(covered) / days)
+        for r in rbm.get(mt.id, []):
+            s, e = d(r.period_start), d(r.period_end); per = r.value / _days(s, e); day = max(s, first)
+            while day <= min(e, last): daily[day.isoformat()] = daily.get(day.isoformat(), 0) + per; day += dt.timedelta(days=1)
+    return dict(total=total, coverage=sum(cov) / len(cov), daily=daily)
+
+
+def pct(a, b): return None if not b else round((a - b) / b * 100, 1)
+
+
+def month_report(building, meters, rbm, alerts, month):
+    first, last = month_bounds(month); prev = _shift(first, -1); prev_last = first - dt.timedelta(days=1)
+    ly = _shift(first, -12); ly_last = dt.date(ly.year, ly.month, calendar.monthrange(ly.year, ly.month)[1])
+    area = building.built_up_area or 0; kinds = {}; notes = []
+    for k in KINDS:
+        cur = _kind_month(meters, rbm, k, first, last)
+        if not cur: continue
+        p = _kind_month(meters, rbm, k, prev, prev_last); y = _kind_month(meters, rbm, k, ly, ly_last)
+        dv = [(day, v) for day, v in sorted(cur["daily"].items())]
+        peak = max(dv, key=lambda x: x[1]) if dv else None
+        kinds[k] = dict(unit=KINDS[k], total=round(cur["total"], 2), coverage=round(cur["coverage"], 3), previous_month=round(p["total"], 2) if p and p["coverage"] > 0 else None,
+                        change_vs_previous_pct=pct(cur["total"], p["total"]) if p and p["coverage"] > 0.5 and cur["coverage"] > 0.5 else None,
+                        same_month_last_year=round(y["total"], 2) if y and y["coverage"] > 0 else None,
+                        change_vs_last_year_pct=pct(cur["total"], y["total"]) if y and y["coverage"] > 0.5 and cur["coverage"] > 0.5 else None,
+                        peak_day=dict(day=peak[0], value=round(peak[1], 2)) if peak else None, daily=[dict(day=a, value=round(b, 2)) for a, b in dv])
+        if cur["coverage"] < 0.9: notes.append(f"{k}: data covers only {round(cur['coverage']*100)}% of the month, so totals understate use")
+    ind = {}
+    en = [k for k in ("electricity", "solar", "gas") if k in kinds]
+    if "electricity" in kinds and area and all(kinds[k]["coverage"] >= 0.9 for k in en):
+        tot = sum(kinds[k]["total"] for k in en); ind["energy_use_kwh_per_m2"] = round(tot / area, 2)
+        if "solar" in kinds and tot: ind["renewable_share_pct"] = round(min(kinds["solar"]["total"], tot) / tot * 100, 1)
+    if "water" in kinds and area and kinds["water"]["coverage"] >= 0.9: ind["water_litres_per_m2"] = round((kinds["water"]["total"] + kinds.get("recycled_water", {}).get("total", 0)) * 1000 / area, 1)
+    est = sum(1 for m in meters for r in rbm.get(m.id, []) if r.quality == "estimated" and r.period_start <= last.isoformat() and r.period_end >= first.isoformat())
+    if est: notes.append(f"{est} estimated reading(s) contribute to this month")
+    al = [dict(message=a.message, raised=str(a.raised)[:16], status=a.status) for a in alerts if first.isoformat() <= str(a.raised)[:10] <= last.isoformat()]
+    return dict(building=dict(id=building.id, code=building.code, name=building.name, area_m2=area), month=month, period=dict(start=first.isoformat(), end=last.isoformat()),
+                kinds=kinds, indicators=ind, alerts=al, notes=notes, generated=utcnow().isoformat(timespec="seconds") + "Z")
+
+
+def report_pdf(r):
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.graphics.shapes import Drawing, Rect
+    st = getSampleStyleSheet(); buf = io.BytesIO(); green = colors.HexColor("#1F6E4A")
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36, title=f"Operations report {r['month']}", author="Green Building Certification Platform")
+    P = lambda x, s="BodyText": Paragraph(str(x).replace("&", "&amp;").replace("<", "&lt;"), st[s])
+    f = lambda v, suf="": "–" if v is None else f"{v}{suf}"
+    b = r["building"]; el = [P(f"Monthly operations report · {r['month']}", "Title"), P(f"{b['name']} ({b['code']}) · {b['area_m2']} m² · generated {r['generated']}"), Spacer(1, 8)]
+    rows = [["Utility", "This month", "Previous month", "Change", "Same month last year", "Change", "Coverage"]]
+    for k, v in r["kinds"].items():
+        rows.append([k, f"{v['total']} {v['unit']}", f(v["previous_month"]), f(v["change_vs_previous_pct"], "%"), f(v["same_month_last_year"]), f(v["change_vs_last_year_pct"], "%"), f"{round(v['coverage']*100)}%"])
+    if len(rows) > 1:
+        t = Table(rows, repeatRows=1); t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), green), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTSIZE", (0, 0), (-1, -1), 8), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey)])); el.append(t)
+    else: el.append(P("No meter data for this month."))
+    if r["indicators"]:
+        names = {"energy_use_kwh_per_m2": "Energy use (kWh/m²)", "renewable_share_pct": "Renewable share (%)", "water_litres_per_m2": "Water use (L/m²)"}
+        el += [Spacer(1, 8), P("Indicators", "Heading3"), P(" · ".join(f"{names[k]}: {v}" for k, v in r["indicators"].items()))]
+    for k, v in r["kinds"].items():
+        if not v["daily"]: continue
+        mx = max(x["value"] for x in v["daily"]) or 1; W, H = 500, 50; dr = Drawing(W, H); bw = W / len(v["daily"])
+        for i, x in enumerate(v["daily"]): dr.add(Rect(i * bw, 0, max(bw - 1, 1), max(1, x["value"] / mx * H), fillColor=green, strokeColor=None))
+        el += [Spacer(1, 6), P(f"{k}: daily use (peak {v['peak_day']['value']} {v['unit']} on {v['peak_day']['day']})", "Heading4"), dr]
+    el += [Spacer(1, 8), P("Alerts this month", "Heading3")] + ([P(f"{a['raised']} · {a['message']} [{a['status']}]") for a in r["alerts"]] or [P("None.")])
+    if r["notes"]: el += [Spacer(1, 8), P("Data quality notes", "Heading3")] + [P("• " + n) for n in r["notes"]]
+    doc.build(el); return buf.getvalue()

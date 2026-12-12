@@ -1162,6 +1162,52 @@ def create_app(db_url=None):
         try: nw = dt.datetime.fromisoformat(now_utc) if now_utc else None
         except ValueError: raise HTTPException(422, "now_utc must be ISO 8601")
         n = sum(evaluate_alerts(s, bid, nw) for (bid,) in s.query(AlertRule.building_id).filter_by(active=True).distinct().all()); s.commit(); return {"alerts_raised": n}
+    # ---- monthly operations reports ----
+    def compute_report(s, b, month):
+        ms = s.query(Meter).filter_by(building_id=b.id).all()
+        rbm = {m.id: s.query(MeterReading).filter_by(meter_id=m.id).all() for m in ms}
+        return MT.month_report(b, ms, rbm, s.query(Alert).filter_by(building_id=b.id).all(), month)
+    def check_month(month):
+        try: first, last = MT.month_bounds(month)
+        except MT.MeterError as e: raise HTTPException(422, str(e))
+        if first > MT.utcnow().date(): raise HTTPException(422, "month is in the future")
+    def pdf_resp(data, name): return Response(MT.report_pdf(data), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    @app.get("/buildings/{bid}/ops-report")
+    def ops_report(bid: int, month: str, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); check_month(month); return compute_report(s, b, month)
+    @app.get("/buildings/{bid}/ops-report.pdf")
+    def ops_report_pdf(bid: int, month: str, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); check_month(month); return pdf_resp(compute_report(s, b, month), f"operations-{b.code}-{month}.pdf")
+    @app.get("/buildings/{bid}/ops-reports")
+    def ops_reports(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return [dict(id=r.id, month=r.month, created=str(r.created)) for r in s.query(OpsReport).filter_by(building_id=bid).order_by(OpsReport.month.desc())]
+    @app.get("/ops-reports/{rid}.pdf")
+    def ops_report_saved_pdf(rid: int, u=Depends(user), s=Depends(db)):
+        r = s.get(OpsReport, rid)
+        if not r: raise HTTPException(404, "not found")
+        get_b(s, u, r.building_id); return pdf_resp(r.data, f"operations-{r.data['building']['code']}-{r.month}.pdf")
+    @app.get("/ops-reports/{rid}")
+    def ops_report_saved(rid: int, u=Depends(user), s=Depends(db)):
+        r = s.get(OpsReport, rid)
+        if not r: raise HTTPException(404, "not found")
+        get_b(s, u, r.building_id); return r.data
+    @app.post("/admin/run-monthly-reports")
+    def run_monthly_reports(month: str | None = None, u=Depends(user), s=Depends(db)):
+        """Run on the 1st-2nd of each month (cron). Idempotent: a building's month is snapshotted once and never overwritten."""
+        need(u, "admin")
+        if not month: t0 = MT.utcnow().date().replace(day=1) - dt.timedelta(days=1); month = f"{t0.year}-{t0.month:02d}"
+        check_month(month); made = 0
+        for (bid,) in s.query(Meter.building_id).distinct().all():
+            if s.query(OpsReport).filter_by(building_id=bid, month=month).first(): continue
+            b = s.get(Building, bid); data = compute_report(s, b, month)
+            if not data["kinds"]: continue
+            from sqlalchemy.exc import IntegrityError
+            try:
+                with s.begin_nested(): s.add(OpsReport(building_id=bid, month=month, data=data)); s.flush()
+            except IntegrityError: continue
+            made += 1
+            for x in org_users(s, b.org_id): notify(s, x.id, "ops_report", f"Operations report for {b.name}, {month} is ready.", f"building:{bid}", f"opsreport:{bid}:{month}:{x.id}")
+        log(s, u.email, "ops_reports.run", f"month:{month}", {"created": made}); s.commit(); return {"month": month, "created": made}
     # ---- calculators (Phase 2) ----
     from . import calculators as C
     class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""
