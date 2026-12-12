@@ -3,3 +3,6 @@ uvicorn
 sqlalchemy>=2
 httpx
 pytest
+reportlab
+qrcode[pil]
+pypdf

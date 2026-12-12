@@ -234,3 +234,31 @@ def test_ef_list_and_carbon_ui(c):
     assert r[0]["source"] == "test-sample" and r[0]["version"] == "s1"
     h = c.get("/ui").text
     assert "Carbon" in h and "/carbon/operational" in h and "/carbon/embodied" in h and "never netted" in h
+
+def test_certificate_pdf_and_qr(c):
+    from pypdf import PdfReader; import io
+    b, aid, cr = setup_app(c); o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content="zz", credit_ids=ids), headers=o).json()
+    c.post(f"/applications/{aid}/submit", headers=o); c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
+    for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 20), ("WA-001", 12)):
+        c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr[k]["id"], decision="Accepted", awarded_points=p), headers=asr)
+    c.post(f"/applications/{aid}/recommend", headers=asr)
+    num = c.post(f"/applications/{aid}/approve", headers=au).json()["certificate"]
+    r = c.get(f"/certificates/{num}/pdf", headers=o)
+    assert r.status_code == 200 and r.content[:5] == b"%PDF-"
+    text = PdfReader(io.BytesIO(r.content)).pages[0].extract_text()
+    assert "ABC Tower" in text and "Gold" in text and num in text and "SUSPENDED" not in text
+    sig = text.split("Integrity token:")[1].split()[0]
+    assert c.get(f"/verify/{num}", params={"sig": sig}).json()["integrity_token_matches"] is True
+    assert c.get(f"/verify/{num}", params={"sig": "0" * 32}).json()["integrity_token_matches"] is False
+    qr = c.get(f"/verify/{num}/qr.png"); assert qr.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(c.get("/certificates", headers=o).json()) == 1
+    c.post(f"/certificates/{num}/suspend", params={"reason": "audit"}, headers=au)
+    assert "SUSPENDED" in PdfReader(io.BytesIO(c.get(f"/certificates/{num}/pdf", headers=o).content)).pages[0].extract_text()
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival2"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r2@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.get(f"/certificates/{num}/pdf", headers=H("r2@x")).status_code == 404
+    assert c.get("/verify/NOPE/qr.png").status_code == 404

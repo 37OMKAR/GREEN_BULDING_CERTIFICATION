@@ -1,5 +1,5 @@
 import hashlib, json, pathlib
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel
 from .models import *
@@ -251,18 +251,49 @@ def create_app(db_url="sqlite:///./app.db"):
         c = Certificate(application_id=aid, rating=r["rating"], number=f"CERT-{dt.datetime.now().year}-{aid:05d}"); s.add(c)
         a.status = "Certificate issued"; log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
         return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
+    from . import certpdf as P
+    def cert_ctx(s, c):
+        a = s.get(Application, c.application_id); b = s.get(Building, a.building_id); v = s.get(FrameworkVersion, a.version_id)
+        fw = s.get(Framework, v.framework_id); org = s.get(Org, b.org_id)
+        return b, dict(number=c.number, building=b.name, building_code=b.code, owner=org.name, framework=fw.name, version=v.version,
+                       category=b.category, rating=c.rating, issued=c.issued.date().isoformat(), status=c.status, reason=c.reason)
+    @app.get("/certificates")
+    def list_certs(u=Depends(user), s=Depends(db)):
+        out = []
+        for c in s.query(Certificate).order_by(Certificate.id):
+            b, ctx = cert_ctx(s, c)
+            if u.role in ("owner", "consultant") and b.org_id != u.org_id: continue
+            out.append({"number": c.number, "building": b.name, "rating": c.rating, "status": c.status})
+        return out
+    @app.get("/certificates/{num}/pdf")
+    def cert_pdf(num: str, u=Depends(user), s=Depends(db)):
+        c = s.query(Certificate).filter_by(number=num).first()
+        if not c: raise HTTPException(404)
+        b, ctx = cert_ctx(s, c); own(s, u, b)
+        pdf, sig = P.build_pdf(ctx)
+        return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{num}.pdf"', "X-Content-Type-Options": "nosniff"})
+    @app.get("/verify/{num}/qr.png")
+    def cert_qr(num: str, s=Depends(db)):
+        c = s.query(Certificate).filter_by(number=num).first()
+        if not c: raise HTTPException(404)
+        b, ctx = cert_ctx(s, c)
+        return Response(P.qr_png(P.verify_url(num, P.sign(num, b.code, c.rating, ctx["issued"]))), media_type="image/png")
     @app.post("/certificates/{num}/suspend")
     def suspend(num: str, reason: str, u=Depends(user), s=Depends(db)):
         need(u, "authority"); c = s.query(Certificate).filter_by(number=num).first()
         if not c: raise HTTPException(404)
         c.status, c.reason = "Suspended", reason; log(s, u.email, "certificate.suspend", num, {"reason": reason}); s.commit(); return {"status": c.status}
     @app.get("/verify/{num}")  # public, no auth, no documents exposed
-    def verify(num: str, s=Depends(db)):
+    def verify(num: str, sig: str | None = None, s=Depends(db)):
         c = s.query(Certificate).filter_by(number=num).first()
         if not c: return {"valid": False}
-        a = s.get(Application, c.application_id); b = s.get(Building, a.building_id)
-        return {"valid": c.status == "Active", "status": c.status, "building": b.name, "building_id": b.code,
-                "rating": c.rating, "issued": c.issued.date().isoformat()}
+        b, ctx = cert_ctx(s, c)
+        out = {"valid": c.status == "Active", "status": c.status, "building": b.name, "building_id": b.code,
+               "rating": c.rating, "issued": ctx["issued"]}
+        if sig is not None:
+            import hmac as _h
+            out["integrity_token_matches"] = _h.compare_digest(sig, P.sign(num, b.code, c.rating, ctx["issued"]))
+        return out
 
     # ---- reports / audit ----
     @app.get("/reports/authority")
@@ -406,7 +437,6 @@ def create_app(db_url="sqlite:///./app.db"):
 
     # ---- attachments (photos / PDFs) ----
     from . import storage as ST
-    from fastapi.responses import Response
     class AttIn(BaseModel): building_id: int; entity: str; filename: str; content_base64: str
     @app.post("/attachments")
     def attach(a: AttIn, u=Depends(user), s=Depends(db)):

@@ -22,8 +22,8 @@ async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Author
  const j=await r.json().catch(()=>({}));if(!r.ok){alert(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail||j));return null}return j}
 async function login(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('u').value,password:$('pw').value})});
  const j=await r.json();if(!r.ok)return alert('Login failed');window.tok=j.token;go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon']].map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim,carb})[t]()}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['cert','Certificates']].map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb,cert})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -115,4 +115,10 @@ function addM(){if(!$('mq').value)return;matLines.push({name:$('mn').value||'mat
 function showM(){$('ml').innerHTML=matLines.map((l,i)=>`<div><small>${esc(l.name)} ${l.quantity} × ${l.factor_kg_per_unit} · ${esc(l.stage)} <a href="#" onclick="matLines.splice(${i},1);showM();return false">remove</a></small></div>`).join('')}
 async function runM(){const r=await api('/carbon/embodied','POST',{building_id:+bid,materials:matLines});if(!r)return;
  $('mres').innerHTML=`<p><b>Total ${r.total_tco2e.toFixed(1)} tCO2e</b><br>`+Object.entries(r.by_stage_tco2e).map(([k,v])=>`${esc(k)}: ${v.toFixed(1)}`).join(' · ')+`</p>`}
+// ---- certificates ----
+async function cert(){const cs=await api('/certificates')||[];
+ $('out').innerHTML='<h3>Certificates</h3>'+(cs.length?cs.map(c=>`<div class=card><b>${esc(c.number)}</b> ${esc(c.building)} <span class=tag>${esc(c.rating)}</span> <span class=tag>${esc(c.status)}</span><br>
+ <button onclick="pdf('${esc(c.number)}')">Download PDF</button> <a href="/verify/${encodeURIComponent(c.number)}" target=_blank>Public verification</a> · <a href="/verify/${encodeURIComponent(c.number)}/qr.png" target=_blank>QR</a></div>`).join(''):'<div class=card>No certificates issued yet.</div>')}
+async function pdf(n){const r=await fetch('/certificates/'+encodeURIComponent(n)+'/pdf',{headers:{'Authorization':'Bearer '+window.tok}});
+ if(!r.ok)return alert('Download failed');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank')}
 </script></body></html>
