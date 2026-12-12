@@ -4,6 +4,8 @@ from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel
 from .models import *
 from .scoring import score
+from .security import hash_pw, check_pw, make_token, read_token
+import os
 
 def create_app(db_url="sqlite:///./app.db"):
     app = FastAPI(title="Green Building Certification Platform")
@@ -14,9 +16,12 @@ def create_app(db_url="sqlite:///./app.db"):
         try: yield s
         finally: s.close()
 
-    def user(x_user: str = Header(...), s=Depends(db)):
-        u = s.query(User).filter_by(email=x_user).first()
-        if not u: raise HTTPException(401, "unknown user")
+    def user(authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
+        email = None
+        if authorization and authorization.startswith("Bearer "): email = read_token(authorization[7:])
+        elif x_user and os.environ.get("ALLOW_DEV_HEADER") == "1": email = x_user  # dev/test only
+        u = s.query(User).filter_by(email=email).first() if email else None
+        if not u: raise HTTPException(401, "authentication required")
         return u
 
     def need(u, *roles):
@@ -29,20 +34,26 @@ def create_app(db_url="sqlite:///./app.db"):
         if u.role in ("admin", "authority", "assessor"): return
         if building.org_id != u.org_id: raise HTTPException(404, "not found")
 
-    class OrgIn(BaseModel): name: str; type: str = "developer"
-    class UserIn(BaseModel): email: str; role: str; org_id: int
+    class OrgIn(BaseModel): name: str; type: str = "developer"; admin_password: str | None = None
+    class UserIn(BaseModel): email: str; role: str; org_id: int; password: str | None = None
+    class LoginIn(BaseModel): email: str; password: str
     @app.post("/bootstrap")  # prototype: create first admin
     def bootstrap(o: OrgIn, s=Depends(db)):
         if s.query(User).count(): raise HTTPException(409, "already bootstrapped")
         org = Org(name=o.name, type=o.type); s.add(org); s.flush()
-        s.add(User(email="admin@platform", role="admin", org_id=org.id)); s.commit(); return {"org_id": org.id}
+        s.add(User(email="admin@platform", role="admin", org_id=org.id, password_hash=hash_pw(o.admin_password) if o.admin_password else None)); s.commit(); return {"org_id": org.id}
+    @app.post("/login")
+    def login(i: LoginIn, s=Depends(db)):
+        u = s.query(User).filter_by(email=i.email).first()
+        if not u or not check_pw(i.password, u.password_hash): raise HTTPException(401, "invalid credentials")
+        log(s, u.email, "login", f"user:{u.id}"); s.commit(); return {"token": make_token(u.email), "role": u.role}
     @app.post("/orgs")
     def mk_org(o: OrgIn, u=Depends(user), s=Depends(db)):
         need(u, "admin"); org = Org(name=o.name, type=o.type); s.add(org); s.flush()
         log(s, u.email, "org.create", f"org:{org.id}"); s.commit(); return {"id": org.id}
     @app.post("/users")
     def mk_user(n: UserIn, u=Depends(user), s=Depends(db)):
-        need(u, "admin"); x = User(**n.model_dump()); s.add(x); s.flush()
+        need(u, "admin"); d = n.model_dump(); pw = d.pop("password"); x = User(**d, password_hash=hash_pw(pw) if pw else None); s.add(x); s.flush()
         log(s, u.email, "user.create", f"user:{x.id}"); s.commit(); return {"id": x.id}
 
     # ---- frameworks (FWK) ----

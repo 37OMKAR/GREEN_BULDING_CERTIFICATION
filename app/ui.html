@@ -3,12 +3,13 @@
 <style>body{font:15px system-ui;margin:0;background:#f4f7f5;color:#1d2b24}header{background:#1f6f4a;color:#fff;padding:12px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 header input{padding:6px;border-radius:6px;border:0}main{padding:16px;max-width:900px;margin:auto}.card{background:#fff;border-radius:10px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
 button{background:#1f6f4a;color:#fff;border:0;border-radius:6px;padding:7px 12px;margin:2px;cursor:pointer}small{color:#666}pre{white-space:pre-wrap}.tag{background:#e0efe7;border-radius:10px;padding:2px 8px;font-size:12px}</style></head>
-<body><header><b>GreenBuild</b><input id="u" placeholder="user email" value="admin@platform"><button onclick="load()">Sign in</button></header>
+<body><header><b>GreenBuild</b><input id="u" placeholder="email" value="admin@platform"><input id="pw" type="password" placeholder="password"><button onclick="login()">Sign in</button></header>
 <main><div id="out"></div></main>
 <script>
 const $=id=>document.getElementById(id);
-async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'X-User':$('u').value,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Authorization':'Bearer '+(window.tok||''),'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
  const j=await r.json().catch(()=>({}));if(!r.ok)alert(JSON.stringify(j.detail||j));return j}
+async function login(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('u').value,password:$('pw').value})});const j=await r.json();if(!r.ok)return alert('Login failed');window.tok=j.token;load()}
 async function load(){const bs=await api('/buildings'),as=await api('/applications');
  $('out').innerHTML='<h3>Buildings</h3>'+(Array.isArray(bs)?bs.map(b=>`<div class=card><b>${b.name}</b> <span class=tag>${b.code}</span> <small>${b.category} / ${b.stage}</small></div>`).join(''):'')
  +'<button onclick="newB()">+ Register building</button><h3>Applications</h3>'

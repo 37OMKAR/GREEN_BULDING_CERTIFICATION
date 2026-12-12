@@ -37,11 +37,17 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] pytest suite covering end-to-end happy path and rule violations (3 tests passing)
 - [x] Commit + push after each milestone (rule: push after every work step so mobile can continue)
 
+### Milestone 3: Phase 2 calculators (PRD §9)
+- [ ] Calculation engine with units, boundaries, version and source stored per result
+- [ ] EUI, renewable share, water intensity/reuse, waste diversion, green cover
+- [ ] Carbon: versioned emission factors, scope 1/2, gross vs offsets reported separately
+
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
 - [x] Basic web UI at `/ui` (mobile-friendly single page, done)
 - [x] Draft framework credit editing (published stays immutable)
-- [ ] Next: real auth/MFA/SSO, object storage, PDF/QR generation, notifications, fees (OPEN), Phase 2+ modules
+- [x] Real auth: PBKDF2 passwords, signed expiring bearer tokens, `/login`; `X-User` header only if `ALLOW_DEV_HEADER=1` (tests). Set `APP_SECRET` in production
+- [ ] Still open: MFA, SSO, token refresh/revocation, rate limiting/MFA/SSO, object storage, PDF/QR generation, notifications, fees (OPEN), Phase 2+ modules
 
 ## Progress log
 | Date | Step | Result |
@@ -51,3 +57,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Push fixed: remote repo uses SHA-256, so local repo was recreated as SHA-256 | Pushed to `origin/claude/gallant-shannon-otwrcn` |
 | 2026-12-12 | Web UI `/ui` + list/detail endpoints, 4 tests pass | Pushed |
 | 2026-12-12 | Draft credit editing, 5 tests | Pushed |
+| 2026-12-12 | Real auth (login, tokens, hashed passwords), 6 tests | Pushed |

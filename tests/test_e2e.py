@@ -1,4 +1,5 @@
-import json, pathlib, pytest
+import json, os, pathlib, pytest
+os.environ["ALLOW_DEV_HEADER"] = "1"
 from fastapi.testclient import TestClient
 from app.main import create_app
 
@@ -95,3 +96,14 @@ def test_draft_edit(c):
     cid = c.get(f"/framework-versions/{v2}", headers=a).json()["credits"][1]["id"]
     assert c.put(f"/framework-versions/{v2}/credits/{cid}", json={"max_points": 25}, headers=a).status_code == 200
     assert c.get(f"/framework-versions/{v2}", headers=a).json()["credits"][1]["max_points"] == 25
+
+def test_real_auth(c, monkeypatch):
+    a = H("admin@platform")
+    org = c.post("/orgs", json={"name": "Pw Org"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "pw@x", "role": "owner", "org_id": org, "password": "s3cret!"}, headers=a)
+    monkeypatch.delenv("ALLOW_DEV_HEADER")
+    assert c.get("/buildings", headers=H("pw@x")).status_code == 401      # header no longer trusted
+    assert c.post("/login", json={"email": "pw@x", "password": "bad"}).status_code == 401
+    tok = c.post("/login", json={"email": "pw@x", "password": "s3cret!"}).json()["token"]
+    assert c.get("/buildings", headers={"Authorization": "Bearer " + tok}).status_code == 200
+    assert c.get("/buildings", headers={"Authorization": "Bearer " + tok + "x"}).status_code == 401
