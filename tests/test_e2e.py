@@ -323,3 +323,44 @@ def test_expired_status_and_no_expiry(c, monkeypatch):
     num2 = issue_cert(c, None)
     v2 = c.get(f"/verify/{num2}").json()
     assert v2["valid_until"] is None and v2["valid"] is True
+
+def test_recertification(c, monkeypatch):
+    import app.main as M
+    o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
+    num = issue_cert(c, 3)
+    assert c.post(f"/certificates/{num}/recertify", json={}, headers=o).status_code == 409           # too early
+    real = _dt.date; until = real.fromisoformat(c.get(f"/verify/{num}").json()["valid_until"])
+    near = until - _dt.timedelta(days=60)
+    class FakeDate(real):
+        @classmethod
+        def today(cls): return near
+    monkeypatch.setattr(M.dt, "date", FakeDate)
+    assert c.post(f"/certificates/{num}/recertify", json={}, headers=H("asr@cb")).status_code == 403   # role
+    r = c.post(f"/certificates/{num}/recertify", json={}, headers=o).json()
+    assert r["carried_evidence"] == 1 and r["dropped_credit_codes"] == []
+    assert c.post(f"/certificates/{num}/recertify", json={}, headers=o).status_code == 409           # duplicate
+    aid = r["application_id"]
+    ev = c.get(f"/applications/{aid}/evidence", headers=o).json()
+    assert ev[0]["status"] == "Pending verification" and ev[0]["carried_from_id"] and len(ev[0]["credit_ids"]) == 4
+    d = c.get(f"/applications/{aid}", headers=o).json()
+    assert {x["code"]: x["claimed"] for x in d["credits"]}["EN-001"] == 20 and all(x["decision"] == "Pending" for x in d["credits"])
+    # carried data is NOT auto-accepted: approval path still needs assessor verification
+    assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
+    c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    c.post(f"/evidence/{ev[0]['id']}/status", params={"status": "Accepted"}, headers=asr)
+    for x in d["credits"]:
+        c.post(f"/applications/{aid}/decisions", json=dict(credit_id=x["credit_id"], decision="Accepted", awarded_points=x["claimed"]), headers=asr)
+    c.post(f"/applications/{aid}/recommend", headers=asr)
+    new = c.post(f"/applications/{aid}/approve", headers=au).json()["certificate"]
+    old = c.get(f"/verify/{num}").json()
+    assert old["status"] == "Superseded" and old["valid"] is False and old["superseded_by"] == new
+    assert c.get(f"/verify/{new}").json()["valid"] is True
+    assert c.post(f"/certificates/{num}/recertify", json={}, headers=o).status_code == 409           # superseded cannot recertify
+    assert c.post("/certificates/NOPE/recertify", json={}, headers=o).status_code == 404
+
+def test_recert_no_expiry_and_other_org(c):
+    num = issue_cert(c, None)
+    assert c.post(f"/certificates/{num}/recertify", json={}, headers=H("own@abc")).status_code == 409
+    a = H("admin@platform"); org = c.post("/orgs", json={"name": "Rival3"}, headers=a).json()["id"]
+    c.post("/users", json={"email": "r3@x", "role": "owner", "org_id": org}, headers=a)
+    assert c.post(f"/certificates/{num}/recertify", json={}, headers=H("r3@x")).status_code == 404

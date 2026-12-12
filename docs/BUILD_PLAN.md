@@ -53,7 +53,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] Certificate PDF (reportlab) with QR to `/verify/{num}?sig=`, HMAC integrity token, status watermark when suspended; `/certificates`, `/certificates/{n}/pdf`, `/verify/{n}/qr.png`; UI Certificates tab. Set `PUBLIC_BASE_URL` and `APP_SECRET` in production (QR links use it)
 - [x] Validity: framework `validity_years` (optional; none = no expiry), `valid_until` set at issue, effective status `Expired` computed on read (verify page, list, PDF)
 - [x] Recertification reminders at 180/90/30 days + expiry notice via `POST /admin/run-reminders` (admin; optional `today` for testing), deduplicated per user/stage; `/notifications` + mark-read; UI Notifications tab
-- [ ] Reminders follow-ups: schedule the job (cron/worker, daily), email delivery, in-app unread badge, renewal application flow
+- [x] Recertification (`POST /certificates/{n}/recertify`): opens 180 days before expiry or after expiry; blocks suspended/superseded/no-expiry/duplicate; optional newer published version of same framework (credits matched by code, dropped codes reported); evidence carried as 'Pending verification' (never auto-accepted), claims carried but decisions reset; on approval old cert becomes `Superseded` and verify page shows `superseded_by`; `GET /applications/{id}/evidence`; UI button on Certificates tab
+- [ ] Reminders follow-ups: schedule the job (cron/worker, daily), email delivery, in-app unread badge
 - [ ] Cert follow-ups: true digital signature (PKI), revocation list
 - [ ] M3 open: none blocking; see Backlog (needs factor admin screen), embodied carbon UI
 
@@ -82,3 +83,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Carbon UI screens, 17 tests | Pushed |
 | 2026-12-12 | PDF certificates + QR + integrity token, 18 tests | Pushed |
 | 2026-12-12 | Certificate validity + expiry status + reminders + notifications, 20 tests | Pushed |
+| 2026-12-12 | Recertification application flow, 22 tests | Pushed |

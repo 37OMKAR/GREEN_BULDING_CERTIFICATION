@@ -47,6 +47,7 @@ class Application(Base):
     version_id = Column(Integer, ForeignKey("framework_versions.id"))
     applicant_id = Column(Integer, ForeignKey("users.id")); assessor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     status = Column(String, default="Draft"); created = Column(DateTime, default=now)
+    previous_cert_number = Column(String, nullable=True)  # set for recertification applications
     assessments = relationship("Assessment", cascade="all")
 
 class Assessment(Base):  # per-credit claim + assessor decision
@@ -63,6 +64,7 @@ class Evidence(Base):
     status = Column(String, default="Uploaded")
     versions = relationship("EvidenceVersion", cascade="all", order_by="EvidenceVersion.id")
     credit_ids = Column(JSON, default=list)
+    carried_from_id = Column(Integer, nullable=True)  # evidence id in the previous application
 
 class EvidenceVersion(Base):
     __tablename__ = "evidence_versions"

@@ -254,6 +254,9 @@ def create_app(db_url="sqlite:///./app.db"):
             try: until = today.replace(year=today.year + v.validity_years).isoformat()
             except ValueError: until = today.replace(year=today.year + v.validity_years, day=28).isoformat()
         c = Certificate(valid_until=until, application_id=aid, rating=r["rating"], number=f"CERT-{dt.datetime.now().year}-{aid:05d}"); s.add(c)
+        if a.previous_cert_number:
+            old = s.query(Certificate).filter_by(number=a.previous_cert_number).first()
+            if old and old.status == "Active": old.status, old.reason = "Superseded", f"replaced by {c.number}"
         a.status = "Certificate issued"; log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
         return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
     from . import certpdf as P
@@ -287,6 +290,54 @@ def create_app(db_url="sqlite:///./app.db"):
         if not c: raise HTTPException(404)
         b, ctx = cert_ctx(s, c)
         return Response(P.qr_png(P.verify_url(num, P.sign(num, b.code, c.rating, ctx["issued"]))), media_type="image/png")
+    @app.get("/applications/{aid}/evidence")
+    def list_ev(aid: int, u=Depends(user), s=Depends(db)):
+        a = get_app(s, aid); own(s, u, s.get(Building, a.building_id))
+        return [{"id": e.id, "title": e.title, "status": e.status, "basis": e.basis, "credit_ids": e.credit_ids, "versions": len(e.versions),
+                 "carried_from_id": e.carried_from_id} for e in s.query(Evidence).filter_by(application_id=aid).order_by(Evidence.id)]
+    class RecertIn(BaseModel): version_id: int | None = None
+    @app.post("/certificates/{num}/recertify")
+    def recertify(num: str, r: RecertIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); c = s.query(Certificate).filter_by(number=num).first()
+        if not c: raise HTTPException(404)
+        old_app = s.get(Application, c.application_id); b = s.get(Building, old_app.building_id); own(s, u, b)
+        st = eff_status(c)
+        if st not in ("Active", "Expired"): raise HTTPException(409, f"certificate is {st}; recertification not available")
+        if st == "Active":
+            if not c.valid_until: raise HTTPException(409, "certificate has no expiry; recertification not needed")
+            left = (dt.date.fromisoformat(c.valid_until) - dt.date.today()).days
+            if left > 180: raise HTTPException(409, f"recertification opens 180 days before expiry ({left} days left)")
+        if s.query(Application).filter(Application.previous_cert_number == num, Application.status.notin_(("Rejected", "Withdrawn"))).first():
+            raise HTTPException(409, "a recertification application already exists for this certificate")
+        old_v = s.get(FrameworkVersion, old_app.version_id); new_v = old_v
+        if r.version_id and r.version_id != old_v.id:
+            new_v = s.get(FrameworkVersion, r.version_id)
+            if not new_v or not new_v.published or new_v.framework_id != old_v.framework_id: raise HTTPException(422, "version must be a published version of the same framework")
+            if b.category not in new_v.building_types: raise HTTPException(422, "version not applicable to building category")
+        a = Application(building_id=b.id, version_id=new_v.id, applicant_id=u.id, previous_cert_number=num); s.add(a); s.flush()
+        old_codes = {cr.id: cr.code for cr in old_v.credits}; new_by_code = {cr.code: cr for cr in new_v.credits}
+        old_claims = {x.credit_id: x.claimed_points for x in old_app.assessments}
+        for cr in new_v.credits:
+            prev = next((oid for oid, code in old_codes.items() if code == cr.code), None)
+            claim = min(old_claims.get(prev, 0) or 0, cr.max_points) if prev else 0   # carried claims are capped by the new max
+            s.add(Assessment(application_id=a.id, credit_id=cr.id, claimed_points=claim, decision="Pending"))
+        carried, dropped = 0, []
+        for ev in s.query(Evidence).filter_by(application_id=old_app.id):
+            if ev.status in ("Rejected", "Superseded"): continue
+            ids = []
+            for cid in ev.credit_ids or []:
+                code = old_codes.get(cid)
+                if code in new_by_code: ids.append(new_by_code[code].id)
+                elif code: dropped.append(code)
+            ne = Evidence(application_id=a.id, title=ev.title, basis=ev.basis, status="Pending verification", credit_ids=ids, carried_from_id=ev.id)
+            s.add(ne); s.flush()
+            for vv in ev.versions:
+                s.add(EvidenceVersion(evidence_id=ne.id, sha256=vv.sha256, filename=vv.filename, reason=f"carried over from {num}", uploaded_by=u.id))
+            carried += 1
+        log(s, u.email, "application.recertify", f"app:{a.id}", {"from": num, "carried_evidence": carried}); s.commit()
+        return {"application_id": a.id, "version_id": new_v.id, "carried_evidence": carried, "dropped_credit_codes": sorted(set(dropped)),
+                "note": "carried evidence is Pending verification and must be re-verified; claims are carried but not accepted"}
+
     REMIND_DAYS = (180, 90, 30)
     def notify(s, user_id, kind, message, ref, dedupe):
         if s.query(Notification).filter_by(dedupe=dedupe).first(): return False
@@ -331,6 +382,10 @@ def create_app(db_url="sqlite:///./app.db"):
         st = eff_status(c)
         out = {"valid": st == "Active", "status": st, "building": b.name, "building_id": b.code,
                "rating": c.rating, "issued": ctx["issued"], "valid_until": c.valid_until}
+        nxt = s.query(Application).filter_by(previous_cert_number=num).first()
+        if nxt:
+            nc = s.query(Certificate).filter_by(application_id=nxt.id).first()
+            if nc and c.status == "Superseded": out["superseded_by"] = nc.number
         if sig is not None:
             import hmac as _h
             out["integrity_token_matches"] = _h.compare_digest(sig, P.sign(num, b.code, c.rating, ctx["issued"]))
