@@ -119,6 +119,20 @@ class NonConformance(Base):
     due = Column(String); status = Column(String, default="Open")  # Open, Action taken, Verified closed
     closure_evidence_sha256 = Column(String, nullable=True)
 
+class SiteBoundary(Base):  # append-only versions
+    __tablename__ = "site_boundaries"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
+    ring = Column(JSON); area_m2 = Column(Float); created = Column(DateTime, default=now); by = Column(String)
+
+class ClimateIndicator(Base):
+    __tablename__ = "climate_indicators"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
+    hazard = Column(String)  # flood, heat, cyclone, coastal, landslide, water_stress, air_quality, biodiversity
+    level = Column(String)  # low, moderate, high, very_high
+    evidence_type = Column(String)  # observed, historical, modelled, projected, professional
+    source = Column(String); source_date = Column(String); resolution = Column(String); notes = Column(Text)
+    by = Column(String); created = Column(DateTime, default=now)
+
 def make_session(url="sqlite:///./app.db"):
     kw = {"connect_args": {"check_same_thread": False}}
     if url.endswith(":memory:"):

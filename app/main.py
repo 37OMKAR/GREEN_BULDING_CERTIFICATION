@@ -347,6 +347,59 @@ def create_app(db_url="sqlite:///./app.db"):
                          inputs=i.model_dump(), method="normalised baseline minus actual", period=f"{i.baseline_year}->{i.reporting_year}"))
         log(s, u.email, "energy.savings", f"building:{b.id}"); s.commit(); return r
 
+    # ---- GIS and climate screening ----
+    from . import geo as G
+    class BoundaryIn(BaseModel): ring: list[list[float]]
+    @app.post("/buildings/{bid}/boundary")
+    def boundary(bid: int, p: BoundaryIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        try:
+            ring = G.parse_ring(p.ring)
+            if G.self_intersects(ring): raise G.GeoError("polygon edges cross each other")
+            area = G.area_m2(ring)
+            if area < 1: raise G.GeoError("polygon area is effectively zero")
+        except G.GeoError as e: raise HTTPException(422, str(e))
+        lat, lon = G.centroid(ring); warn = []
+        if not G.point_in_ring(b.lon, b.lat, ring): warn.append("registered building coordinates fall outside the boundary")
+        s.add(SiteBoundary(building_id=bid, ring=ring, area_m2=area, by=u.email))
+        log(s, u.email, "boundary.set", f"building:{bid}", {"area_m2": round(area, 1)}); s.commit()
+        return {"area_m2": round(area, 1), "centroid": {"lat": lat, "lon": lon}, "warnings": warn}
+    HAZARDS = {"flood", "heat", "cyclone", "coastal", "landslide", "water_stress", "air_quality", "biodiversity"}
+    LEVELS = ("low", "moderate", "high", "very_high")
+    TYPES = ("observed", "historical", "modelled", "projected", "professional")
+    class ClimIn(BaseModel):
+        hazard: str; level: str; evidence_type: str; source: str; source_date: str; resolution: str = ""; notes: str = ""
+    @app.post("/buildings/{bid}/climate")
+    def add_clim(bid: int, c: ClimIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "assessor"); b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        if c.hazard not in HAZARDS: raise HTTPException(422, f"hazard must be one of {sorted(HAZARDS)}")
+        if c.level not in LEVELS: raise HTTPException(422, f"level must be one of {LEVELS}")
+        if c.evidence_type not in TYPES: raise HTTPException(422, f"evidence_type must be one of {TYPES}")
+        if not c.source.strip(): raise HTTPException(422, "source is required: indicators must be traceable")
+        x = ClimateIndicator(building_id=bid, by=u.email, **c.model_dump()); s.add(x); s.flush()
+        log(s, u.email, "climate.add", f"indicator:{x.id}"); s.commit(); return {"id": x.id}
+    @app.get("/buildings/{bid}/climate-profile")
+    def profile(bid: int, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        rows = s.query(ClimateIndicator).filter_by(building_id=bid).order_by(ClimateIndicator.id).all()
+        out = {}
+        for h in sorted(HAZARDS):
+            mine = [r for r in rows if r.hazard == h]
+            if not mine: out[h] = {"status": "requires assessment", "indicators": []}; continue
+            out[h] = {"status": "assessed", "indicators": [{"level": r.level, "evidence_type": r.evidence_type, "source": r.source,
+                      "source_date": r.source_date, "resolution": r.resolution} for r in mine],
+                      "highest_level": max((r.level for r in mine), key=LEVELS.index),
+                      "note": "indicators of different evidence types are shown separately, never averaged"}
+        bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first()
+        return {"building": b.code, "site_area_m2": round(bnd.area_m2, 1) if bnd else None, "hazards": out,
+                "disclaimer": "Screening only; supplements, and does not replace, engineering assessment and framework criteria."}
+
     # ---- site inspection and non-conformance (construction monitoring) ----
     class InspIn(BaseModel): building_id: int; notes: str; lat: float; lon: float; photo_content: str | None = None
     @app.post("/inspections")

@@ -164,3 +164,33 @@ def test_energy_endpoint(c):
     r = c.post("/energy/savings", json=body, headers=o).json()
     assert r["savings_kwh"] == 50000 and "estimated" in r["status"]
     assert c.post("/energy/savings", json=dict(body, reporting_year="FY24"), headers=o).status_code == 422
+
+from app import geo as GE
+
+def test_geo_math():
+    sq = GE.parse_ring([[72.870, 19.070], [72.871, 19.070], [72.871, 19.071], [72.870, 19.071]])
+    assert sq[0] == sq[-1]
+    assert 11000 < GE.area_m2(sq) < 12500          # ~0.001 deg square near 19N is about 111m x 105m
+    assert GE.point_in_ring(72.8705, 19.0705, sq) and not GE.point_in_ring(72.9, 19.0, sq)
+    bow = GE.parse_ring([[0, 0], [1, 1], [1, 0], [0, 1]])
+    assert GE.self_intersects(bow) and not GE.self_intersects(sq)
+    with pytest.raises(GE.GeoError): GE.parse_ring([[0, 0], [1, 1]])
+    with pytest.raises(GE.GeoError): GE.parse_ring([[200, 0], [1, 1], [2, 2]])
+
+def test_gis_endpoints(c):
+    b, aid, cr = setup_app(c); o = H("own@abc"); bid = b["id"]
+    ring = [[72.866, 19.066], [72.874, 19.066], [72.874, 19.074], [72.866, 19.074]]
+    r = c.post(f"/buildings/{bid}/boundary", json={"ring": ring}, headers=o).json()
+    assert r["area_m2"] > 100000 and r["warnings"] == []
+    far = [[10, 10], [10.001, 10], [10.001, 10.001], [10, 10.001]]
+    assert c.post(f"/buildings/{bid}/boundary", json={"ring": far}, headers=o).json()["warnings"]
+    assert c.post(f"/buildings/{bid}/boundary", json={"ring": [[0, 0], [1, 1], [1, 0], [0, 1]]}, headers=o).status_code == 422
+    ind = dict(hazard="flood", level="moderate", evidence_type="modelled", source="Sample flood layer (test)", source_date="2025-01-01")
+    assert c.post(f"/buildings/{bid}/climate", json=ind, headers=o).status_code == 200
+    c.post(f"/buildings/{bid}/climate", json=dict(ind, level="high", evidence_type="historical", source="Event records (test)"), headers=o)
+    assert c.post(f"/buildings/{bid}/climate", json=dict(ind, source=" "), headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/climate", json=dict(ind, evidence_type="guess"), headers=o).status_code == 422
+    p = c.get(f"/buildings/{bid}/climate-profile", headers=o).json()
+    assert p["hazards"]["flood"]["highest_level"] == "high" and len(p["hazards"]["flood"]["indicators"]) == 2
+    assert p["hazards"]["heat"]["status"] == "requires assessment"
+    assert c.get(f"/buildings/{bid}/climate-profile", headers=H("asr@cb")).status_code == 200
