@@ -303,6 +303,10 @@ def create_app(db_url="sqlite:///./app.db"):
     def mk_ef(e: EFIn, u=Depends(user), s=Depends(db)):
         need(u, "admin"); x = EmissionFactor(**e.model_dump()); s.add(x); s.flush()
         log(s, u.email, "ef.create", f"ef:{x.id}"); s.commit(); return {"id": x.id}
+    @app.get("/emission-factors")
+    def list_ef(u=Depends(user), s=Depends(db)):
+        return [{"id": e.id, "activity": e.activity, "unit": e.unit, "kg_co2e_per_unit": e.kg_co2e_per_unit, "source": e.source,
+                 "version": e.version, "year": e.year, "region": e.region, "gwp_basis": e.gwp_basis} for e in s.query(EmissionFactor).order_by(EmissionFactor.id)]
     class GhgLine(BaseModel): factor_id: int; quantity: float; scope: int
     class GhgIn(BaseModel): building_id: int; lines: list[GhgLine]; reductions_tco2e: float = 0; offsets_tco2e: float = 0; period: str = ""
     @app.post("/carbon/operational")

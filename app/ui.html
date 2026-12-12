@@ -22,8 +22,8 @@ async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Author
  const j=await r.json().catch(()=>({}));if(!r.ok){alert(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail||j));return null}return j}
 async function login(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('u').value,password:$('pw').value})});
  const j=await r.json();if(!r.ok)return alert('Login failed');window.tok=j.token;go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate']].map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim})[t]()}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon']].map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -89,4 +89,30 @@ async function clim(){const pick=await buildingPicker();const p=await api(`/buil
  <label>Source (required)</label><input id=src style="width:95%"><label>Source date</label><input id=sd type=date><br><button onclick="addClim()">Add</button></div>
  <small>${esc(p.disclaimer)}</small>`}
 async function addClim(){const r=await api(`/buildings/${bid}/climate`,'POST',{hazard:$('h').value,level:$('lv').value,evidence_type:$('et').value,source:$('src').value,source_date:$('sd').value});if(r)clim()}
+// ---- carbon ----
+let ghgLines=[],matLines=[],efs=[];
+async function carb(){const pick=await buildingPicker();efs=await api('/emission-factors')||[];
+ $('out').innerHTML=pick+`<div class=card><b>Emission factors</b> <small>(version-controlled; source required)</small>
+ ${efs.length?efs.map(e=>`<div><small>#${e.id} ${esc(e.activity)}: ${e.kg_co2e_per_unit} kgCO2e/${esc(e.unit)} · ${esc(e.source)} · v${esc(e.version)} · ${e.year} · ${esc(e.region)} · ${esc(e.gwp_basis)}</small></div>`).join(''):'<small>None yet.</small>'}
+ <details><summary>Add factor (admin)</summary><input id=efa placeholder="activity e.g. grid_electricity"><input id=efu placeholder="unit e.g. kWh" size=8><input id=efv type=number step=any placeholder="kgCO2e/unit" size=10>
+ <input id=efs placeholder="source (required)"><input id=efver placeholder="version" size=8><input id=efy type=number placeholder="year" size=6><button onclick="addEF()">Save factor</button></details></div>
+ <div class=card><b>Operational carbon</b> <small>(Scope 1/2/3)</small><div id=gl></div>
+ <select id=gf>${efs.map(e=>`<option value=${e.id}>#${e.id} ${esc(e.activity)} (${esc(e.unit)})</option>`).join('')}</select>
+ <input id=gq type=number step=any placeholder=quantity size=10><select id=gs><option>1</option><option selected>2</option><option>3</option></select><button onclick="addG()">Add line</button>
+ <label>Reductions tCO2e / Offsets tCO2e <small>(reported separately, never netted from gross)</small></label><input id=gr type=number step=any value=0 size=8><input id=go type=number step=any value=0 size=8>
+ <br><button onclick="runG()">Calculate</button><div id=gres></div></div>
+ <div class=card><b>Embodied carbon</b> <small>(by life-cycle stage)</small><div id=ml></div>
+ <input id=mn placeholder=material size=12><input id=mq type=number step=any placeholder=quantity size=9><input id=mf type=number step=any placeholder="kgCO2e/unit" size=10>
+ <select id=mst><option>A1-A3</option><option>A4</option><option>A5</option><option>B</option><option>C</option><option>D</option></select><button onclick="addM()">Add</button>
+ <br><button onclick="runM()">Calculate</button><div id=mres></div></div>`;showG();showM()}
+async function addEF(){const r=await api('/emission-factors','POST',{activity:$('efa').value,unit:$('efu').value,kg_co2e_per_unit:+$('efv').value,source:$('efs').value,version:$('efver').value,year:+$('efy').value});if(r)carb()}
+function addG(){if(!$('gq').value)return;ghgLines.push({factor_id:+$('gf').value,quantity:+$('gq').value,scope:+$('gs').value});showG()}
+function showG(){$('gl').innerHTML=ghgLines.map((l,i)=>`<div><small>factor #${l.factor_id} × ${l.quantity} · scope ${l.scope} <a href="#" onclick="ghgLines.splice(${i},1);showG();return false">remove</a></small></div>`).join('')}
+async function runG(){const r=await api('/carbon/operational','POST',{building_id:+bid,lines:ghgLines,reductions_tco2e:+$('gr').value,offsets_tco2e:+$('go').value});if(!r)return;
+ $('gres').innerHTML=`<p><b>Gross ${r.gross_tco2e.toFixed(1)} tCO2e</b><br>`+Object.entries(r.by_scope).map(([k,v])=>`${esc(k)}: ${v.toFixed(1)}`).join(' · ')
+ +`<br>Reductions: ${r.reductions_tco2e} · Offsets (separate): ${r.offsets_tco2e}<br><small>${esc(r.note)}</small></p>`}
+function addM(){if(!$('mq').value)return;matLines.push({name:$('mn').value||'material',quantity:+$('mq').value,factor_kg_per_unit:+$('mf').value,stage:$('mst').value});showM()}
+function showM(){$('ml').innerHTML=matLines.map((l,i)=>`<div><small>${esc(l.name)} ${l.quantity} × ${l.factor_kg_per_unit} · ${esc(l.stage)} <a href="#" onclick="matLines.splice(${i},1);showM();return false">remove</a></small></div>`).join('')}
+async function runM(){const r=await api('/carbon/embodied','POST',{building_id:+bid,materials:matLines});if(!r)return;
+ $('mres').innerHTML=`<p><b>Total ${r.total_tco2e.toFixed(1)} tCO2e</b><br>`+Object.entries(r.by_stage_tco2e).map(([k,v])=>`${esc(k)}: ${v.toFixed(1)}`).join(' · ')+`</p>`}
 </script></body></html>

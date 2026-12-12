@@ -226,3 +226,11 @@ def test_attachments(c):
 def test_ui_photo_upload_wired(c):
     h = c.get("/ui").text
     assert 'type=file' in h and "/attachments" in h and "FileReader" in h
+
+def test_ef_list_and_carbon_ui(c):
+    a = H("admin@platform")
+    c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.7, source="test-sample", version="s1", year=2025), headers=a)
+    r = c.get("/emission-factors", headers=H("own@abc")).json()
+    assert r[0]["source"] == "test-sample" and r[0]["version"] == "s1"
+    h = c.get("/ui").text
+    assert "Carbon" in h and "/carbon/operational" in h and "/carbon/embodied" in h and "never netted" in h

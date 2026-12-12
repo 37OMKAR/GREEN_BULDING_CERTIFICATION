@@ -49,7 +49,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] UI tabs: Dashboard, Calculators (+energy savings, stored results), Inspections (GPS button, non-conformances), Climate (profile + add indicator); output HTML-escaped
 - [x] Attachment storage: base64 upload, magic-byte type check (JPEG/PNG/WebP/PDF), 10 MB cap (`MAX_UPLOAD_BYTES`), content-addressed files in `UPLOAD_DIR` (default `uploads/`, gitignored), tenant-checked download, nosniff header; UI photo capture on Inspections
 - [ ] Storage prod note: swap local disk for object storage (S3-compatible) and add virus scanning (EVD-002)
-- [ ] M3 open: carbon UI (needs factor admin screen), embodied carbon UI
+- [x] Carbon UI tab: factor list + admin add form, operational lines (scope 1/2/3) with gross/reductions/offsets shown separately, embodied carbon by life-cycle stage; `GET /emission-factors`
+- [ ] M3 open: none blocking; see Backlog (needs factor admin screen), embodied carbon UI
 
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
@@ -73,3 +74,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | GIS boundary + climate screening, 13 tests | Pushed |
 | 2026-12-12 | UI screens for calculators, inspections, climate, 14 tests | Pushed |
 | 2026-12-12 | Photo/attachment storage + UI upload, 16 tests | Pushed |
+| 2026-12-12 | Carbon UI screens, 17 tests | Pushed |
