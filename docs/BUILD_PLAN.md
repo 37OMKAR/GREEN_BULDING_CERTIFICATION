@@ -46,7 +46,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] Energy baseline normalisation (`/energy/savings`): weighted drivers (area, occupancy, hours, weather), fixed-load share, labelled as estimated
 - [x] GIS: site boundary polygon (validation, self-intersection, area, centroid, coordinate-in-boundary warning)
 - [x] Climate screening: indicators with evidence type (observed/historical/modelled/projected/professional), mandatory source, per-hazard profile, 'requires assessment' when no data. No live external datasets yet (needs approved data sources)
-- [ ] M3 open: UI screens for calculators/inspections, photo storage
+- [x] UI tabs: Dashboard, Calculators (+energy savings, stored results), Inspections (GPS button, non-conformances), Climate (profile + add indicator); output HTML-escaped
+- [ ] M3 open: photo storage, carbon UI (needs factor admin screen), embodied carbon UI
 
 ### Backlog (not started)
 - [ ] Known gaps: draft framework editing (501), evidence-status role checks on all paths, SLA timers, fee mgmt
@@ -68,3 +69,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | Embodied carbon endpoint + inspections + non-conformances, 9 tests | Pushed |
 | 2026-12-12 | Energy baseline normalisation + endpoint, 11 tests | Pushed |
 | 2026-12-12 | GIS boundary + climate screening, 13 tests | Pushed |
+| 2026-12-12 | UI screens for calculators, inspections, climate, 14 tests | Pushed |

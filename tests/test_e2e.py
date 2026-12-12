@@ -194,3 +194,9 @@ def test_gis_endpoints(c):
     assert p["hazards"]["flood"]["highest_level"] == "high" and len(p["hazards"]["flood"]["indicators"]) == 2
     assert p["hazards"]["heat"]["status"] == "requires assessment"
     assert c.get(f"/buildings/{bid}/climate-profile", headers=H("asr@cb")).status_code == 200
+
+def test_ui_has_all_screens(c):
+    h = c.get("/ui").text
+    for k in ("Calculators", "Inspections", "Climate", "const esc=", "/energy/savings", "climate-profile", "/non-conformances"):
+        assert k in h
+    assert "X-User" not in h   # UI uses bearer tokens only

@@ -1,28 +1,88 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GreenBuild</title>
-<style>body{font:15px system-ui;margin:0;background:#f4f7f5;color:#1d2b24}header{background:#1f6f4a;color:#fff;padding:12px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-header input{padding:6px;border-radius:6px;border:0}main{padding:16px;max-width:900px;margin:auto}.card{background:#fff;border-radius:10px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
-button{background:#1f6f4a;color:#fff;border:0;border-radius:6px;padding:7px 12px;margin:2px;cursor:pointer}small{color:#666}pre{white-space:pre-wrap}.tag{background:#e0efe7;border-radius:10px;padding:2px 8px;font-size:12px}</style></head>
-<body><header><b>GreenBuild</b><input id="u" placeholder="email" value="admin@platform"><input id="pw" type="password" placeholder="password"><button onclick="login()">Sign in</button></header>
-<main><div id="out"></div></main>
+<style>
+body{font:15px system-ui;margin:0;background:#f4f7f5;color:#1d2b24}
+header{background:#1f6f4a;color:#fff;padding:10px 14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+header input{padding:6px;border-radius:6px;border:0;max-width:160px}
+nav{display:flex;gap:4px;padding:8px 14px;background:#e3eee8;flex-wrap:wrap}
+nav button{background:#fff;color:#1f6f4a;border:1px solid #1f6f4a}nav button.on{background:#1f6f4a;color:#fff}
+main{padding:14px;max-width:900px;margin:auto}.card{background:#fff;border-radius:10px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
+button{background:#1f6f4a;color:#fff;border:0;border-radius:6px;padding:7px 12px;margin:2px;cursor:pointer}
+input,select,textarea{padding:7px;border:1px solid #bbb;border-radius:6px;margin:2px;font:inherit;max-width:100%}
+small{color:#666}.tag{background:#e0efe7;border-radius:10px;padding:2px 8px;font-size:12px}.warn{background:#fff3cd}
+.high,.very_high{background:#f8d7da}.moderate{background:#fff3cd}.low{background:#d9f0e0}label{display:block;margin-top:6px;font-size:13px;color:#444}
+</style></head><body>
+<header><b>GreenBuild</b><input id="u" placeholder="email" value="admin@platform"><input id="pw" type="password" placeholder="password"><button onclick="login()">Sign in</button></header>
+<nav id="nav"></nav><main><div id="out">Sign in to start.</div></main>
 <script>
 const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let tab='dash',bid=null;
 async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Authorization':'Bearer '+(window.tok||''),'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
- const j=await r.json().catch(()=>({}));if(!r.ok)alert(JSON.stringify(j.detail||j));return j}
-async function login(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('u').value,password:$('pw').value})});const j=await r.json();if(!r.ok)return alert('Login failed');window.tok=j.token;load()}
-async function load(){const bs=await api('/buildings'),as=await api('/applications');
- $('out').innerHTML='<h3>Buildings</h3>'+(Array.isArray(bs)?bs.map(b=>`<div class=card><b>${b.name}</b> <span class=tag>${b.code}</span> <small>${b.category} / ${b.stage}</small></div>`).join(''):'')
+ const j=await r.json().catch(()=>({}));if(!r.ok){alert(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail||j));return null}return j}
+async function login(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('u').value,password:$('pw').value})});
+ const j=await r.json();if(!r.ok)return alert('Login failed');window.tok=j.token;go('dash')}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate']].map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim})[t]()}
+async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
+ if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
+ return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
+// ---- dashboard ----
+async function dash(){const bs=await api('/buildings'),as=await api('/applications');
+ $('out').innerHTML='<h3>Buildings</h3>'+(bs||[]).map(b=>`<div class=card><b>${esc(b.name)}</b> <span class=tag>${esc(b.code)}</span> <small>${esc(b.category)} / ${esc(b.stage)}</small></div>`).join('')
  +'<button onclick="newB()">+ Register building</button><h3>Applications</h3>'
- +(Array.isArray(as)?as.map(a=>`<div class=card onclick="open_(${a.id})"><b>#${a.id} ${a.building}</b> <span class=tag>${a.status}</span></div>`).join(''):'')}
+ +(as||[]).map(a=>`<div class=card onclick="open_(${a.id})"><b>#${a.id} ${esc(a.building)}</b> <span class=tag>${esc(a.status)}</span></div>`).join('')}
 async function newB(){const name=prompt('Building name');if(!name)return;
- await api('/buildings','POST',{name,category:'commercial',lat:19.07,lon:72.87,built_up_area:20000,floors:20});load()}
-async function open_(id){const a=await api('/applications/'+id);
- $('out').innerHTML=`<button onclick="load()">Back</button><h3>Application #${a.id} <span class=tag>${a.status}</span></h3>`
- +a.credits.map(c=>`<div class=card><b>${c.code}</b> ${c.name} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${c.decision}</small>
+ await api('/buildings','POST',{name,category:'commercial',lat:19.07,lon:72.87,built_up_area:20000,floors:20});dash()}
+async function open_(id){const a=await api('/applications/'+id);if(!a)return;
+ $('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>Application #${a.id} <span class=tag>${esc(a.status)}</span></h3>`
+ +a.credits.map(c=>`<div class=card><b>${esc(c.code)}</b> ${esc(c.name)} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${esc(c.decision)}</small>
  <br><button onclick="claim(${a.id},${c.credit_id})">Claim</button><button onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div>`).join('')
- +a.observations.map(o=>`<div class=card>OBS-${o.id}: ${o.issue} <span class=tag>${o.status}</span></div>`).join('')
- +`<button onclick="act(${a.id},'submit')">Submit</button><button onclick="act(${a.id},'recommend')">Recommend</button><button onclick="act(${a.id},'approve')">Approve</button>`}
-async function claim(a,c){const p=parseFloat(prompt('Points'));await api(`/applications/${a}/claims`,'POST',{credit_id:c,points:p});open_(a)}
+ +a.observations.map(o=>`<div class=card>OBS-${o.id}: ${esc(o.issue)} <span class=tag>${esc(o.status)}</span></div>`).join('')
+ +['submit','recommend','approve'].map(x=>`<button onclick="act(${a.id},'${x}')">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}
+async function claim(a,c){const p=parseFloat(prompt('Points'));if(isNaN(p))return;await api(`/applications/${a}/claims`,'POST',{credit_id:c,points:p});open_(a)}
 async function dec(a,c,d,p){await api(`/applications/${a}/decisions`,'POST',{credit_id:c,decision:d,awarded_points:p});open_(a)}
-async function act(a,x){const r=await api(`/applications/${a}/${x}`,'POST');if(r.verify_url)alert('Certificate '+r.certificate+' '+r.rating+' '+r.verify_url);open_(a)}
+async function act(a,x){const r=await api(`/applications/${a}/${x}`,'POST');if(r&&r.verify_url)alert('Certificate '+r.certificate+' '+r.rating+' '+r.verify_url);open_(a)}
+// ---- calculators ----
+const CALCS={eui:['annual_kwh','area_m2'],renewable_share:['renewable_kwh','total_kwh'],water_intensity:['annual_litres','area_m2'],
+ water_reuse:['reused_litres','wastewater_litres'],waste_diversion:['reused_kg','recycled_kg','recovered_kg','total_kg'],green_cover:['green_m2','site_m2']};
+async function calc(){const pick=await buildingPicker();
+ $('out').innerHTML=pick+`<div class=card><label>Indicator</label><select id=ind onchange="fields()">${Object.keys(CALCS).map(k=>`<option>${k}</option>`).join('')}</select>
+ <div id=flds></div><label>Basis</label><select id=basis><option>design_estimate</option><option>measured</option><option>calculated</option><option>self_reported</option></select>
+ <label>Period</label><input id=period placeholder="FY25"><br><button onclick="runCalc()">Calculate</button><div id=res></div></div>
+ <div class=card><b>Energy savings vs baseline</b><label>Baseline year / Reporting year</label><input id=by value=FY24 size=6><input id=ry value=FY25 size=6>
+ <label>Baseline kWh / Actual kWh</label><input id=bk type=number><input id=ak type=number><br><button onclick="runSave()">Estimate savings</button><div id=sres></div></div>
+ <div class=card><b>Carbon</b> <small>(factors must be added by an admin via the API; use Calculators for intensity indicators)</small></div><div id=hist></div>`;
+ fields();hist()}
+function fields(){$('flds').innerHTML=CALCS[$('ind').value].map(f=>`<label>${f}</label><input id="f_${f}" type=number step=any>`).join('')}
+async function runCalc(){const inputs={};CALCS[$('ind').value].forEach(f=>inputs[f]=parseFloat($('f_'+f).value));
+ const r=await api('/calculations','POST',{building_id:+bid,indicator:$('ind').value,inputs,basis:$('basis').value,period:$('period').value});
+ if(r){$('res').innerHTML=`<p><b>${r.value.toFixed(2)} ${esc(r.unit)}</b> <span class=tag>${esc(r.basis)}</span><br><small>${esc(r.method)}</small></p>`;hist()}}
+async function runSave(){const r=await api('/energy/savings','POST',{building_id:+bid,baseline_year:$('by').value,reporting_year:$('ry').value,baseline_kwh:+$('bk').value,actual_kwh:+$('ak').value});
+ if(r)$('sres').innerHTML=`<p>Savings <b>${r.savings_kwh.toFixed(0)} kWh (${r.savings_pct.toFixed(1)}%)</b><br><small>${esc(r.status)}</small></p>`}
+async function hist(){const h=await api(`/buildings/${bid}/calculations`)||[];
+ $('hist').innerHTML='<h4>Stored results</h4>'+h.map(r=>`<div class=card>${esc(r.indicator)}: <b>${(+r.value).toFixed(2)} ${esc(r.unit)}</b> <span class=tag>${esc(r.basis)}</span> <small>${esc(r.period)}</small></div>`).join('')}
+// ---- inspections ----
+async function insp(){const pick=await buildingPicker();const ncs=await api(`/buildings/${bid}/non-conformances`)||[];
+ $('out').innerHTML=pick+`<div class=card><b>New site inspection</b><label>Notes</label><textarea id=notes rows=3 style="width:95%"></textarea>
+ <br><button onclick="gps()">Use my GPS</button> <input id=lat placeholder=lat size=9><input id=lon placeholder=lon size=9>
+ <br><button onclick="saveInsp()">Submit inspection</button><div id=ires></div></div>
+ <div class=card><b>Raise non-conformance</b> <small>(assessor)</small><label>Inspection ID</label><input id=nci type=number><label>Credit code</label><input id=ncc>
+ <label>Description</label><input id=ncd style="width:95%"><label>Responsible / Due</label><input id=ncr><input id=ncdue type=date><br><button onclick="saveNC()">Open NC</button></div>
+ <h4>Non-conformances</h4>`+ncs.map(n=>`<div class=card><b>${esc(n.code)}</b> ${esc(n.credit)} <span class=tag>${esc(n.status)}</span> <small>due ${esc(n.due)}</small></div>`).join('')}
+function gps(){navigator.geolocation.getCurrentPosition(p=>{$('lat').value=p.coords.latitude;$('lon').value=p.coords.longitude},()=>alert('GPS unavailable'))}
+async function saveInsp(){const r=await api('/inspections','POST',{building_id:+bid,notes:$('notes').value,lat:+$('lat').value,lon:+$('lon').value});if(r)$('ires').innerHTML=`<p>Inspection #${r.id} saved.</p>`}
+async function saveNC(){const r=await api('/non-conformances','POST',{inspection_id:+$('nci').value,credit_code:$('ncc').value,description:$('ncd').value,responsible:$('ncr').value,due:$('ncdue').value});if(r){alert(r.code+' opened');insp()}}
+// ---- climate ----
+const HZ=['flood','heat','cyclone','coastal','landslide','water_stress','air_quality','biodiversity'];
+async function clim(){const pick=await buildingPicker();const p=await api(`/buildings/${bid}/climate-profile`);if(!p)return;
+ $('out').innerHTML=pick+`<h3>Climate profile <small>site area ${p.site_area_m2??'n/a'} m²</small></h3>`
+ +HZ.map(h=>{const x=p.hazards[h];return `<div class="card ${x.highest_level||'warn'}"><b>${esc(h)}</b> <span class=tag>${esc(x.status)}</span>`
+  +x.indicators.map(i=>`<br><small>${esc(i.level)} · <b>${esc(i.evidence_type)}</b> · ${esc(i.source)} (${esc(i.source_date)})</small>`).join('')+'</div>'}).join('')
+ +`<div class=card><b>Add indicator</b><label>Hazard</label><select id=h>${HZ.map(x=>`<option>${x}</option>`).join('')}</select>
+ <label>Level</label><select id=lv><option>low</option><option>moderate</option><option>high</option><option>very_high</option></select>
+ <label>Evidence type</label><select id=et><option>observed</option><option>historical</option><option>modelled</option><option>projected</option><option>professional</option></select>
+ <label>Source (required)</label><input id=src style="width:95%"><label>Source date</label><input id=sd type=date><br><button onclick="addClim()">Add</button></div>
+ <small>${esc(p.disclaimer)}</small>`}
+async function addClim(){const r=await api(`/buildings/${bid}/climate`,'POST',{hazard:$('h').value,level:$('lv').value,evidence_type:$('et').value,source:$('src').value,source_date:$('sd').value});if(r)clim()}
 </script></body></html>
