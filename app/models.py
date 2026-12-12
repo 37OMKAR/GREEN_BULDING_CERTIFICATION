@@ -204,6 +204,24 @@ class Tariff(Base):
     fixed_monthly = Column(Float, default=0); currency = Column(String, default="INR")
     active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
 
+class Sensor(Base):   # indoor environmental quality sensor
+    __tablename__ = "sensors"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    name = Column(String); kind = Column(String); zone = Column(String, nullable=True); floor = Column(Integer, nullable=True)
+    active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
+
+class SensorSample(Base):
+    __tablename__ = "sensor_samples"
+    id = Column(Integer, primary_key=True); sensor_id = Column(Integer, ForeignKey("sensors.id"), index=True)
+    ts = Column(String); value = Column(Float)   # ts: UTC "YYYY-MM-DDTHH:MM:SS"
+    __table_args__ = (UniqueConstraint("sensor_id", "ts", name="uq_sensor_samples_sensor_ts"),)
+
+class IeqLimit(Base):   # per-building override of the default comfort/health band for a sensor kind
+    __tablename__ = "ieq_limits"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    kind = Column(String); min_value = Column(Float, nullable=True); max_value = Column(Float, nullable=True); basis = Column(String, nullable=True)
+    __table_args__ = (UniqueConstraint("building_id", "kind", name="uq_ieq_limits_building_kind"),)
+
 class IngestKey(Base):
     __tablename__ = "ingest_keys"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)

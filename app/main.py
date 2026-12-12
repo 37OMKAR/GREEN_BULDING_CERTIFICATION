@@ -1162,6 +1162,133 @@ def create_app(db_url=None):
         try: nw = dt.datetime.fromisoformat(now_utc) if now_utc else None
         except ValueError: raise HTTPException(422, "now_utc must be ISO 8601")
         n = sum(evaluate_alerts(s, bid, nw) for (bid,) in s.query(AlertRule.building_id).filter_by(active=True).distinct().all()); s.commit(); return {"alerts_raised": n}
+    # ---- IEQ sensors ----
+    from . import ieq as IQ
+    class SensorIn(BaseModel): name: str; kind: str; zone: str | None = None; floor: int | None = None
+    def get_sensor(s, u, sid, write=False):
+        x = s.get(Sensor, sid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id)
+        if write: need(u, "owner", "consultant", "admin")
+        return x
+    @app.post("/buildings/{bid}/sensors")
+    def add_sensor(bid: int, i: SensorIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        if i.kind not in IQ.KINDS: raise HTTPException(422, f"kind must be one of {sorted(IQ.KINDS)}")
+        if s.query(Sensor).filter_by(building_id=bid, name=i.name).first(): raise HTTPException(409, "a sensor with this name already exists")
+        x = Sensor(building_id=bid, name=i.name, kind=i.kind, zone=i.zone, floor=i.floor); s.add(x); s.flush()
+        log(s, u.email, "sensor.create", f"sensor:{x.id}", {"building": bid, "kind": i.kind}); s.commit(); return {"id": x.id, "unit": IQ.KINDS[i.kind][0]}
+    @app.get("/buildings/{bid}/sensors")
+    def list_sensors(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); out = []
+        for x in s.query(Sensor).filter_by(building_id=bid).order_by(Sensor.id):
+            n = s.query(SensorSample).filter_by(sensor_id=x.id).count(); last = s.query(SensorSample.ts).filter_by(sensor_id=x.id).order_by(SensorSample.ts.desc()).first()
+            out.append(dict(id=x.id, name=x.name, kind=x.kind, unit=IQ.KINDS[x.kind][0], zone=x.zone, floor=x.floor, active=x.active, samples=n, last_ts=last[0] if last else None))
+        return out
+    @app.post("/sensors/{sid}/retire")
+    def retire_sensor(sid: int, u=Depends(user), s=Depends(db)):
+        x = get_sensor(s, u, sid, True); x.active = False; log(s, u.email, "sensor.retire", f"sensor:{sid}"); s.commit(); return {"ok": True}
+    def store_sensor_samples(s, x, rows):
+        """rows: list of (ts, value) already validated. Same (sensor, ts) replaces the earlier value."""
+        have = {r.ts: r for r in s.query(SensorSample).filter(SensorSample.sensor_id == x.id, SensorSample.ts.in_([t for t, _ in rows]))} if rows else {}
+        for ts, v in rows:
+            if ts in have: have[ts].value = v
+            else: s.add(SensorSample(sensor_id=x.id, ts=ts, value=v)); 
+    class SSample(BaseModel): ts: str; value: float
+    class SSamples(BaseModel): samples: list[SSample]
+    @app.post("/sensors/{sid}/samples")
+    def add_sensor_samples(sid: int, i: SSamples, u=Depends(user), s=Depends(db)):
+        x = get_sensor(s, u, sid, True)
+        if not x.active: raise HTTPException(409, "sensor is retired")
+        if not i.samples or len(i.samples) > MT.MAX_BATCH: raise HTTPException(422, f"send 1..{MT.MAX_BATCH} samples")
+        try: rows = [(MT.parse_ts(a.ts), a.value) for a in i.samples]; [IQ.check_value(x.kind, v) for _, v in rows]
+        except MT.MeterError as e: raise HTTPException(422, str(e))
+        store_sensor_samples(s, x, rows); log(s, u.email, "sensor.samples", f"sensor:{sid}", {"count": len(rows)}); s.commit(); return {"accepted": len(rows)}
+    @app.post("/sensors/{sid}/samples/csv")
+    def add_sensor_csv(sid: int, i: CsvIn, u=Depends(user), s=Depends(db)):
+        x = get_sensor(s, u, sid, True)
+        import csv as _csv, io as _io
+        rd = _csv.DictReader(_io.StringIO(i.csv.strip())); rows = []
+        if not rd.fieldnames or not {"ts", "value"} <= {f.strip() for f in rd.fieldnames}: raise HTTPException(422, "CSV needs columns ts,value")
+        try:
+            for n, r in enumerate(rd, start=2):
+                try: v = float(r["value"]); IQ.check_value(x.kind, v); rows.append((MT.parse_ts(r["ts"].strip()), v))
+                except MT.MeterError as e: raise MT.MeterError(f"line {n}: {e}")
+                except (ValueError, TypeError, KeyError): raise MT.MeterError(f"line {n}: value is not a number")
+        except MT.MeterError as e: raise HTTPException(422, str(e))
+        if not rows or len(rows) > 50000: raise HTTPException(422, "send 1..50000 rows")
+        store_sensor_samples(s, x, rows); log(s, u.email, "sensor.samples", f"sensor:{sid}", {"count": len(rows), "csv": True}); s.commit(); return {"accepted": len(rows)}
+    @app.get("/sensors/{sid}/samples")
+    def get_sensor_samples(sid: int, limit: int = 100, u=Depends(user), s=Depends(db)):
+        get_sensor(s, u, sid)
+        return [dict(ts=r.ts, value=r.value) for r in s.query(SensorSample).filter_by(sensor_id=sid).order_by(SensorSample.ts.desc()).limit(min(max(limit, 1), 5000))]
+    class ISample(BaseModel): sensor: str | int; ts: str; value: float
+    class ISamples(BaseModel): samples: list[ISample]
+    @app.post("/ingest/ieq")
+    def ingest_ieq(i: ISamples, x_ingest_key: str | None = Header(None), s=Depends(db)):
+        """Same per-building key as /ingest/samples. Unlike meter data, a bad reading is rejected on its own (sensors glitch) and the rest are stored."""
+        set_ctx(s, "system")
+        k = s.query(IngestKey).filter_by(key_hash=MT.hash_key(x_ingest_key)).first() if x_ingest_key else None
+        if not k or k.revoked: raise HTTPException(401, "invalid ingest key")
+        if not i.samples: raise HTTPException(422, "no samples")
+        if len(i.samples) > MT.MAX_BATCH: raise HTTPException(413, f"at most {MT.MAX_BATCH} samples per request")
+        sens = s.query(Sensor).filter_by(building_id=k.building_id, active=True).all(); by_name = {x.name: x for x in sens}; by_id = {x.id: x for x in sens}
+        good = {}; rejected = []
+        for n, a in enumerate(i.samples):
+            x = by_id.get(a.sensor) if isinstance(a.sensor, int) else (by_name.get(a.sensor) or (by_id.get(int(a.sensor)) if str(a.sensor).isdigit() else None))
+            try:
+                if not x: raise MT.MeterError(f"unknown or retired sensor {a.sensor!r} for this building")
+                IQ.check_value(x.kind, a.value); good.setdefault(x.id, []).append((MT.parse_ts(a.ts), a.value))
+            except MT.MeterError as e: rejected.append(dict(index=n, error=str(e)))
+        for sid_, rows in good.items(): store_sensor_samples(s, by_id[sid_], rows)
+        k.last_used = now(); s.commit(); return {"accepted": sum(len(r) for r in good.values()), "rejected": rejected[:50], "rejected_count": len(rejected)}
+    class LimitIn(BaseModel): kind: str; min_value: float | None = None; max_value: float | None = None; basis: str | None = None
+    @app.put("/buildings/{bid}/ieq-limits")
+    def set_limit(bid: int, i: LimitIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        if i.kind not in IQ.KINDS: raise HTTPException(422, f"kind must be one of {sorted(IQ.KINDS)}")
+        if i.min_value is None and i.max_value is None: raise HTTPException(422, "give min_value, max_value or both")
+        if None not in (i.min_value, i.max_value) and i.min_value >= i.max_value: raise HTTPException(422, "min_value must be below max_value")
+        x = s.query(IeqLimit).filter_by(building_id=bid, kind=i.kind).first() or IeqLimit(building_id=bid, kind=i.kind)
+        x.min_value, x.max_value, x.basis = i.min_value, i.max_value, i.basis; s.add(x)
+        log(s, u.email, "ieq_limit.set", f"building:{bid}", {"kind": i.kind, "min": i.min_value, "max": i.max_value}); s.commit(); return {"ok": True}
+    def limits_for(s, bid):
+        ov = {x.kind: x for x in s.query(IeqLimit).filter_by(building_id=bid)}
+        return {k: dict(unit=v[0], min=IQ.band(k, ov.get(k))[0], max=IQ.band(k, ov.get(k))[1], basis=(ov[k].basis if k in ov else v[3]), custom=k in ov) for k, v in IQ.KINDS.items()}, ov
+    @app.get("/buildings/{bid}/ieq-limits")
+    def get_limits(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return limits_for(s, bid)[0]
+    def ieq_summary(s, b, days, hours):
+        lim, ov = limits_for(s, b.id)
+        since = (MT.utcnow() - dt.timedelta(days=days)).isoformat(timespec="seconds"); sensors = []; by_kind = {}
+        for x in s.query(Sensor).filter_by(building_id=b.id, active=True).order_by(Sensor.id):
+            rows = [(r.ts, r.value) for r in s.query(SensorSample).filter(SensorSample.sensor_id == x.id, SensorSample.ts >= since).order_by(SensorSample.ts)]
+            sm = IQ.summarise(x, rows, IQ.band(x.kind, ov.get(x.kind)), hours); sensors.append(sm)
+            if sm["samples"]: by_kind.setdefault(x.kind, []).append(sm)
+        kinds = {k: dict(unit=IQ.KINDS[k][0], sensors=len(v), samples=sum(x["samples"] for x in v),
+                         within_limits_pct=round(sum(x["within_limits_pct"] * x["samples"] for x in v) / sum(x["samples"] for x in v), 1),
+                         worst_sensor=min(v, key=lambda x: x["within_limits_pct"])["name"], limit=lim[k]) for k, v in by_kind.items()}
+        return dict(window=dict(days=days, since=since, hours_utc=list(hours)), kinds=kinds, sensors=sensors)
+    def parse_hours(f, t):
+        if not (0 <= f < t <= 24): raise HTTPException(422, "need 0 <= from_hour < to_hour <= 24 (UTC)")
+        return (f, t)
+    @app.get("/buildings/{bid}/ieq")
+    def ieq(bid: int, days: int = 30, from_hour: int = 0, to_hour: int = 24, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid)
+        if not 1 <= days <= 90: raise HTTPException(422, "days must be 1..90")
+        return ieq_summary(s, b, days, parse_hours(from_hour, to_hour))
+    @app.post("/buildings/{bid}/ieq/record")
+    def ieq_record(bid: int, days: int = 30, from_hour: int = 0, to_hour: int = 24, u=Depends(user), s=Depends(db)):
+        """Save the share of time within limits per sensor kind as measured results, so assessors can cite them."""
+        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid)
+        if not 1 <= days <= 90: raise HTTPException(422, "days must be 1..90")
+        r = ieq_summary(s, b, days, parse_hours(from_hour, to_hour))
+        if not r["kinds"]: raise HTTPException(409, "no sensor data in this window")
+        period = f"last {days} days to {MT.utcnow().date().isoformat()}"; out = {}
+        for k, v in r["kinds"].items():
+            s.add(CalcResult(building_id=b.id, indicator=f"ieq_{k}_within_limits", value=v["within_limits_pct"], unit="%", basis="measured", period=period,
+                             inputs=dict(limit=v["limit"], samples=v["samples"], sensors=v["sensors"], hours_utc=r["window"]["hours_utc"]), method="share of valid samples inside the configured band")); out[k] = v["within_limits_pct"]
+        log(s, u.email, "calc.ieq", f"building:{b.id}", {"period": period, **out}); s.commit(); return {"period": period, "recorded": out}
     # ---- utility bills and tariffs ----
     from . import tariffs as TF, storage as ST2
     class BillIn(BaseModel):

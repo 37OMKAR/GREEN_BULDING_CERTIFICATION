@@ -95,7 +95,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] 6b. BMS/IoT ingestion: `POST /ingest/samples` with per-building `X-Ingest-Key` (hashed at rest, revocable), idempotent interval samples rolled up to daily readings (UTC days; manual readings win), alert rules (no_data, daily_max, daily_spike) with notifications, `/admin/run-alerts` sweep for silent meters (schedule it), migration 0010
 - [x] 6c. Monthly operations report: `/buildings/{id}/ops-report[.pdf]?month=`, month-over-month and year-over-year, indicators, alerts, data-quality notes; `/admin/run-monthly-reports` (cron on the 1st) stores immutable snapshots and notifies; migration 0011
 - [x] 6d. Utility bill upload (PDF/image stored content-addressed, unique bill number, no overlapping bills, optional reading creation) and tariffs (flat or slab, fixed charge, effective dates, no overlaps); cost in operations report (billed vs tariff estimate, 15% mismatch note) and `/buildings/{id}/costs`; migration 0012
-- [ ] 6e. IEQ sensor data, MQTT/BACnet adapters, local-time day boundaries, OCR of bills, demand charges/time-of-use tariffs, carbon cost
+- [x] 6e. IEQ sensor data: sensors (temperature, humidity, CO2, PM2.5, TVOC, illuminance, noise), manual/CSV/gateway (`/ingest/ieq`, same key as meter feeds) samples with plausibility checks, default bands overridable per building with a stated basis, compliance % per sensor and kind, exceedance events, save as measured results; "Air & comfort" tab; migration 0013
+- [ ] 6f. MQTT/BACnet adapters, local-time day boundaries, OCR of bills, demand charges/time-of-use tariffs, carbon cost
 - [ ] 7. Real framework content (needs client + authorised documents)
 
 ### Backlog (not started)
@@ -138,3 +139,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-12 | BMS/IoT feeds: ingest keys, samples, roll-up, alert rules + notifications + migration 0010; 56 tests on PG under RLS | Pushed |
 | 2026-12-12 | Monthly operations reports (live + PDF + scheduled snapshots) + migration 0011; 57 tests on PG under RLS | Pushed |
 | 2026-12-12 | Utility bill upload, tariffs, cost reporting + migration 0012; 59 tests on PG under RLS | Pushed |
+| 2026-12-12 | IEQ sensor data: sensors, samples, limits, compliance, gateway ingest + migration 0013; 60 tests on PG under RLS | Pushed |

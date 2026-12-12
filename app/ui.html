@@ -26,8 +26,8 @@ async function login(){const r=await fetch('/login',{method:'POST',headers:{'Con
   const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
   const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;window.role=j2.role;return go('dash')}
  window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['met','Meters'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim,carb,port,met,cert,note,sec,adm})[t]()}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['met','Meters'],['ieq','Air &amp; comfort'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb,port,met,ieq,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -267,6 +267,24 @@ async function addTariff(){const kind=prompt('Utility (electricity, gas, water, 
  if(await api(`/buildings/${bid}/tariffs`,'POST',{kind,name,effective_from,slabs,fixed_monthly}))met()}
 async function endTariff(id){const d=prompt('Last day this tariff applies (YYYY-MM-DD)');if(d&&await api(`/tariffs/${id}/end`,'POST',{effective_to:d}))met()}
 async function showCosts(){const r=await api(`/buildings/${bid}/costs`);if(!r)return;$('costout').innerHTML=`<div><b>${esc(r.from_month)} to ${esc(r.to_month)}: ${r.total}</b> ${r.cost_per_m2!=null?'('+r.cost_per_m2+' per m²)':''}</div>`+Object.entries(r.totals_by_utility).map(([k,v])=>`<div><small>${esc(k)}: ${v}</small></div>`).join('')+`<small>${esc(r.note)}</small>`}
+async function ieq(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
+ const [ss,r,lim]=await Promise.all([api(`/buildings/${bid}/sensors`),api(`/buildings/${bid}/ieq?days=${window.ieqDays||30}`),api(`/buildings/${bid}/ieq-limits`)]);if(!ss)return;
+ const KS=Object.keys(lim||{}),bar=p=>`<div style="background:#eee;height:8px;border-radius:4px"><div style="width:${p}%;height:8px;border-radius:4px;background:${p>=95?'#1f6e4a':p>=80?'#e0a800':'#c33'}"></div></div>`;
+ $('out').innerHTML=pick+`<h3>Air quality &amp; comfort</h3><div class=card>Window: <select onchange="window.ieqDays=+this.value;ieq()">${[7,30,90].map(d=>`<option ${d==(window.ieqDays||30)?'selected':''}>${d}</option>`).join('')}</select> days
+  ${Object.entries(r.kinds).map(([k,v])=>`<div style="margin-top:8px"><b>${esc(k)}</b> ${v.within_limits_pct}% within limits <small>(${esc(v.limit.min??'')}${v.limit.min!=null&&v.limit.max!=null?'–':''}${esc(v.limit.max??'')} ${esc(v.unit)}${v.limit.min==null?' max':v.limit.max==null?' min':''} · worst sensor ${esc(v.worst_sensor)})</small>${bar(v.within_limits_pct)}</div>`).join('')||'<small>No sensor data in this window.</small>'}
+  ${Object.keys(r.kinds).length?'<br><button onclick="ieqRec()">Save as measured results</button>':''}</div>
+ <h3>Sensors</h3>${ss.map(x=>`<div class=card><b>${esc(x.name)}</b> <span class=tag>${esc(x.kind)}</span> <small>${esc(x.zone||'')} ${x.floor!=null?'floor '+x.floor:''} · ${x.samples} samples · last ${esc(x.last_ts||'–')}</small>
+  ${(r.sensors.find(s=>s.sensor_id==x.id)||{}).exceedance_events?.length?`<br><small class=tag>${r.sensors.find(s=>s.sensor_id==x.id).exceedance_events.length} exceedance event(s), worst ${r.sensors.find(s=>s.sensor_id==x.id).exceedance_events[0].worst} ${esc(x.unit)}</small>`:''}
+  ${x.active?`<br><button onclick="sensCsv(${x.id})">Paste CSV</button> <button onclick="sensOff(${x.id})">Retire</button>`:' (retired)'}</div>`).join('')||'<div class=card>No sensors yet.</div>'}
+ <div class=card><input id=sn placeholder="sensor name"><select id=sk>${KS.map(k=>`<option>${k}</option>`).join('')}</select><input id=sz placeholder="zone (optional)"><button onclick="addSens()">Add sensor</button></div>
+ <div class=card><b>Limits</b> <small>(override a default with the value your standard requires)</small>${KS.map(k=>`<div><small>${esc(k)}: ${esc(lim[k].min??'–')} to ${esc(lim[k].max??'–')} ${esc(lim[k].unit)} ${lim[k].custom?'<b>custom</b>':''} <button onclick="setLim('${k}')">Change</button></small></div>`).join('')}</div>
+ <small>Gateways post to /ingest/ieq with the same X-Ingest-Key as meter feeds (create keys on the Meters tab).</small>`}
+async function addSens(){if(await api(`/buildings/${bid}/sensors`,'POST',{name:$('sn').value,kind:$('sk').value,zone:$('sz').value||null}))ieq()}
+async function sensOff(id){if(confirm('Retire this sensor?')&&await api(`/sensors/${id}/retire`,'POST'))ieq()}
+async function sensCsv(id){const csv=prompt('Paste CSV with columns ts,value (ISO 8601 timestamps)');if(csv){const r=await api(`/sensors/${id}/samples/csv`,'POST',{csv});if(r){alert(r.accepted+' samples stored');ieq()}}}
+async function setLim(k){const mn=prompt('Minimum (blank for none)'),mx=prompt('Maximum (blank for none)'),basis=prompt('Source of this limit (standard / spec)')||null;if(mn===null||mx===null)return;
+ if(await api(`/buildings/${bid}/ieq-limits`,'PUT',{kind:k,min_value:mn===''?null:+mn,max_value:mx===''?null:+mx,basis}))ieq()}
+async function ieqRec(){const r=await api(`/buildings/${bid}/ieq/record?days=${window.ieqDays||30}`,'POST');if(r)alert('Saved: '+JSON.stringify(r.recorded))}
 async function resAlert(id){await api(`/alerts/${id}/resolve`,'POST');met()}
 async function addRule(){if(await api(`/buildings/${bid}/alert-rules`,'POST',{kind:$('rk').value,threshold:+$('rt').value}))met()}
 async function delRule(id){await api(`/alert-rules/${id}`,'DELETE');met()}

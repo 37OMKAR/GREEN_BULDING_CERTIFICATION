@@ -21,7 +21,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | 08 Water | PARTIAL (calculators only) |
 | 09 Carbon and GHG | PARTIAL (mostly done) |
 | 10 Materials and waste | PARTIAL (calculators only) |
-| 11 Indoor environmental quality | NOT STARTED |
+| 11 Indoor environmental quality | PARTIAL (sensor data done; surveys and simulation not started) |
 | 12 GIS and climate intelligence | PARTIAL |
 | 13 Construction monitoring | PARTIAL |
 | 14 Operations and IoT | NOT STARTED |
@@ -121,7 +121,11 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Calculation results saved in a general report | PARTIAL | Listed in UI; no report document |
 
 ### 11 Indoor environmental quality
-Nothing built (sensor data, comfort surveys, thresholds). **NOT STARTED**.
+| Feature | Status | Note |
+|---|---|---|
+| Sensor data (temperature, humidity, CO2, PM2.5, TVOC, light, noise), thresholds, compliance, exceedance events | DONE | Manual, CSV and gateway feed; default bands are generic and overridable per building |
+| Occupant comfort surveys | NOT STARTED | |
+| Daylight/glare simulation, ventilation design checks | NOT STARTED | |
 
 ### 12 GIS and climate intelligence
 | Feature | Status | Note |
@@ -145,7 +149,7 @@ Nothing built (sensor data, comfort surveys, thresholds). **NOT STARTED**.
 | Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
 
 ### 14 Operations and IoT
-Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interval samples rolled up to daily readings, alert rules for no data, daily maximum and spikes) are done. Monthly operations reports (live, PDF, scheduled immutable snapshots with notifications) are done. Utility bill upload, slab tariffs and cost reporting are done. Still NOT STARTED: sensor-type data (temperature, CO2), protocol adapters (BACnet, MQTT).
+Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interval samples rolled up to daily readings, alert rules for no data, daily maximum and spikes) are done. Monthly operations reports (live, PDF, scheduled immutable snapshots with notifications) are done. Utility bill upload, slab tariffs and cost reporting are done. Still NOT STARTED: protocol adapters (BACnet, MQTT).
 
 ### 15 Assessment and certification workflow
 | Feature | Status | Note |

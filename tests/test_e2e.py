@@ -1245,3 +1245,55 @@ def test_bills_tariffs_and_costs(c):
     for path in (f"/meters/{el}/bills", f"/bills/{bl[0]['id']}/file", f"/buildings/{bid}/tariffs", f"/buildings/{bid}/costs"): assert c.get(path, headers=H("cr@x")).status_code == 404
     assert c.post(f"/buildings/{bid}/tariffs", json=tf, headers=H("asr@cb")).status_code == 403
     assert c.post(f"/meters/{el}/bills", json=dict(bill, bill_number="B-9"), headers=H("cr@x")).status_code == 404
+
+
+def test_ieq_sensors(c):
+    o = H("own@abc"); a = H("admin@platform")
+    b = c.post("/buildings", json=dict(name="Air Tower", category="commercial", **LL(), built_up_area=900, floors=3), headers=o).json(); bid = b["id"]
+    assert c.post(f"/buildings/{bid}/sensors", json=dict(name="X", kind="radon"), headers=o).status_code == 422
+    co2 = c.post(f"/buildings/{bid}/sensors", json=dict(name="L2-CO2", kind="co2", zone="Open office", floor=2), headers=o).json()["id"]
+    tmp = c.post(f"/buildings/{bid}/sensors", json=dict(name="L2-T", kind="temperature"), headers=o).json()["id"]
+    assert c.post(f"/buildings/{bid}/sensors", json=dict(name="L2-T", kind="temperature"), headers=o).status_code == 409
+    base = _dt.datetime.utcnow().replace(minute=0, second=0, microsecond=0) - _dt.timedelta(hours=30)
+    ts = lambda n: (base + _dt.timedelta(minutes=10 * n)).isoformat() + "Z"
+    # 100 CO2 samples: 90 good (600 ppm), a run of 10 high (1500) -> 90% within limit, one exceedance event
+    rows = [dict(ts=ts(n), value=1500 if 40 <= n < 50 else 600) for n in range(100)]
+    assert c.post(f"/sensors/{co2}/samples", json={"samples": rows}, headers=o).json()["accepted"] == 100
+    assert c.post(f"/sensors/{co2}/samples", json={"samples": [dict(ts=ts(0), value=99999)]}, headers=o).status_code == 422          # implausible
+    assert c.post(f"/sensors/{co2}/samples", json={"samples": [dict(ts="yesterday", value=500)]}, headers=o).status_code == 422
+    csvt = "ts,value\n" + "\n".join(f"{ts(n)},{21 + (n % 3)}" for n in range(30))
+    assert c.post(f"/sensors/{tmp}/samples/csv", json={"csv": csvt}, headers=o).json()["accepted"] == 30
+    assert "line 2" in c.post(f"/sensors/{tmp}/samples/csv", json={"csv": "ts,value\n" + ts(1) + ",abc"}, headers=o).json()["detail"]
+    s = c.get(f"/buildings/{bid}/ieq", headers=o).json()
+    k = s["kinds"]["co2"]; assert k["within_limits_pct"] == 90.0 and k["limit"]["max"] == 1000 and s["kinds"]["temperature"]["within_limits_pct"] == 100.0
+    sc = [x for x in s["sensors"] if x["name"] == "L2-CO2"][0]
+    assert sc["max"] == 1500 and sc["samples"] == 100 and len(sc["exceedance_events"]) == 1 and sc["exceedance_events"][0]["samples"] == 10 and sc["exceedance_events"][0]["worst"] == 1500
+    # custom limit changes the verdict
+    assert c.put(f"/buildings/{bid}/ieq-limits", json=dict(kind="co2", max_value=700, basis="project spec"), headers=o).status_code == 200
+    assert c.get(f"/buildings/{bid}/ieq", headers=o).json()["kinds"]["co2"]["within_limits_pct"] == 90.0
+    assert c.put(f"/buildings/{bid}/ieq-limits", json=dict(kind="co2", max_value=500), headers=o).status_code == 200
+    assert c.get(f"/buildings/{bid}/ieq", headers=o).json()["kinds"]["co2"]["within_limits_pct"] == 0.0
+    assert c.put(f"/buildings/{bid}/ieq-limits", json=dict(kind="co2", min_value=5, max_value=2), headers=o).status_code == 422
+    assert c.get(f"/buildings/{bid}/ieq-limits", headers=o).json()["co2"]["custom"] is True
+    c.put(f"/buildings/{bid}/ieq-limits", json=dict(kind="co2", max_value=1000), headers=o)
+    # hours filter
+    assert c.get(f"/buildings/{bid}/ieq", params={"from_hour": 5, "to_hour": 5}, headers=o).status_code == 422
+    # record as measured result
+    rec = c.post(f"/buildings/{bid}/ieq/record", headers=o).json(); assert rec["recorded"]["co2"] == 90.0
+    assert any(x["indicator"] == "ieq_co2_within_limits" and x["basis"] == "measured" for x in c.get(f"/buildings/{bid}/calculations", headers=o).json())
+    # gateway ingestion with the building key; bad readings are rejected individually
+    key = c.post(f"/buildings/{bid}/ingest-keys", json={"name": "ieq-gw"}, headers=o).json()["key"]; K = {"X-Ingest-Key": key}
+    r = c.post("/ingest/ieq", json={"samples": [dict(sensor="L2-CO2", ts=ts(200), value=700), dict(sensor=tmp, ts=ts(200), value=22.5), dict(sensor="L2-CO2", ts=ts(201), value=-5), dict(sensor="ghost", ts=ts(201), value=1)]}, headers=K).json()
+    assert r["accepted"] == 2 and r["rejected_count"] == 2
+    assert c.post("/ingest/ieq", json={"samples": [dict(sensor=co2, ts=ts(1), value=1)]}, headers=o).status_code == 401
+    assert c.post("/ingest/ieq", json={"samples": [dict(sensor=co2, ts=ts(1), value=1)]}).status_code == 401
+    # resend replaces rather than duplicates
+    c.post("/ingest/ieq", json={"samples": [dict(sensor="L2-CO2", ts=ts(200), value=710)]}, headers=K)
+    assert [x["value"] for x in c.get(f"/sensors/{co2}/samples?limit=1", headers=o).json()] == [710] and c.get(f"/buildings/{bid}/sensors", headers=o).json()[0]["samples"] == 101
+    # tenancy and roles
+    org2 = c.post("/orgs", json={"name": "Air Rival"}, headers=a).json()["id"]; c.post("/users", json={"email": "ar@x", "role": "owner", "org_id": org2}, headers=a)
+    for path in (f"/buildings/{bid}/sensors", f"/buildings/{bid}/ieq", f"/sensors/{co2}/samples", f"/buildings/{bid}/ieq-limits"): assert c.get(path, headers=H("ar@x")).status_code == 404
+    assert c.post(f"/sensors/{co2}/samples", json={"samples": [dict(ts=ts(300), value=500)]}, headers=H("ar@x")).status_code == 404
+    assert c.post(f"/buildings/{bid}/sensors", json=dict(name="Y", kind="co2"), headers=H("asr@cb")).status_code == 403
+    assert c.get(f"/buildings/{bid}/ieq", headers=H("asr@cb")).status_code == 200
+    assert c.post(f"/sensors/{tmp}/retire", headers=o).status_code == 200 and c.post(f"/sensors/{tmp}/samples", json={"samples": [dict(ts=ts(300), value=21)]}, headers=o).status_code == 409
