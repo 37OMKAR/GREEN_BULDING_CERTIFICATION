@@ -46,6 +46,9 @@ def summary(rows, area_m2=None, target_pct=None):
         if no_t: s["flags"].append(f"{no_t} consignment(s) have no ticket / weighbridge reference")
         if no_h: s["flags"].append(f"{no_h} consignment(s) have no hauler recorded")
         if s["indicator"] and target_pct is not None and s["indicator"]["value"] < target_pct: s["flags"].append(f"Diversion {s['indicator']['value']}% is below the {target_pct:g}% target")
+        strict = k("reused") + k("recycled")
+        s["strict_diversion_pct"] = round(100 * strict / total, 1); s["ticket_coverage_pct"] = round(100 * (len(rows) - no_t) / len(rows), 1)
+        if k("recovered") > 0: s["notes"].append(f"{100 * k('recovered') / total:.0f}% of the waste goes to 'recovered' (composting or energy recovery) and counts as diverted; reuse and recycling alone give {s['strict_diversion_pct']}%")
         mixed = sum(r.kg for r in rows if r.stream == "mixed")
         if mixed > 0.3 * total: s["notes"].append(f"{100 * mixed / total:.0f}% of the waste is recorded as mixed; segregating it raises the diversion rate and the quality of the record")
     return s

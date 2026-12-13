@@ -3151,8 +3151,25 @@ def create_app(db_url=None):
             r = s.query(CalcResult).filter_by(building_id=b.id, indicator="embodied_carbon").order_by(CalcResult.id.desc()).first()
             if r: inp["embodied"] = {"total_tco2e": r.value, "intensity_kgco2e_per_m2": round(r.value * 1000 / b.built_up_area, 1) if b.built_up_area else None, "source": f"calculation of {str(r.created)[:10]}"}
         return inp
+    def nz_quality(s, b, o, r):
+        """Add data-quality context to the net-zero dimensions: how old the carbon calculation is, whether its emission factors are still approved, offsets are self-declared, and strict (reuse+recycle) waste diversion."""
+        d = r["dimensions"]
+        if not (o and o.carbon) and d["carbon"].get("status") != "no_data":
+            c = s.query(CalcResult).filter_by(building_id=b.id, indicator="operational_carbon").order_by(CalcResult.id.desc()).first()
+            if c:
+                age = (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - c.created).days if c.created else None; q = {"calculated": str(c.created)[:10], "age_days": age, "period": c.period or None, "stale": bool(age is not None and age > 400), "factor_issues": []}
+                for fu in (c.inputs or {}).get("lines", []):
+                    f = s.get(EmissionFactor, fu.get("factor_id"))
+                    if not f: q["factor_issues"].append(f"factor {fu.get('factor_id')} no longer exists")
+                    elif f.status != "approved": q["factor_issues"].append(f"factor {f.id} is now {f.status}")
+                if q["stale"]: q["note"] = "The operational carbon calculation is more than 13 months old; recalculate before relying on this result."
+                d["carbon"]["data_quality"] = q
+        if (d["carbon"].get("offsets_tco2e") or 0) > 0: d["carbon"]["offsets_note"] = "Offsets are self-declared; the platform does not verify registry, vintage or retirement."
+        if d["waste"].get("status") not in (None, "no_data") and not (o and o.waste):
+            since = (dt.date.today() - dt.timedelta(days=365)).isoformat(); ws = WS.summary(waste_rows(s, b.id, since, None, "operation"), b.built_up_area)
+            if "strict_diversion_pct" in ws: d["waste"]["strict_diversion_pct"] = ws["strict_diversion_pct"]; d["waste"]["ticket_coverage_pct"] = ws["ticket_coverage_pct"]
     def nz_eval(s, u, bid, o=None):
-        b = get_b(s, u, bid); r = NZ.evaluate(nz_inputs(s, b, o)); r["building"] = {"id": b.id, "name": b.name}; r["evaluated"] = dt.date.today().isoformat(); r["manual_overrides"] = bool(o and any((o.energy, o.water, o.waste, o.carbon))); return b, r
+        b = get_b(s, u, bid); r = NZ.evaluate(nz_inputs(s, b, o)); nz_quality(s, b, o, r); r["building"] = {"id": b.id, "name": b.name}; r["evaluated"] = dt.date.today().isoformat(); r["manual_overrides"] = bool(o and any((o.energy, o.water, o.waste, o.carbon))); return b, r
     @app.get("/buildings/{bid}/net-zero")
     def net_zero(bid: int, u=Depends(user), s=Depends(db)): return nz_eval(s, u, bid)[1]
     @app.post("/buildings/{bid}/net-zero")

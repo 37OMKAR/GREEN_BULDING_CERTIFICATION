@@ -48,7 +48,7 @@ def mass_kg(m, qty):
 def rollup(lines, area_m2=None, today=None):
     """lines: [(BuildingMaterial, Material)] -> carbon by stage / category / material, data quality, recycled content."""
     stages = {k: 0.0 for k, _ in STAGES}; cover = {k: 0 for k, _ in STAGES}; by_cat = {}; by_mat = {}; q = {"valid": 0, "expiring": 0, "unverified": 0, "expired": 0, "declaration": 0, "generic": 0}
-    flags = []; mass_total = 0.0; mass_rec = 0.0; mass_lines = 0
+    flags = []; mass_total = 0.0; mass_rec = 0.0; mass_lines = 0; epd_tco2e = 0.0; epd_lines = 0
     for bm, m in lines:
         st = epd_state(m, today); q[st] += 1
         if st == "expired": flags.append(f"{m.name}: EPD {m.epd_number or ''} has expired; use a current EPD or accept generic data")
@@ -58,6 +58,7 @@ def rollup(lines, area_m2=None, today=None):
         for k, col in STAGES:
             f = getattr(m, col)
             if f is not None: v = bm.quantity * f / 1000.0; stages[k] += v; cover[k] += 1; tot += v
+        if st in ("valid", "expiring"): epd_tco2e += tot; epd_lines += 1
         c = by_cat.setdefault(m.category, 0.0); by_cat[m.category] = c + tot
         r = by_mat.setdefault(m.id, {"material_id": m.id, "name": m.name, "category": m.category, "unit": m.unit, "quantity": 0.0, "tco2e": 0.0, "epd_state": st}); r["quantity"] += bm.quantity; r["tco2e"] += tot
         ms = mass_kg(m, bm.quantity); pct = bm.recycled_content_pct if bm.recycled_content_pct is not None else m.recycled_content_pct
@@ -69,6 +70,8 @@ def rollup(lines, area_m2=None, today=None):
            "total_tco2e": round(total, 3), "by_category_tco2e": {k: round(v, 3) for k, v in sorted(by_cat.items(), key=lambda kv: -kv[1])},
            "top_materials": sorted(({**v, "quantity": round(v["quantity"], 3), "tco2e": round(v["tco2e"], 3)} for v in by_mat.values()), key=lambda x: -x["tco2e"])[:10],
            "data_quality": q, "flags": flags, "recycled_content": None}
+    if n: out["epd_coverage"] = {"lines_pct": round(100 * epd_lines / n, 1), "carbon_pct": round(100 * epd_tco2e / total, 1) if total > 0 else None,
+                                 "note": "Share backed by a valid or expiring third-party verified EPD; the rest uses generic or unverified data."}
     if area_m2 and n: out["intensity_kgco2e_per_m2"] = round(total * 1000 / area_m2, 1)
     if mass_total > 0: out["recycled_content"] = {"pct_by_mass": round(100 * mass_rec / mass_total, 1), "lines_counted": mass_lines, "lines_total": n}
     if n and q["valid"] + q["expiring"] == 0: out["flags"].append("No line is backed by a valid, third-party verified EPD; results are indicative")

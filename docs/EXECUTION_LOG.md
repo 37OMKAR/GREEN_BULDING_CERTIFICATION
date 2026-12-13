@@ -36,3 +36,10 @@
 - Water: freshwater intensity, litres/person/day (design capacity, labelled), unaccounted %, reduction vs baseline, night-flow leak screening of water meters with interval samples (UTC window, indicative only).
 - UI page "Energy & water performance" (browser-checked: renders, baseline saved, no JS errors; `tests/ui/performance_page.js`). Test: `test_energy_water_performance_baselines_and_leak_screening`.
 - CI run #44 (commit cc1164e): sqlite, postgres and docker jobs all success.
+
+## Phase 4: materials, waste, net-zero data quality
+- Materials roll-up reports `epd_coverage` (share of lines and of embodied carbon backed by a valid/expiring third-party verified EPD).
+- Waste summary adds `strict_diversion_pct` (reuse + recycling only) next to the headline diversion that also counts recovery, `ticket_coverage_pct`, and a note when recovery is material.
+- Net-zero dimensions now carry data quality: age and staleness of the operational-carbon calculation (>400 days), emission factors since retired/removed, a statement that offsets are self-declared, and strict waste diversion. The net-zero status rules themselves are unchanged.
+- Bug found by the full suite and fixed: my new `PF` alias in `create_app` shadowed the portfolio module (4 portfolio tests failed on PostgreSQL); renamed to `PERF`. Lesson: targeted runs miss closure-name collisions.
+- Still open: offsets are not verified against a registry; no material-level benchmark/target for embodied intensity; EPD data is entered manually (no registry lookup); no weather normalisation.

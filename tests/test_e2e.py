@@ -1801,6 +1801,7 @@ def test_material_catalogue_and_bom(c):
     assert sm["lines"] == 3 and sm["by_stage_tco2e"]["A1-A3"] == round((200 * 300 + 20000 * 0.9 + 100 * 25) / 1000, 3)
     assert sm["by_stage_tco2e"]["A4"] == 4.0 and sm["stage_coverage"]["A4"] == "1/3" and any("understates" in f for f in sm["flags"]) and any("expired" in f for f in sm["flags"])
     assert sm["data_quality"]["valid"] == 1 and sm["data_quality"]["expired"] == 1 and sm["data_quality"]["generic"] == 1
+    assert sm["epd_coverage"]["lines_pct"] == 33.3 and 0 < sm["epd_coverage"]["carbon_pct"] < 50      # only the verified rebar EPD counts
     assert sm["recycled_content"]["lines_counted"] == 2 and sm["intensity_kgco2e_per_m2"] == round(sm["total_tco2e"], 3)
     assert c.post(f"/buildings/{b}/materials-summary/record", headers=o).json()["embodied_carbon"] == sm["total_tco2e"]
     assert any(x["indicator"] == "embodied_carbon" and x["basis"] == "calculated" for x in c.get(f"/buildings/{b}/calculations", headers=o).json())
@@ -3110,3 +3111,19 @@ def test_energy_water_performance_baselines_and_leak_screening(c):
     from app import performance as PERF
     assert PERF.reduction(100, 80) == 20.0 and PERF.reduction(0, 5) is None
     assert PERF.base_load([100, 100, 100, 100, 100, 50])["lowest_share_pct"] == 54.5
+
+
+def test_materials_waste_netzero_data_quality(c):
+    import datetime as dt
+    o = H("own@abc"); a = H("admin@platform"); b, aid, cr = setup_app(c); bid = b["id"]
+    today = dt.date.today().isoformat()
+    for st, dest, kg in (("metals", "recycled", 600), ("mixed", "recovered", 300), ("mixed", "landfill", 100)):
+        r = c.post(f"/buildings/{bid}/waste", json=dict(date=today, phase="operation", stream=st, destination=dest, kg=kg, hauler="H", ticket_ref="T1" if kg != 100 else None), headers=o); assert r.status_code == 200, r.text
+    w = c.get(f"/buildings/{bid}/waste-summary", headers=o).json()
+    assert w["indicator"]["value"] == 90.0 and w["strict_diversion_pct"] == 60.0 and w["ticket_coverage_pct"] == round(100 * 2 / 3, 1) and any("recovered" in n for n in w["notes"])
+    ef = approved_ef(c, a, kg_co2e_per_unit=0.5, version="nz1")
+    assert c.post("/carbon/operational", json=dict(building_id=bid, lines=[dict(factor_id=ef, quantity=100000, scope=2)], offsets_tco2e=10, period="FY25"), headers=o).status_code == 200
+    d = c.get(f"/buildings/{bid}/net-zero", headers=o).json()["dimensions"]
+    assert d["waste"]["strict_diversion_pct"] == 60.0 and d["carbon"]["data_quality"]["stale"] is False and d["carbon"]["data_quality"]["factor_issues"] == [] and "self-declared" in d["carbon"]["offsets_note"]
+    c.put(f"/emission-factors/{ef}/status", json={"status": "retired", "note": "superseded by publisher"}, headers=a)
+    d = c.get(f"/buildings/{bid}/net-zero", headers=o).json()["dimensions"]; assert any("now retired" in x for x in d["carbon"]["data_quality"]["factor_issues"])   # the historical result is kept, the change is surfaced
