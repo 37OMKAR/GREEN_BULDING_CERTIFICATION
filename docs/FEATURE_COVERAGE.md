@@ -8,7 +8,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 - **Tenant portal** (public per-building page: certification status, optional performance figures, tips, comfort survey link, report/idea form with staff triage) is done.
 - **Operational digital twin** (live schematic: floors stacked, sensors placed with latest reading vs comfort band, stale-data detection, alerts, daily energy vs norm, open non-conformances) is done. A 3D/BIM twin is not.
 - **Still not built**: 3D/BIM digital twin, native BACnet (only via an MQTT gateway), ERP adapters, BIM geometry (IFC floors/areas/site location import is done), subscriptions and a payment gateway, native/offline mobile app, SAML/SCIM, OCR of scanned documents (text-based PDF/DOCX/XLSX/CSV extraction is done).
-- Framework content: **GRIHA 2019, IGBC New Buildings v4.0 (owner and tenant occupied) and ECBC 2017 are loaded from the official public documents** (structure, points, thresholds; not the copyrighted requirement text). LEED is not yet loaded. See BUILD_PLAN.
+- Framework content: **GRIHA 2019, IGBC New Buildings v4.0 (owner and tenant occupied), ECBC 2017 and LEED v4.1 BD+C NC are loaded from the official public documents** (structure, points, thresholds; not the copyrighted requirement text). **LEED v4.1 BD+C New Construction** (110 points, levels 40/50/60/80) is loaded too; other LEED adaptations and LEED v5 are not. See BUILD_PLAN.
 - Deployment needs a VPS/Docker host (see `docs/DEPLOY.md`); pre-launch items: SMTP, backups, CA-issued signing certificate, ClamAV/S3 decisions.
 - The per-module tables below are the source of truth; the older one-line status table was removed because it had gone stale.
 

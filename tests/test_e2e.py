@@ -2796,7 +2796,7 @@ def test_real_framework_files_load_and_score(c):
     a = H("admin@platform"); d = pathlib.Path(__file__).parent.parent / "data" / "frameworks"
     loaded = {}
     for f in sorted(d.glob("*.json")):
-        fw = json.loads(f.read_text()); assert fw["_source"].startswith(("GRIHA", "IGBC", "Energy Conservation")) and "_note" in fw
+        fw = json.loads(f.read_text()); assert fw["_source"].startswith(("GRIHA", "IGBC", "Energy Conservation", "LEED")) and "_note" in fw
         body = {k: v for k, v in fw.items() if not k.startswith("_")}
         r = c.post("/frameworks", json=body, headers=a); assert r.status_code == 200, (f.name, r.text)
         assert c.post(f"/framework-versions/{r.json()['version_id']}/publish", headers=a).status_code == 200
@@ -2804,6 +2804,7 @@ def test_real_framework_files_load_and_score(c):
     # totals taken from the official tables
     pts = lambda fw: sum(x["max_points"] for x in fw["credits"] if x["category"] != "Innovation")
     assert pts(loaded["GRIHA"][1]) == 100 and pts(loaded["IGBC-NB-OO"][1]) == 100 and pts(loaded["IGBC-NB-TO"][1]) == 100
+    assert sum(x["max_points"] for x in loaded["LEED-BDC-NC"][1]["credits"] if not x["code"].endswith("LT-C1")) == 110 and [l["min_points"] for l in loaded["LEED-BDC-NC"][1]["levels"]] == [40, 50, 60, 80]
     assert [l["min_points"] for l in loaded["GRIHA"][1]["levels"]] == [25, 41, 56, 71, 86] and [l["min_points"] for l in loaded["IGBC-NB-OO"][1]["levels"]] == [50, 60, 70, 80]
     # a GRIHA project: mandatory criteria accepted, 60 of 100 points -> 3 Star; a not-applicable credit raises the percentile
     o = H("own@abc"); asr = H("asr@cb"); vid = loaded["GRIHA"][0]
