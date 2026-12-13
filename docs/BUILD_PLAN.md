@@ -169,3 +169,6 @@ Living file. **Update the checkboxes after every work step** so context is never
 - Workflow: Kanban board by status with SLA progress bars and overdue highlighting; appeals list kept.
 - Application screen: stepper, role-gated actions, evidence-check banner, credits table with progress bars, evidence cards, status history timeline.
 - Still to restyle: meters, water & waste, net zero, certificates, admin tabs (charts/KPIs per the design mockups).
+
+## Construction monitoring (done)
+Migration 0024; `app/construction.py`; milestones, stage checklists, inspection schedule; Construction tab; test `test_construction_monitoring`.

@@ -604,7 +604,91 @@ def create_app(db_url=None):
         if PR.STAGES.index(i.stage) < PR.STAGES.index(cur) and u.role != "admin": raise HTTPException(403, "moving a building back a lifecycle stage needs an administrator")
         if len(i.reason.strip()) < 5 and PR.STAGES.index(i.stage) < PR.STAGES.index(cur): raise HTTPException(422, "a reason is required to move backwards")
         s.add(BuildingChange(building_id=bid, field="stage", old=json.dumps(b.stage), new=json.dumps(i.stage), by=u.email)); b.stage = i.stage
-        log(s, u.email, "building.stage", b.code, {"to": i.stage, "reason": i.reason}); s.commit(); return {"stage": b.stage}
+        log(s, u.email, "building.stage", b.code, {"to": i.stage, "reason": i.reason})
+        left = CN.checklist(cur, s.query(ChecklistItem).filter_by(building_id=bid, stage=cur).all())["outstanding"]; s.commit(); return {"stage": b.stage, "outstanding_in_previous_stage": left}
+    # ---- construction monitoring: stage checklists, milestones, inspection schedule ----
+    from . import construction as CN
+    CONSTR = ("owner", "consultant", "admin", "facility_manager", "contractor")
+    class MilestoneIn(BaseModel):
+        name: str; phase: str; planned_date: str; actual_date: str | None = None; percent: float = 0; note: str | None = None
+    def ms_check(d):
+        try: CN.validate_milestone(d)
+        except CN.ConstructionError as e: raise HTTPException(422, str(e))
+    @app.post("/buildings/{bid}/milestones")
+    def add_milestone(bid: int, i: MilestoneIn, u=Depends(user), s=Depends(db)):
+        need(u, *CONSTR); get_b(s, u, bid); ms_check(i.model_dump())
+        x = Milestone(building_id=bid, name=i.name.strip(), phase=i.phase, planned_date=i.planned_date, actual_date=i.actual_date, percent=i.percent, note=i.note, created_by=u.email)
+        s.add(x); s.flush(); log(s, u.email, "milestone.add", f"building:{bid}", {"id": x.id, "name": x.name}); s.commit(); return {"id": x.id}
+    @app.put("/milestones/{mid}")
+    def upd_milestone(mid: int, i: MilestoneIn, u=Depends(user), s=Depends(db)):
+        need(u, *CONSTR); x = s.get(Milestone, mid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id); ms_check(i.model_dump())
+        old = x.percent; x.name, x.phase, x.planned_date, x.actual_date, x.percent, x.note = i.name.strip(), i.phase, i.planned_date, i.actual_date, i.percent, i.note; x.updated = dt.datetime.utcnow()
+        log(s, u.email, "milestone.update", f"building:{x.building_id}", {"id": mid, "percent": [old, i.percent]}); s.commit(); return {"ok": True}
+    @app.delete("/milestones/{mid}")
+    def del_milestone(mid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); x = s.get(Milestone, mid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id); log(s, u.email, "milestone.delete", f"building:{x.building_id}", {"id": mid, "name": x.name}); s.delete(x); s.commit(); return {"ok": True}
+    @app.get("/buildings/{bid}/construction")
+    def construction_dash(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); d = CN.dashboard(s.query(Milestone).filter_by(building_id=bid).all())
+        today = dt.date.today().isoformat()
+        sch = s.query(InspectionSchedule).filter_by(building_id=bid).order_by(InspectionSchedule.due).all()
+        d["inspections"] = [{"id": x.id, "title": x.title, "due": x.due, "assignee": x.assignee, "status": x.status, "inspection_id": x.inspection_id,
+                             "overdue": x.status == "scheduled" and x.due < today} for x in sch]
+        d["open_non_conformances"] = s.query(NonConformance).filter(NonConformance.building_id == bid, NonConformance.status != "Verified closed").count()
+        d["stage"] = b.stage; d["checklist"] = CN.checklist(b.stage if b.stage in PR.STAGES else "design", s.query(ChecklistItem).filter_by(building_id=bid, stage=b.stage).all())
+        d["building"] = {"id": b.id, "name": b.name}; return d
+    def stage_arg(b, stage):
+        st = stage or (b.stage if b.stage in PR.STAGES else "design")
+        if st not in PR.STAGES: raise HTTPException(422, f"stage must be one of {PR.STAGES}")
+        return st
+    @app.get("/buildings/{bid}/checklist")
+    def get_checklist(bid: int, stage: str | None = None, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); st = stage_arg(b, stage); return CN.checklist(st, s.query(ChecklistItem).filter_by(building_id=bid, stage=st).all())
+    class CheckIn(BaseModel): done: bool; note: str | None = None
+    @app.put("/buildings/{bid}/checklist/{stage}/{code}")
+    def tick(bid: int, stage: str, code: str, i: CheckIn, u=Depends(user), s=Depends(db)):
+        need(u, *CONSTR); b = get_b(s, u, bid); st = stage_arg(b, stage)
+        tpl = {c: (tx, rq) for c, tx, rq in CN.TEMPLATES[st]}
+        r = s.query(ChecklistItem).filter_by(building_id=bid, stage=st, code=code).first()
+        if not r:
+            if code not in tpl: raise HTTPException(404, "no such checklist item")
+            r = ChecklistItem(building_id=bid, stage=st, code=code, text=tpl[code][0], required=tpl[code][1]); s.add(r)
+        r.done = i.done; r.note = i.note; r.done_by = u.email if i.done else None; r.done_at = dt.datetime.utcnow() if i.done else None
+        log(s, u.email, "checklist.tick" if i.done else "checklist.untick", f"building:{bid}", {"stage": st, "code": code}); s.commit()
+        return CN.checklist(st, s.query(ChecklistItem).filter_by(building_id=bid, stage=st).all())
+    class CustomCheckIn(BaseModel): text: str; required: bool = False
+    @app.post("/buildings/{bid}/checklist/{stage}")
+    def add_check(bid: int, stage: str, i: CustomCheckIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid); st = stage_arg(b, stage)
+        if len(i.text.strip()) < 3: raise HTTPException(422, "describe the checklist item")
+        n = s.query(ChecklistItem).filter_by(building_id=bid, stage=st, custom=True).count() + 1
+        s.add(ChecklistItem(building_id=bid, stage=st, code=f"X-{n}", text=i.text.strip(), required=i.required, custom=True)); log(s, u.email, "checklist.add", f"building:{bid}", {"stage": st, "text": i.text}); s.commit()
+        return CN.checklist(st, s.query(ChecklistItem).filter_by(building_id=bid, stage=st).all())
+    class SchedIn(BaseModel): title: str; due: str; assignee: str | None = None
+    @app.post("/buildings/{bid}/inspection-schedule")
+    def sched(bid: int, i: SchedIn, u=Depends(user), s=Depends(db)):
+        need(u, *CONSTR, "assessor"); get_b(s, u, bid)
+        try: dt.date.fromisoformat(i.due)
+        except ValueError: raise HTTPException(422, "due must be a date (YYYY-MM-DD)")
+        if not i.title.strip(): raise HTTPException(422, "a title is required")
+        x = InspectionSchedule(building_id=bid, title=i.title.strip(), due=i.due, assignee=i.assignee, created_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "inspection.schedule", f"building:{bid}", {"id": x.id, "due": i.due}); s.commit(); return {"id": x.id}
+    class SchedDone(BaseModel): status: str; inspection_id: int | None = None
+    @app.put("/inspection-schedule/{sid}")
+    def sched_set(sid: int, i: SchedDone, u=Depends(user), s=Depends(db)):
+        need(u, *CONSTR, "assessor"); x = s.get(InspectionSchedule, sid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id)
+        if i.status not in ("done", "cancelled", "scheduled"): raise HTTPException(422, "status must be done, cancelled or scheduled")
+        if i.inspection_id:
+            ins = s.get(Inspection, i.inspection_id)
+            if not ins or ins.building_id != x.building_id: raise HTTPException(422, "that inspection belongs to another building")
+            x.inspection_id = ins.id
+        x.status = i.status; log(s, u.email, "inspection.schedule.set", f"building:{x.building_id}", {"id": sid, "status": i.status}); s.commit(); return {"ok": True}
     # floors and campuses
     class FloorIn(BaseModel): label: str; level: int; area: float; use: str | None = None
     @app.post("/buildings/{bid}/floors")

@@ -42,7 +42,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Project teams, assignment/reassignment (ORG-004) | DONE | Per-building team of users from any organisation with view / contribute / manage access; enforced in the app and, on PostgreSQL, by row-level security; members can leave; changes audited. Team members do not yet receive org-wide notifications |
 | Tenant isolation (ORG-005) | DONE | App-layer checks plus PostgreSQL row-level security (needs the app to connect as a non-superuser role). SQLite dev mode has app-layer checks only |
 | MFA (ORG-006) | DONE | TOTP + recovery codes, optional enforcement per role |
-| SSO (ORG-007) | NOT STARTED | |
+| SSO (ORG-007) | DONE | See users and roles above |
 | In-app notifications (ORG-008) | DONE | Notices for assignment, observations, review, rejection, withdrawal, appeals, SLA, certificates, alerts, reports; e-mail copies with retry, per-user opt-out and muting. No unread badge, no SMS/push |
 | Subscription management | NOT STARTED | |
 | Token revocation, rate limiting | DONE | Server-side sessions, logout/refresh, lockout (DB-backed), per-process request limiter |
@@ -65,7 +65,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 |---|---|---|
 | Stage field and transitions (LIF-001) | DONE | Four stages, history; moving backwards is admin-only with a reason |
 | Basis tags (estimate vs measured) (LIF-002) | DONE | On calculations and evidence |
-| Stage checklists (LIF-003) | NOT STARTED | |
+| Stage checklists (LIF-003) | DONE | Template checklist per lifecycle stage (required / optional lines), tick with who and when, custom lines added by owner/consultant/admin; moving to the next stage reports outstanding required items (advisory, does not block) |
 | Feasibility/pre-design assessment | NOT STARTED | |
 
 ### 04 Certification framework engine
@@ -143,9 +143,9 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 |---|---|---|
 | Site inspection with GPS and photo | DONE | |
 | Non-conformance lifecycle | DONE | |
-| Milestones and progress dashboard | NOT STARTED | |
-| Contractor role, material procurement, recycled declarations | NOT STARTED | |
-| Inspection checklists and scheduling | NOT STARTED | |
+| Milestones and progress dashboard | DONE | Milestones by phase with planned/actual dates and percent complete, delayed/done-late detection, overall and per-phase progress, open non-conformances; contractors update progress |
+| Contractor role | DONE | Waste, evidence, inspections, milestones; procurement and recycled-content declarations not built |
+| Inspection scheduling | DONE | Scheduled inspections with assignee, overdue flag, linked to the inspection once done. Per-inspection checklists not built |
 | Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
 
 ### 14 Operations and IoT

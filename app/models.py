@@ -496,3 +496,24 @@ class FileScan(Base):   # one row per stored file (content hash): the latest mal
     detail = Column(String, nullable=True); engine = Column(String, nullable=True)
     first_seen = Column(DateTime, default=now); scanned_at = Column(DateTime, default=now)
     purged = Column(Boolean, default=False, nullable=False, server_default="0")
+
+
+class Milestone(Base):
+    __tablename__ = "milestones"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    name = Column(String); phase = Column(String); planned_date = Column(String); actual_date = Column(String, nullable=True)
+    percent = Column(Float, default=0); note = Column(String, nullable=True); created_by = Column(String); updated = Column(DateTime, default=now)
+
+class ChecklistItem(Base):
+    """Stored state of a stage checklist line (template lines appear once toggled; custom lines are always stored)."""
+    __tablename__ = "checklist_items"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    stage = Column(String); code = Column(String); text = Column(String, nullable=True); required = Column(Boolean, default=False, nullable=False, server_default="0")
+    custom = Column(Boolean, default=False, nullable=False, server_default="0"); done = Column(Boolean, default=False, nullable=False, server_default="0")
+    done_by = Column(String, nullable=True); done_at = Column(DateTime, nullable=True); note = Column(String, nullable=True)
+
+class InspectionSchedule(Base):
+    __tablename__ = "inspection_schedule"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    title = Column(String); due = Column(String); assignee = Column(String, nullable=True); status = Column(String, default="scheduled")  # scheduled, done, cancelled
+    inspection_id = Column(Integer, ForeignKey("inspections.id"), nullable=True); created_by = Column(String); created = Column(DateTime, default=now)

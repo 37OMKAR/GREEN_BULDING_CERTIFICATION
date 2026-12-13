@@ -2227,3 +2227,37 @@ def test_s3_object_storage(c, monkeypatch):
         s3.put_object(Bucket="gb-test", Key="files/" + sha, Body=b"tampered")
         assert c.get(f"/evidence/{r.json()['evidence_id']}/file", headers=o).status_code == 404
         s3.delete_object(Bucket="gb-test", Key="files/" + sha); assert c.get(f"/evidence/{r.json()['evidence_id']}/file", headers=o).status_code == 404
+
+def test_construction_monitoring(c):
+    o = H("own@abc"); bid = c.post("/buildings", json=dict(name="Build Tower", category="commercial", **LL(), built_up_area=3000, floors=3), headers=o).json()["id"]
+    M = lambda **k: c.post(f"/buildings/{bid}/milestones", json={**dict(name="Foundations", phase="construction", planned_date="2999-01-01", percent=0), **k}, headers=o)
+    assert M(name=" ").status_code == 422 and M(phase="x").status_code == 422 and M(percent=120).status_code == 422 and M(planned_date="soon").status_code == 422
+    assert M(actual_date="2026-01-01", percent=50).status_code == 422
+    assert c.post(f"/buildings/{bid}/milestones", json=dict(name="Slab", phase="construction", planned_date="2999-01-01"), headers=H("asr@cb")).status_code == 403
+    a = M().json()["id"]; b2 = M(name="Superstructure", planned_date="2020-01-01", percent=40).json()["id"]; M(name="Roof", phase="construction", planned_date="2020-06-01", percent=100, actual_date="2020-07-01")
+    d = c.get(f"/buildings/{bid}/construction", headers=o).json()
+    st = {m["name"]: m["state"] for m in d["milestones"]}
+    assert st == {"Foundations": "planned", "Superstructure": "delayed", "Roof": "done late"} and d["delayed"] == 1 and d["done"] == 1 and d["overall_percent"] == round(140 / 3, 1)
+    assert any("Superstructure" in f for f in d["flags"]) and d["by_phase"]["construction"]["count"] == 3
+    r = c.put(f"/milestones/{a}", json=dict(name="Foundations", phase="construction", planned_date="2999-01-01", percent=60), headers=o); assert r.status_code == 200
+    assert c.put(f"/milestones/{a}", json=dict(name="Foundations", phase="construction", planned_date="2999-01-01", percent=-3), headers=o).status_code == 422
+    assert c.delete(f"/milestones/{b2}", headers=H("asr@cb")).status_code == 403 and c.delete(f"/milestones/{b2}", headers=o).status_code == 200
+    # stage checklists
+    ck = c.get(f"/buildings/{bid}/checklist", headers=o).json(); assert ck["stage"] == "design" and not ck["ready"] and ck["required_done"] == 0
+    assert c.put(f"/buildings/{bid}/checklist/design/ZZ-9", json={"done": True}, headers=o).status_code == 404
+    for code in ("DS-1", "DS-2", "DS-5"): ck = c.put(f"/buildings/{bid}/checklist/design/{code}", json={"done": True, "note": "ok"}, headers=o).json()
+    assert ck["ready"] and ck["required_done"] == 3 and ck["items"][0]["done_by"] == "own@abc"
+    ck = c.post(f"/buildings/{bid}/checklist/design", json={"text": "Fire strategy signed off", "required": True}, headers=o).json(); assert not ck["ready"] and ck["items"][-1]["code"] == "X-1"
+    assert c.post(f"/buildings/{bid}/checklist/design", json={"text": "x"}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/checklist/design/DS-2", json={"done": False}, headers=o).json()["required_done"] == 2
+    r = c.post(f"/buildings/{bid}/stage", json={"stage": "construction"}, headers=o).json(); assert r["stage"] == "construction" and len(r["outstanding_in_previous_stage"]) == 2
+    assert c.get(f"/buildings/{bid}/checklist?stage=nope", headers=o).status_code == 422 and c.get(f"/buildings/{bid}/construction", headers=o).json()["checklist"]["stage"] == "construction"
+    # inspection schedule
+    s1 = c.post(f"/buildings/{bid}/inspection-schedule", json=dict(title="Rebar check", due="2020-01-01", assignee="asr@cb"), headers=o).json()["id"]
+    c.post(f"/buildings/{bid}/inspection-schedule", json=dict(title="Pour check", due="2999-01-01"), headers=H("asr@cb"))
+    assert c.post(f"/buildings/{bid}/inspection-schedule", json=dict(title="x", due="tomorrow"), headers=o).status_code == 422
+    d = c.get(f"/buildings/{bid}/construction", headers=o).json(); assert [x["overdue"] for x in d["inspections"]] == [True, False]
+    ins = c.post("/inspections", json=dict(building_id=bid, notes="rebar ok", lat=1, lon=1), headers=H("asr@cb")).json()["id"]
+    assert c.put(f"/inspection-schedule/{s1}", json=dict(status="done", inspection_id=ins), headers=o).status_code == 200 and c.put(f"/inspection-schedule/{s1}", json=dict(status="bogus"), headers=o).status_code == 422
+    assert not c.get(f"/buildings/{bid}/construction", headers=o).json()["inspections"][0]["overdue"]
+    mkuser(c, "ext@else2", role="owner", org="Else Org3"); assert c.get(f"/buildings/{bid}/construction", headers=H("ext@else2")).status_code == 404
