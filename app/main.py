@@ -2058,6 +2058,23 @@ def create_app(db_url=None):
         x.status = i.status
         if i.note is not None: x.note = i.note
         log(s, u.email, "adaptation.status", f"building:{x.building_id}", {"id": xid, "status": i.status}); s.commit(); return act_json(x)
+    # ---- peer benchmarking ----
+    from . import benchmark as BM
+    @app.get("/buildings/{bid}/benchmark")
+    def benchmark(bid: int, same_climate: bool = True, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid)
+        own = {}
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): own[r.indicator] = r.value
+        def peers():
+            q = s.query(Building).filter(Building.category == b.category, Building.id != bid)
+            if same_climate and b.climate_zone: q = q.filter(Building.climate_zone == b.climate_zone)
+            ids = [x.id for x in q]; vals = {k: [] for k in BM.INDICATORS}; latest = {}
+            for r in s.query(CalcResult).filter(CalcResult.building_id.in_(ids or [-1]), CalcResult.indicator.in_(list(BM.INDICATORS))).order_by(CalcResult.id): latest[(r.building_id, r.indicator)] = r.value
+            for (bi, k), v in latest.items(): vals[k].append(v)
+            return vals
+        pv = as_system(s, peers)       # other organisations' buildings are not visible to the caller; only counts and quartiles are returned
+        label = f"{b.category} buildings" + (f" in climate zone {b.climate_zone}" if same_climate and b.climate_zone else "")
+        r = BM.build(own, pv, label); r["building"] = {"id": b.id, "name": b.name}; r["min_peers"] = BM.MIN_PEERS; return r
     # ---- utility bills and tariffs ----
     from . import tariffs as TF, storage as ST2
     class BillIn(BaseModel):
@@ -2618,14 +2635,21 @@ def create_app(db_url=None):
         return [{"id": x.id, "entity": x.entity, "mime": x.mime, "size": x.size, "name": x.original_name, "sha256": x.sha256} for x in q]
 
     # ---- site inspection and non-conformance (construction monitoring) ----
-    class InspIn(BaseModel): building_id: int; notes: str; lat: float; lon: float; photo_content: str | None = None
+    class InspIn(BaseModel): building_id: int; notes: str; lat: float; lon: float; photo_content: str | None = None; kind: str | None = None; checklist: list[dict] | None = None
     @app.post("/inspections")
     def inspect(i: InspIn, u=Depends(user), s=Depends(db)):
         need(u, "assessor", "consultant", "owner", "contractor"); b = s.get(Building, i.building_id)
         if not b: raise HTTPException(404); own(s, u, b)
         h = hashlib.sha256(i.photo_content.encode()).hexdigest() if i.photo_content else None
-        x = Inspection(building_id=b.id, inspector=u.email, notes=i.notes, lat=i.lat, lon=i.lon, photo_sha256=h)
-        s.add(x); s.flush(); log(s, u.email, "inspection.create", f"inspection:{x.id}"); s.commit(); return {"id": x.id, "photo_sha256": h}
+        try: cl, failed = CN.check_inspection(i.kind, i.checklist)
+        except CN.ConstructionError as e: raise HTTPException(422, str(e))
+        x = Inspection(building_id=b.id, inspector=u.email, notes=i.notes, lat=i.lat, lon=i.lon, photo_sha256=h, kind=i.kind, checklist=cl)
+        s.add(x); s.flush(); log(s, u.email, "inspection.create", f"inspection:{x.id}", {"kind": i.kind, "failed": failed}); s.commit(); return {"id": x.id, "photo_sha256": h, "failed_items": failed}
+    @app.get("/inspection-templates")
+    def inspection_templates(u=Depends(user)): return {"templates": CN.INSPECTION_TEMPLATES, "results": list(CN.RESULTS)}
+    @app.get("/buildings/{bid}/inspections")
+    def list_inspections(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return [{"id": x.id, "inspector": x.inspector, "notes": x.notes, "kind": x.kind, "checklist": x.checklist, "failed_items": sum(1 for r in (x.checklist or []) if r["result"] == "fail"), "at": str(x.created)} for x in s.query(Inspection).filter_by(building_id=bid).order_by(Inspection.id.desc())]
     class NCIn(BaseModel): inspection_id: int; credit_code: str; description: str; responsible: str; due: str
     @app.post("/non-conformances")
     def mk_nc(n: NCIn, u=Depends(user), s=Depends(db)):

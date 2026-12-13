@@ -77,3 +77,27 @@ def checklist(stage, rows):
     req = [x for x in out if x["required"]]
     return {"stage": stage, "items": out, "required_total": len(req), "required_done": sum(1 for x in req if x["done"]),
             "ready": all(x["done"] for x in req), "outstanding": [x["code"] + " " + x["text"] for x in req if not x["done"]]}
+
+
+INSPECTION_TEMPLATES = {
+    "site_general": ["Site boundary and hoarding as per plan", "Erosion and sediment controls in place", "Construction waste segregated and labelled", "Dust suppression measures active", "Safe storage of hazardous materials"],
+    "materials": ["Delivered materials match approved submittals", "EPD / test certificates on file for delivered lots", "Recycled-content declarations received", "Storage protects materials from moisture and damage"],
+    "waste": ["Waste streams separated on site", "Consignment tickets match the waste register", "Hazardous waste manifested and stored securely"],
+    "commissioning": ["Equipment installed as designed", "Functional tests witnessed and recorded", "Meters installed and reading", "O&M documents handed over"],
+}
+RESULTS = ("pass", "fail", "na")
+
+
+def check_inspection(kind, results):
+    """results: [{item, result, note?}]. Returns (clean list, failed count)."""
+    if kind is None and not results: return None, 0
+    if kind not in INSPECTION_TEMPLATES: raise ConstructionError(f"kind must be one of {list(INSPECTION_TEMPLATES)}")
+    items = INSPECTION_TEMPLATES[kind]; got = {}
+    for r in results or []:
+        if r.get("item") not in items: raise ConstructionError(f"unknown checklist item {r.get('item')!r} for {kind}")
+        if r.get("result") not in RESULTS: raise ConstructionError(f"result must be one of {RESULTS}")
+        if r["result"] == "fail" and len((r.get("note") or "").strip()) < 3: raise ConstructionError(f"a failed item needs a note: {r['item']}")
+        got[r["item"]] = {"item": r["item"], "result": r["result"], "note": (r.get("note") or "").strip() or None}
+    missing = [i for i in items if i not in got]
+    if missing: raise ConstructionError(f"every item needs a result; missing: {missing[0]}" + (f" and {len(missing) - 1} more" if len(missing) > 1 else ""))
+    out = [got[i] for i in items]; return out, sum(1 for r in out if r["result"] == "fail")

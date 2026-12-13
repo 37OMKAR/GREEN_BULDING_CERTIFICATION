@@ -187,3 +187,9 @@ Migration 0028; `app/fees.py`; fee schedules, invoice on submission, payment rec
 
 ## Climate risk and adaptation (done)
 Migration 0029; `app/resilience.py`; Climate tab section; test `test_resilience_and_adaptation`.
+
+## Benchmarking, calculators (done)
+`app/benchmark.py`, `/buildings/{id}/benchmark`; ventilation and daylight calculators; tests `test_benchmarking`, `test_ventilation_and_daylight_calculators`.
+
+## Inspection checklists (done)
+Migration 0030; templates and pass/fail/n-a results per inspection; test `test_inspection_checklists`.

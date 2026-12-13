@@ -271,6 +271,7 @@ class Inspection(Base):
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
     inspector = Column(String); notes = Column(Text); lat = Column(Float); lon = Column(Float)
     photo_sha256 = Column(String, nullable=True); created = Column(DateTime, default=now)
+    kind = Column(String, nullable=True); checklist = Column(JSON, nullable=True)
 
 class NonConformance(Base):
     __tablename__ = "non_conformances"

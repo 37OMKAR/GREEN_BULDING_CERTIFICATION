@@ -2431,3 +2431,29 @@ def test_ventilation_and_daylight_calculators(c):
     d = P("daylight_factor", window_area_m2=6, room_surface_area_m2=90).json(); assert round(d["value"], 3) == round(0.7 * 6 * 65 / (90 * 0.75), 3)
     assert P("daylight_factor", window_area_m2=6, room_surface_area_m2=0).status_code == 422 and P("daylight_factor", window_area_m2=6, room_surface_area_m2=90, mean_reflectance=1).status_code == 422
     assert P("daylight_factor", window_area_m2=6, room_surface_area_m2=90, sky_angle_deg=120).status_code == 422
+
+def test_benchmarking(c):
+    o = H("own@abc"); a = H("admin@platform")
+    mk_b = lambda h, n, eui: (lambda bid: (c.post("/calculations", json={"building_id": bid, "indicator": "eui", "inputs": {"annual_kwh": eui * 1000, "area_m2": 1000}}, headers=h), bid)[1])(c.post("/buildings", json=dict(name=n, category="commercial", **LL(), built_up_area=1000, floors=2), headers=h).json()["id"])
+    me = mk_b(o, "Me", 120)
+    r = c.get(f"/buildings/{me}/benchmark", headers=o).json(); assert r["indicators"]["eui"]["available"] is False and r["indicators"]["eui"]["peers"] == 0
+    mkuser(c, "peer@other", role="owner", org="Peer Org")
+    for i, v in enumerate((80, 100, 110, 140, 160)): mk_b(H("peer@other"), f"Peer {i}", v)
+    r = c.get(f"/buildings/{me}/benchmark", headers=o).json()["indicators"]["eui"]
+    assert r["available"] and r["peers"] == 5 and r["median"] == 110 and r["better_than_pct"] == 40 and r["better"] == "lower" and r["p25"] == 100 and r["p75"] == 140
+    assert "Peer" not in json.dumps(c.get(f"/buildings/{me}/benchmark", headers=o).json())        # no names, no ids of other buildings
+    assert c.get(f"/buildings/{me}/benchmark", headers=H("peer@other")).status_code == 404
+    assert c.get(f"/buildings/{me}/benchmark?same_climate=false", headers=a).status_code == 200
+
+def test_inspection_checklists(c):
+    o = H("own@abc"); asr = H("asr@cb"); bid = c.post("/buildings", json=dict(name="Insp Tower", category="commercial", **LL(), built_up_area=900, floors=3), headers=o).json()["id"]
+    T = c.get("/inspection-templates", headers=o).json()["templates"]; items = T["waste"]
+    full = lambda **ov: [{"item": i, "result": ov.get(i, "pass")} for i in items]
+    I = lambda **k: c.post("/inspections", json={**dict(building_id=bid, notes="walkround", lat=1, lon=1), **k}, headers=asr)
+    assert I(kind="nope", checklist=full()).status_code == 422 and I(kind="waste", checklist=full()[:-1]).status_code == 422
+    assert I(kind="waste", checklist=[{"item": "bogus", "result": "pass"}] + full()).status_code == 422 and I(kind="waste", checklist=[{**full()[0], "result": "maybe"}] + full()[1:]).status_code == 422
+    assert I(kind="waste", checklist=[{"item": items[0], "result": "fail"}] + full()[1:]).status_code == 422          # a failure needs a note
+    r = I(kind="waste", checklist=[{"item": items[0], "result": "fail", "note": "mixed skip, no labels"}] + full()[1:]).json(); assert r["failed_items"] == 1
+    assert I().json()["failed_items"] == 0                                    # a free-form inspection still works
+    ls = c.get(f"/buildings/{bid}/inspections", headers=o).json(); assert len(ls) == 2 and ls[1]["failed_items"] == 1 and ls[1]["kind"] == "waste" and ls[1]["checklist"][0]["note"] == "mixed skip, no labels"
+    mkuser(c, "ext@insp", role="owner", org="Insp Org"); assert c.get(f"/buildings/{bid}/inspections", headers=H("ext@insp")).status_code == 404

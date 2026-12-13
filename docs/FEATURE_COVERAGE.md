@@ -145,7 +145,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Non-conformance lifecycle | DONE | |
 | Milestones and progress dashboard | DONE | Milestones by phase with planned/actual dates and percent complete, delayed/done-late detection, overall and per-phase progress, open non-conformances; contractors update progress |
 | Contractor role | DONE | Waste, evidence, inspections, milestones; procurement and recycled-content declarations not built |
-| Inspection scheduling | DONE | Scheduled inspections with assignee, overdue flag, linked to the inspection once done. Per-inspection checklists not built |
+| Inspection scheduling | DONE | Scheduled inspections with assignee, overdue flag, linked to the inspection once done. Inspection checklists: four templates (general site, materials, waste, commissioning) where every item needs pass / fail / n/a and a fail needs a note; failures counted. No custom checklist templates yet |
 | Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
 
 ### 14 Operations and IoT
@@ -173,7 +173,7 @@ Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interva
 | Authority analytics | DONE | `/reports/authority`: counts by status, days from submission to certificate and time in each status, approval rate, assessor workload and unassigned files, ratings and certificate status, submissions and certificates by month; shown on the Workflow screen for authority/admin. No export of the analytics themselves, no per-framework split |
 | Owner dashboard (RPT-001) | DONE | Portfolio tab: totals, EUI, ratings, expiring certificates, per-building indicators, open obligations
 | Assessment and evidence-gap reports as PDF/Excel (RPT-003/004) | DONE | `/applications/{id}/evidence-gaps`, `/assessment-report` (+ `.pdf`, `.xlsx`): per-credit evidence state, blocking/warning/info gaps, claimed vs awarded score, next-level distance, observations; shown on the application screen |
-| Portfolio dashboard, GIS portfolio, benchmarking | PARTIAL | Portfolio dashboard done (org-scoped; authority sees all); no map view or benchmarking |
+| Portfolio dashboard, GIS portfolio, benchmarking | DONE | Portfolio dashboard (org-scoped; authority sees all), portfolio map, and peer benchmarking (Improve tab): latest result vs comparable buildings on the platform (same category and, by default, climate zone) as median, quartiles and share of peers beaten; only aggregates are returned and only for 5 or more peers. No size or age bands, no external benchmark datasets |
 
 ### 17 Recommendations, optimisation and AI
 Recommendations with payback are **DONE** as a rules engine, not machine learning: credits that could still add points ranked by evidence readiness, and measures from an admin-maintained catalogue (each entry must name a source; nothing is shipped) matched to the building's latest results with simple payback (energy price supplied or taken from the electricity tariff). Document extraction, evidence mapping by AI, chatbot, prediction, image inspection: **NOT STARTED**.
