@@ -2626,3 +2626,47 @@ def test_mqtt_samples_land_via_ingest(c):
     samples = parse_message("gb/main-meter", '{"value": 4.5, "ts": "2026-03-01T10:00:00Z"}')
     r = c.post("/ingest/samples", json={"samples": samples}, headers={"X-Ingest-Key": key})
     assert r.status_code == 200 and r.json()["accepted"] == 1
+
+def test_weather_normalised_energy(c, monkeypatch):
+    monkeypatch.setenv("WEATHER_ENABLED", "1")
+    import math, calendar
+    from app import weather as WX
+    def temp(d): return 25 + 9 * math.sin((d.timetuple().tm_yday - 100) / 365 * 2 * math.pi)
+    def fake_get(url, params):
+        s0 = _dt.date.fromisoformat(params["start_date"]); e0 = _dt.date.fromisoformat(params["end_date"]); days = []
+        while s0 <= e0: days.append(s0); s0 += _dt.timedelta(days=1)
+        return {"daily": {"time": [d.isoformat() for d in days], "temperature_2m_mean": [temp(d) for d in days]}}
+    monkeypatch.setattr(WX, "http_get", fake_get)
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="WX Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json(); bid = b["id"]
+    assert c.get(f"/buildings/{bid}/weather-normalised", headers=o).status_code == 404            # no readings yet
+    el = c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity"), headers=o).json()["id"]
+    today = _dt.date.today(); first = _dt.date(today.year - 2, today.month, 1)
+    daily = {}; d = first
+    while d <= today: daily[d] = temp(d); d += _dt.timedelta(days=1)
+    mdd = WX.monthly_degree_days(daily); rows = []; y, m = first.year, first.month
+    for _ in range(24):
+        last = calendar.monthrange(y, m)[1]
+        rows.append(dict(period_start=f"{y}-{m:02d}-01", period_end=f"{y}-{m:02d}-{last}", value=4000 + 9 * mdd[f"{y}-{m:02d}"]["cdd"], quality="actual"))
+        m += 1
+        if m > 12: m, y = 1, y + 1
+        if _dt.date(y, m, 1) >= today: break
+    assert c.post(f"/meters/{el}/readings", json={"readings": rows}, headers=o).status_code == 200
+    r = c.get(f"/buildings/{bid}/weather-normalised", headers=o)
+    assert r.status_code == 200, r.text
+    res = r.json()["result"]
+    assert res["ok"] and res["model"] == "cdd" and res["r2"] > 0.98 and abs(res["slopes"]["cdd"] - 9) < 0.5 and 3900 < res["intercept"] < 4100
+    assert res["typical_per_m2"] > 0 and r.json()["monthly"][0]["cdd"] is not None
+    assert c.get(f"/buildings/{bid}/weather-normalised?months=3", headers=o).status_code == 422
+    def boom(url, params): raise WX.WeatherError("could not reach the weather service: x")
+    monkeypatch.setattr(WX, "http_get", boom)
+    # cached result for the same window is served without calling the service again; a different building location is not cached
+    b2 = c.post("/buildings", json=dict(name="WX Two", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json()
+    e2 = c.post(f"/buildings/{b2['id']}/meters", json=dict(name="Grid", kind="electricity"), headers=o).json()["id"]
+    c.post(f"/meters/{e2}/readings", json={"readings": rows}, headers=o)
+    assert c.get(f"/buildings/{b2['id']}/weather-normalised", headers=o).status_code == 503
+
+def test_weather_off_by_default(c, monkeypatch):
+    monkeypatch.delenv("WEATHER_ENABLED", raising=False)
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="WX Off", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json()
+    r = c.get(f"/buildings/{b['id']}/weather-normalised", headers=o)
+    assert r.status_code == 404 and "WEATHER_ENABLED" in r.json()["detail"]

@@ -1683,6 +1683,43 @@ def create_app(db_url=None):
         b = get_b(s, u, bid)
         if not 1 <= months <= 36: raise HTTPException(422, "months must be 1..36")
         sm, _ = consumption(s, b, months); sm["indicators_ready"] = MT.indicators(sm, b.built_up_area) if months == 12 else {}; return sm
+    from . import weather as WX
+    _wx_cache = {}
+    def wx_daily(lat, lon, start, end):
+        key = (round(lat, 2), round(lon, 2), start, end, dt.date.today())
+        if key not in _wx_cache:
+            if len(_wx_cache) > 200: _wx_cache.clear()
+            _wx_cache[key] = WX.fetch_daily(lat, lon, start, end)
+        return _wx_cache[key]
+    @app.get("/buildings/{bid}/weather-normalised")
+    def weather_normalised(bid: int, kind: str = "electricity", months: int = 12, u=Depends(user), s=Depends(db)):
+        """Monthly use against heating/cooling degree days (Open-Meteo history). Says what a typical year would have used."""
+        b = get_b(s, u, bid)
+        if os.environ.get("WEATHER_ENABLED") != "1": raise HTTPException(404, "weather normalisation is switched off (the administrator can set WEATHER_ENABLED=1; it sends the building's rounded coordinates to the Open-Meteo service)")
+        if b.lat is None or b.lon is None: raise HTTPException(422, "the building needs a latitude and longitude")
+        if not 9 <= months <= 36: raise HTTPException(422, "months must be 9..36")
+        sm, _ = consumption(s, b, months); k = sm.get("kinds", {}).get(kind)
+        if not k or not sm.get("window"): raise HTTPException(404, f"no {kind} readings yet")
+        end = dt.date.fromisoformat(sm["window"]["end"]); start = dt.date.fromisoformat(sm["window"]["start"])
+        series = k["series"][1:-1]            # first and last months are usually partial
+        try: daily = wx_daily(b.lat, b.lon, dt.date(end.year - 5, end.month, 1), end)
+        except WX.WeatherError as e: raise HTTPException(503, str(e))
+        mdd = WX.monthly_degree_days(daily)
+        keys = sorted(mdd)
+        win = [x["month"] for x in series]
+        # typical year = average of the 12-month blocks that precede the window's last month
+        blocks = []; ks = [x for x in keys if x <= (series[-1]["month"] if series else keys[-1])]
+        while len(ks) >= 12: blocks.append(ks[-12:]); ks = ks[:-12]
+        if len(blocks) < 3: raise HTTPException(503, "not enough weather history for a typical year")
+        typ = {t: sum(sum(mdd[m][t] for m in bl) for bl in blocks) / len(blocks) for t in ("hdd", "cdd")}
+        res = WX.normalise(series, mdd, typ)
+        if res.get("ok"):
+            res["actual_annual"] = round(sum(x["value"] for x in series) / max(1, len(series)) * 12, 1)
+            if b.built_up_area:
+                res["actual_per_m2"] = round(res["actual_annual"] / b.built_up_area, 2); res["typical_per_m2"] = round(res["typical_year"] / b.built_up_area, 2)
+        return dict(kind=kind, unit=k["unit"], base_temperatures_c=dict(heating=WX.HDD_BASE, cooling=WX.CDD_BASE), typical_year_degree_days={a: round(v) for a, v in typ.items()},
+                    monthly=[dict(month=x["month"], value=x["value"], **{c: mdd.get(x["month"], {}).get(c) for c in ("hdd", "cdd")}) for x in series], result=res,
+                    note="Weather from the Open-Meteo archive (open data). The model is indicative: it needs at least 8 complete months and a clear temperature response.")
     @app.post("/buildings/{bid}/consumption/record-indicators")
     def record_measured(bid: int, u=Depends(user), s=Depends(db)):
         need(u, *OPS); b = get_b(s, u, bid); sm, _ = consumption(s, b, 12)

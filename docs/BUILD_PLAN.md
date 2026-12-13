@@ -221,3 +221,6 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 
 ## MQTT/BACnet adapter (gap 4)
 - `app/protocols.py` (pure parser + batcher), `scripts/mqtt_bridge.py` (broker -> `/ingest/samples`, retry, drops unreadable messages), DEPLOY.md section. Tests: parsing, bad payloads, batching, flush retry, end-to-end landing through ingest. Not tested against a live broker or real BACnet hardware (honest limit).
+
+## Weather integration (gap 5)
+- `app/weather.py`: Open-Meteo archive client (injectable), monthly heating/cooling degree days, OLS model (kWh = a + b·CDD + c·HDD, non-negative slopes only, simpler model preferred), typical-year estimate. `GET /buildings/{bid}/weather-normalised`; Improve-tab card. Opt-in `WEATHER_ENABLED=1` (sends rounded coordinates to a third party). Tests use synthetic weather (model recovers the known slope); never hit the live service in tests.

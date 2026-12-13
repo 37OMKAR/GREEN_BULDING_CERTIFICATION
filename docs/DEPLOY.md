@@ -49,3 +49,7 @@ Set `ASSISTANT_ENABLED=1` and `ANTHROPIC_API_KEY` (as a secret, never in a commi
 Run `scripts/mqtt_bridge.py` next to your broker (`pip install paho-mqtt httpx`). Set `PLATFORM_URL`, `INGEST_KEY` (a per-building key from the Meters tab), `MQTT_HOST` (and optionally `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`, `MQTT_TLS=1`, `MQTT_TOPIC`, `BATCH_SIZE`, `BATCH_SECONDS`).
 Publish `gb/<meter name>` with a number, or JSON `{"value": 12.5, "ts": "2026-03-01T10:00:00Z"}`, or a list of those. Readings must be zero or more; the meter must exist in that building.
 BACnet devices are read by a BACnet-to-MQTT gateway (for example a vendor gateway or Node-RED) that publishes each point's present value to the broker; the platform does not speak BACnet itself, and this path has not been tested against real BACnet hardware.
+
+
+## Weather normalisation
+Off by default. Set `WEATHER_ENABLED=1` to let the platform request daily temperatures from the free Open-Meteo archive (`WEATHER_BASE` to change the endpoint, `HDD_BASE_C`/`CDD_BASE_C` for degree-day base temperatures, default 18/24). Only the building's coordinates rounded to ~100 m and a date range are sent; no names or other data. The server's network policy must allow `archive-api.open-meteo.com`.
