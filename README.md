@@ -30,7 +30,7 @@
 <p align="center"><img src="docs/charts/frameworks_by_status.svg" alt="Frameworks by family and status" width="740"></p>
 <p align="center"><img src="docs/charts/credits_by_family.svg" alt="Credit entries per family" width="740"></p>
 
-<sub>Framework and credit figures are counted from `data/frameworks/*.json`; test figures are from the last full runs (commit `cfacf11`).</sub>
+<sub>Framework and credit figures are counted from `data/frameworks/*.json`; test figures are from the full runs on commit `0d7dee5`.</sub>
 
 ## ✨ Features
 
@@ -128,13 +128,13 @@ Open `/ui` for the portal and `/docs` for the interactive API reference. Hosting
 
 | Check | Result |
 |---|---|
-| Full suite, PostgreSQL + RLS (commit `cfacf11`) | **131 passed** |
-| Full suite, SQLite (commit `cfacf11`) | **129 passed**, 2 skipped |
-| CI (3 jobs: sqlite, postgres, docker) | green on `cfacf11` |
+| Full suite, PostgreSQL + RLS (commit `0d7dee5`) | **133 passed** |
+| Full suite, SQLite (commit `0d7dee5`) | **131 passed**, 2 skipped |
+| CI (3 jobs: sqlite, postgres, docker) | green on `cfacf11`; not yet checked for newer commits |
 | Browser tests (Playwright) | carbon factors, performance page, hazard layers |
 | Migrations | upgrade / downgrade / upgrade and `alembic check` clean through 0045 |
 
-Work after `cfacf11` (climate connector, risk matrix) has targeted tests; the latest full-suite numbers are in [`docs/EXECUTION_LOG.md`](docs/EXECUTION_LOG.md).
+Both suites include the climate connector and risk matrix tests. Details in [`docs/EXECUTION_LOG.md`](docs/EXECUTION_LOG.md).
 
 ## 📂 Documentation
 
