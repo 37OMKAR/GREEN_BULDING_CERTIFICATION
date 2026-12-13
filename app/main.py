@@ -770,6 +770,37 @@ def create_app(db_url=None):
         x.status = i.status; log(s, u.email, "inspection.schedule.set", f"building:{x.building_id}", {"id": sid, "status": i.status}); s.commit(); return {"ok": True}
     # floors and campuses
     class FloorIn(BaseModel): label: str; level: int; area: float; use: str | None = None
+    from . import ifc as IFC
+    class BimIn(BaseModel): content_base64: str; first_level: int = 1; set_location: bool = False
+    def read_ifc(i):
+        import base64
+        if len(i.content_base64) > 56_000_000: raise HTTPException(413, "file too large (40 MB limit)")
+        try: raw = base64.b64decode(i.content_base64, validate=False)
+        except Exception: raise HTTPException(422, "content_base64 is not valid base64")
+        try: return IFC.read(raw)
+        except IFC.IfcError as e: raise HTTPException(422, str(e))
+    @app.post("/buildings/{bid}/bim/preview")
+    def bim_preview(bid: int, i: BimIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); b = get_b(s, u, bid); r = read_ifc(i)
+        have = {f.level for f in s.query(BuildingFloor).filter_by(building_id=bid)}; total = sum(f["area_m2"] or 0 for f in r["floors"])
+        for n, f in enumerate(r["floors"]): f["proposed_level"] = i.first_level + n; f["clashes"] = f["proposed_level"] in have
+        r["total_area_m2"] = round(total, 1); r["building_built_up_area_m2"] = b.built_up_area
+        r["warnings"] = ([f"floor areas ({total:.0f} m²) exceed the registered built-up area ({b.built_up_area:.0f} m²)"] if b.built_up_area and total > b.built_up_area * 1.0001 else []) + (["some levels already exist and will be skipped"] if any(f["clashes"] for f in r["floors"]) else [])
+        return r
+    @app.post("/buildings/{bid}/bim/apply")
+    def bim_apply(bid: int, i: BimIn, u=Depends(user), s=Depends(db)):
+        """Create floors from the model's storeys (only those with an area; existing levels are skipped, never overwritten)."""
+        need(u, "owner", "consultant"); b = get_b(s, u, bid); r = read_ifc(i)
+        have = {f.level for f in s.query(BuildingFloor).filter_by(building_id=bid)}; cur = sum(f.area for f in s.query(BuildingFloor).filter_by(building_id=bid)); made = []; skipped = []
+        for n, f in enumerate(r["floors"]):
+            lv = i.first_level + n
+            if not f["area_m2"]: skipped.append(dict(label=f["label"], reason="no area in the model")); continue
+            if lv in have: skipped.append(dict(label=f["label"], reason=f"level {lv} already exists")); continue
+            if b.built_up_area and cur + f["area_m2"] > b.built_up_area * 1.0001: skipped.append(dict(label=f["label"], reason="would exceed the built-up area")); continue
+            s.add(BuildingFloor(building_id=bid, label=f["label"][:80], level=lv, area=f["area_m2"])); cur += f["area_m2"]; made.append(dict(label=f["label"], level=lv, area=f["area_m2"]))
+        loc = False
+        if i.set_location and r["site"] and r["site"]["lat"] is not None and (b.lat is None or b.lon is None): b.lat, b.lon = r["site"]["lat"], r["site"]["lon"]; loc = True
+        log(s, u.email, "bim.apply", b.code, {"floors": len(made), "skipped": len(skipped)}); s.commit(); return {"created": made, "skipped": skipped, "location_set": loc}
     @app.post("/buildings/{bid}/floors")
     def add_floor(bid: int, f: FloorIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); b = get_b(s, u, bid)

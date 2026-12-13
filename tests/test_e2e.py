@@ -2770,3 +2770,23 @@ def test_operational_twin(c):
     assert e[0]["state"] == "alert" and e[1]["state"] == "ok"
     mkuser(c, "snoop@xyz", role="owner", org="Snoop Org")
     assert c.get(f"/buildings/{bid}/twin", headers=H("snoop@xyz")).status_code == 404
+
+def test_ifc_floor_import(c):
+    import base64, pathlib
+    raw = (pathlib.Path(__file__).parent / "sample.ifc").read_bytes(); b64 = base64.b64encode(raw).decode()
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="BIM Tower", category="commercial", **LL(), built_up_area=450, floors=2), headers=o).json(); bid = b["id"]
+    assert c.post(f"/buildings/{bid}/bim/preview", json={"content_base64": base64.b64encode(b"hello").decode()}, headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/bim/preview", json={"content_base64": b64}, headers=H("asr@cb")).status_code == 403
+    p = c.post(f"/buildings/{bid}/bim/preview", json={"content_base64": b64}, headers=o).json()
+    assert [f["label"] for f in p["floors"]] == ["Ground", "Level 1"] and p["floors"][0]["area_m2"] == 200.5 and p["floors"][1]["area_m2"] == 300.0
+    assert p["site"]["lat"] == 19.075 and p["building"] == "Tower, North" and p["warnings"] and "exceed" in p["warnings"][0]    # 500.5 m2 > 450
+    assert c.get(f"/buildings/{bid}/floors", headers=o).json() == []                                                       # preview writes nothing
+    r = c.post(f"/buildings/{bid}/bim/apply", json={"content_base64": b64}, headers=o).json()
+    assert [x["label"] for x in r["created"]] == ["Ground"] and r["skipped"][0]["reason"] == "would exceed the built-up area"   # second floor would overflow 450
+    r2 = c.post(f"/buildings/{bid}/bim/apply", json={"content_base64": b64}, headers=o).json()
+    assert not r2["created"] and any("already exists" in x["reason"] for x in r2["skipped"])
+    big = c.post("/buildings", json=dict(name="BIM Big", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json()["id"]
+    r3 = c.post(f"/buildings/{big}/bim/apply", json={"content_base64": b64, "first_level": 0, "set_location": False}, headers=o).json()
+    assert len(r3["created"]) == 2 and r3["created"][0]["level"] == 0
+    mkuser(c, "snoop@xyz", role="owner", org="Snoop Org")
+    assert c.post(f"/buildings/{bid}/bim/preview", json={"content_base64": b64}, headers=H("snoop@xyz")).status_code == 404

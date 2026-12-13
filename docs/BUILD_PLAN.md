@@ -238,3 +238,7 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 ## Operational digital twin (gap 9)
 - `app/twin.py` + `GET /buildings/{bid}/twin`; "Live twin" tab (nav group Building performance). Stack of floors (top first), sensors placed by floor with latest value against the building's comfort bands (ok / out of range / no recent data after 6 h / no data), unplaced sensors, latest-day electricity vs 14-day median, open alerts, open non-conformances. No migration. Test `test_operational_twin`.
 - Not built: 3D / BIM geometry, equipment-level simulation (needs BIM import; see integrations).
+
+## BIM / ERP hooks (gap 10)
+- `app/ifc.py`: dependency-free IFC STEP reader (IFC2X3/IFC4 text): building name, site lat/lon, storeys with elevation, space floor areas (GrossFloorArea/NetFloorArea) via containment/aggregation. `POST /buildings/{bid}/bim/preview` (writes nothing; warns on area overflow and level clashes) and `/bim/apply` (creates floors, never overwrites, respects the built-up area, optional location fill). UI: "Import from IFC model" on the building profile. Test `test_ifc_floor_import` with `tests/sample.ifc`.
+- Not built: IFC geometry/3D viewer, zipped IFC, material/quantity take-off into the embodied-carbon module, ERP connectors (no vendor/system named; use the CSV imports or the ingest API).
