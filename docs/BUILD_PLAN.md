@@ -102,6 +102,7 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] 8. E-mail delivery + scheduler: `app/mailer.py` (SMTP or memory), outbox with retry/back-off, per-user preferences, invite / forgot / reset links (hashed single-use tokens), DB-leased scheduler (`SCHEDULER=1`) running outbox, alerts, reminders, SLA, monthly reports and cleanup; Admin UI cards; migration 0017 (RLS on outbox, tokens, job_runs)
 - [x] 9. Assessment report + evidence-gap analysis (`app/appreports.py`): per-credit evidence state (none/pending/rejected/expired/accepted), gap severities, score and next-level distance, PDF/Excel export, UI card on the application screen; no migration
 - [x] 10. Water balance (`app/water.py`) and waste register (`app/waste.py`): migration 0018 (water_entries, waste_entries, RLS), endpoints under `/buildings/{id}/water*`, `/waste*`, indicators saved to calc_results, UI tab 'Water & waste', rainwater_potential calculator
+- [x] 11. Material/EPD catalogue + bill of quantities (`app/materials.py`) and net-zero evaluation (`app/netzero.py`): migration 0019 (materials with org-or-platform RLS, building_materials, net_zero_evals), UI tab 'Net zero & materials'
 - [ ] 6g. MQTT/BACnet adapters, local-time day boundaries, OCR of bills, carbon cost
 - [ ] 7. Real framework content (needs client + authorised documents)
 
@@ -152,3 +153,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-13 | E-mail delivery, invite/reset links, notification preferences, scheduler + migration 0017; 73 tests on PG under RLS | Pushed |
 | 2026-12-13 | Assessment report and evidence-gap reports (JSON, PDF, Excel) + UI; 75 tests on PG under RLS | Pushed |
 | 2026-12-13 | Water balance and waste register + migration 0018; 77 tests on PG under RLS | Pushed |
+| 2026-12-13 | Material/EPD catalogue, bill of quantities, net-zero evaluation + migration 0019; 79 tests on PG under RLS | Pushed |

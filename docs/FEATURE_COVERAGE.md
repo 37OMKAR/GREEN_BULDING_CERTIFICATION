@@ -114,9 +114,9 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Embodied carbon by life-cycle stage | DONE | |
 | Meter readings, utility bill upload, time series | DONE (manual + CSV) | Meters per building, period readings with overlap checks, monthly allocation, coverage, spike/drop flags; no bill file upload, no live feed |
 | Water balance, rainwater and STP tools | DONE | Monthly sources / uses / wastewater chain per building, supply-vs-use and STP consistency flags, freshwater intensity, alternative-source share, wastewater reuse, rainwater potential calculator; can be saved as indicators. No automatic link to water meters, no storage-tank sizing |
-| Material/supplier/EPD database | NOT STARTED | |
+| Material/supplier/EPD database | DONE | Catalogue (platform-wide by admin, plus per-organisation entries) with category, unit, GWP per life-cycle stage, supplier, EPD number / programme / validity / third-party verified flag, recycled content, density; EPD state (valid, expiring, unverified, expired, generic); bill of quantities per building with carbon roll-up by stage, category and material, data-quality and recycled-content figures; saved as embodied-carbon indicator. No supplier portal, no EPD file upload or registry lookup, no cost data |
 | Waste register, contractor records | DONE | Consignments by phase, stream, destination, hauler, facility and ticket; hazardous waste needs a manifest and cannot go to landfill; void with reason; diversion rate, by stream / hauler / month; CSV export; contractors record construction waste only. No file upload of tickets, no bulk import |
-| Net-zero (energy/water/waste/carbon) evaluation | NOT STARTED | |
+| Net-zero (energy/water/waste/carbon) evaluation | DONE | Four dimensions judged from meters, water balance, waste register and operational carbon, with explicit criteria, gaps and data source; manual what-if figures for design-stage buildings; recorded snapshots with history; offset reliance flagged; embodied carbon reported alongside. Thresholds are fixed in code, not configurable per framework |
 | Carbon targets, scenarios, year-on-year | NOT STARTED | |
 | Calculation results saved in a general report | PARTIAL | Listed in UI; no report document |
 

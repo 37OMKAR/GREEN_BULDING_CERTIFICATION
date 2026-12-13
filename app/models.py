@@ -395,6 +395,32 @@ class WasteEntry(Base):
     voided = Column(Boolean, default=False, nullable=False, server_default="0"); void_reason = Column(String, nullable=True); voided_by = Column(String, nullable=True)
     entered_by = Column(String); created = Column(DateTime, default=now)
 
+class Material(Base):
+    """Material / EPD catalogue. org_id NULL = platform-wide (admin-maintained); otherwise visible to that organisation only."""
+    __tablename__ = "materials"
+    id = Column(Integer, primary_key=True); org_id = Column(Integer, ForeignKey("orgs.id"), nullable=True, index=True)
+    name = Column(String); category = Column(String); unit = Column(String)
+    gwp_a1_a3 = Column(Float); gwp_a4 = Column(Float, nullable=True); gwp_a5 = Column(Float, nullable=True); gwp_c1_c4 = Column(Float, nullable=True)   # kgCO2e per unit
+    supplier = Column(String, nullable=True); source = Column(String, default="generic")      # generic | epd | manufacturer_declaration
+    epd_number = Column(String, nullable=True); epd_programme = Column(String, nullable=True); epd_valid_until = Column(String, nullable=True)
+    epd_verified = Column(Boolean, default=False, nullable=False, server_default="0")
+    recycled_content_pct = Column(Float, nullable=True); density_kg_m3 = Column(Float, nullable=True); region = Column(String, nullable=True)
+    status = Column(String, default="active"); created_by = Column(String); created = Column(DateTime, default=now)
+
+class BuildingMaterial(Base):
+    """Bill of quantities line: how much of a catalogue material a building uses."""
+    __tablename__ = "building_materials"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    material_id = Column(Integer, ForeignKey("materials.id")); quantity = Column(Float)
+    element = Column(String, nullable=True); supplier = Column(String, nullable=True); invoice_ref = Column(String, nullable=True)
+    recycled_content_pct = Column(Float, nullable=True)       # declared for this delivery; overrides the catalogue value
+    note = Column(String, nullable=True); entered_by = Column(String); created = Column(DateTime, default=now)
+
+class NetZeroEval(Base):  # append-only snapshots
+    __tablename__ = "net_zero_evals"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    overall = Column(String); result = Column(JSON); by = Column(String); created = Column(DateTime, default=now)
+
 def set_ctx(session, role, org_id=None, uid=None):
     """Tell PostgreSQL row-level security who is asking. Applies to the open transaction and to every later one on this session."""
     session.info["ctx"] = {"role": role, "org_id": org_id, "uid": uid}

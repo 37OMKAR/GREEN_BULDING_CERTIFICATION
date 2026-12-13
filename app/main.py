@@ -1689,6 +1689,151 @@ def create_app(db_url=None):
         x = d["indicator"]; per = f"{frm or 'start'}..{to or 'today'}" + (f" ({phase})" if phase else "")
         s.add(CalcResult(building_id=bid, indicator="waste_diversion", value=x["value"], unit=x["unit"], basis="measured", period=per, inputs={"total_kg": d["total_kg"], "by_destination": d["by_destination"]}, method=x["method"] + " (from waste register)"))
         log(s, u.email, "waste.record", f"building:{bid}", {"period": per, "value": x["value"]}); s.commit(); return {"period": per, "waste_diversion": x["value"]}
+    # ---- material / EPD catalogue, bill of quantities, net-zero evaluation ----
+    from . import materials as MA, netzero as NZ
+    class MatIn(BaseModel):
+        name: str; category: str; unit: str; gwp_a1_a3: float; gwp_a4: float | None = None; gwp_a5: float | None = None; gwp_c1_c4: float | None = None
+        supplier: str | None = None; source: str = "generic"; epd_number: str | None = None; epd_programme: str | None = None; epd_valid_until: str | None = None
+        epd_verified: bool = False; recycled_content_pct: float | None = None; density_kg_m3: float | None = None; region: str | None = None
+    def mat_json(m):
+        return {"id": m.id, "scope": "platform" if m.org_id is None else "organisation", "name": m.name, "category": m.category, "unit": m.unit,
+                "gwp_a1_a3": m.gwp_a1_a3, "gwp_a4": m.gwp_a4, "gwp_a5": m.gwp_a5, "gwp_c1_c4": m.gwp_c1_c4, "supplier": m.supplier, "source": m.source, "epd_number": m.epd_number,
+                "epd_programme": m.epd_programme, "epd_valid_until": m.epd_valid_until, "epd_verified": m.epd_verified, "epd_state": MA.epd_state(m), "recycled_content_pct": m.recycled_content_pct,
+                "density_kg_m3": m.density_kg_m3, "region": m.region, "status": m.status}
+    def mat_scope(u): return None if u.role == "admin" else u.org_id
+    @app.get("/materials/kinds")
+    def material_kinds(u=Depends(user)): return {"categories": MA.CATEGORIES, "units": MA.UNITS, "sources": MA.SOURCES, "stages": [k for k, _ in MA.STAGES]}
+    @app.post("/materials")
+    def add_material(i: MatIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "owner", "consultant"); d = i.model_dump()
+        try: MA.validate(d)
+        except ValueError as e: raise HTTPException(422, str(e))
+        oid = mat_scope(u)
+        if s.query(Material).filter_by(org_id=oid, name=i.name.strip(), supplier=i.supplier, epd_number=i.epd_number, unit=i.unit, status="active").first(): raise HTTPException(409, "this material already exists in the catalogue")
+        x = Material(**{**d, "name": i.name.strip()}, org_id=oid, created_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "material.create", f"material:{x.id}", {"name": x.name, "source": x.source}); s.commit(); return {"id": x.id}
+    def get_mat(s, u, mid, write=False):
+        m = s.get(Material, mid)
+        if not m or (u.role in APPLICANT_SIDE and m.org_id is not None and m.org_id != u.org_id): raise HTTPException(404, "not found")
+        if write and not (u.role == "admin" or (m.org_id is not None and m.org_id == u.org_id and u.role in ("owner", "consultant"))): raise HTTPException(403, "you can change only your own organisation's materials")
+        return m
+    @app.put("/materials/{mid}")
+    def edit_material(mid: int, i: MatIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "owner", "consultant"); m = get_mat(s, u, mid, True); d = i.model_dump()
+        try: MA.validate(d)
+        except ValueError as e: raise HTTPException(422, str(e))
+        used = s.query(BuildingMaterial).filter_by(material_id=mid).count()
+        if used and (d["gwp_a1_a3"] != m.gwp_a1_a3 or d["unit"] != m.unit): raise HTTPException(409, f"used in {used} bill-of-quantities line(s); add a new entry for the new figures and retire this one")
+        for k, v in d.items(): setattr(m, k, v)
+        log(s, u.email, "material.update", f"material:{mid}"); s.commit(); return {"ok": True}
+    @app.post("/materials/{mid}/retire")
+    def retire_material(mid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "owner", "consultant"); m = get_mat(s, u, mid, True); m.status = "retired"; log(s, u.email, "material.retire", f"material:{mid}"); s.commit(); return {"ok": True}
+    @app.get("/materials")
+    def list_materials(category: str | None = None, q: str | None = None, supplier: str | None = None, source: str | None = None, verified_only: bool = False, include_retired: bool = False,
+                       u=Depends(user), s=Depends(db)):
+        qr = s.query(Material)
+        if u.role in APPLICANT_SIDE: qr = qr.filter((Material.org_id.is_(None)) | (Material.org_id == u.org_id))
+        if category: qr = qr.filter_by(category=category)
+        if source: qr = qr.filter_by(source=source)
+        if supplier: qr = qr.filter(Material.supplier.ilike(f"%{supplier}%"))
+        if q: qr = qr.filter(Material.name.ilike(f"%{q}%"))
+        if not include_retired: qr = qr.filter_by(status="active")
+        out = [mat_json(m) for m in qr.order_by(Material.category, Material.name).limit(500)]
+        if verified_only: out = [m for m in out if m["epd_state"] in ("valid", "expiring")]
+        return out
+    @app.get("/materials/{mid}")
+    def one_material(mid: int, u=Depends(user), s=Depends(db)): return mat_json(get_mat(s, u, mid))
+    class BomIn(BaseModel):
+        material_id: int; quantity: float; element: str | None = None; supplier: str | None = None; invoice_ref: str | None = None
+        recycled_content_pct: float | None = None; note: str | None = None
+    @app.post("/buildings/{bid}/materials")
+    def add_bom(bid: int, i: BomIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS, "contractor"); b = get_b(s, u, bid); m = s.get(Material, i.material_id)
+        if not m or m.status != "active": raise HTTPException(404, "material not found or retired")
+        if m.org_id is not None and m.org_id != b.org_id: raise HTTPException(422, "that material belongs to another organisation's catalogue")
+        if not (i.quantity > 0 and i.quantity < 1e12): raise HTTPException(422, "quantity must be greater than zero")
+        if i.recycled_content_pct is not None and not 0 <= i.recycled_content_pct <= 100: raise HTTPException(422, "recycled_content_pct must be 0..100")
+        x = BuildingMaterial(building_id=bid, **i.model_dump(), entered_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "bom.add", f"building:{bid}", {"material": m.name, "quantity": i.quantity}); s.commit(); return {"id": x.id}
+    def bom_lines(s, bid):
+        rows = s.query(BuildingMaterial).filter_by(building_id=bid).order_by(BuildingMaterial.id).all()
+        mats = as_system(s, lambda: {m.id: m for m in s.query(Material).filter(Material.id.in_([r.material_id for r in rows] or [-1]))})      # catalogue rows of other organisations are hidden by row-level security
+        return [(r, mats[r.material_id]) for r in rows if r.material_id in mats]
+    @app.get("/buildings/{bid}/materials")
+    def list_bom(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid)
+        return [{"id": r.id, "material": m.name, "material_id": m.id, "category": m.category, "unit": m.unit, "quantity": r.quantity, "element": r.element, "supplier": r.supplier or m.supplier, "invoice_ref": r.invoice_ref,
+                 "recycled_content_pct": r.recycled_content_pct if r.recycled_content_pct is not None else m.recycled_content_pct, "epd_state": MA.epd_state(m), "entered_by": r.entered_by} for r, m in bom_lines(s, bid)]
+    @app.delete("/buildings/{bid}/materials/{lid}")
+    def del_bom(bid: int, lid: int, u=Depends(user), s=Depends(db)):
+        need(u, *OPS, "contractor"); get_b(s, u, bid); x = s.get(BuildingMaterial, lid)
+        if not x or x.building_id != bid: raise HTTPException(404, "not found")
+        if u.role == "contractor" and x.entered_by != u.email: raise HTTPException(403, "contractors can remove only their own lines")
+        s.delete(x); log(s, u.email, "bom.delete", f"building:{bid}", {"line": lid}); s.commit(); return {"ok": True}
+    @app.get("/buildings/{bid}/materials-summary")
+    def bom_summary(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); d = MA.rollup(bom_lines(s, bid), b.built_up_area); d["building"] = {"id": b.id, "name": b.name, "area_m2": b.built_up_area}; return d
+    @app.post("/buildings/{bid}/materials-summary/record")
+    def record_bom(bid: int, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); b = get_b(s, u, bid); d = MA.rollup(bom_lines(s, bid), b.built_up_area)
+        if not d["lines"]: raise HTTPException(409, "the bill of quantities is empty")
+        s.add(CalcResult(building_id=bid, indicator="embodied_carbon", value=d["total_tco2e"], unit="tCO2e", basis="calculated", period="",
+                         inputs={"by_stage_tco2e": d["by_stage_tco2e"], "stage_coverage": d["stage_coverage"], "data_quality": d["data_quality"], "lines": d["lines"]}, method="bill of quantities x catalogue GWP (EPD / generic) by life-cycle stage"))
+        out = {"embodied_carbon": d["total_tco2e"]}
+        if d["recycled_content"]:
+            s.add(CalcResult(building_id=bid, indicator="recycled_content", value=d["recycled_content"]["pct_by_mass"], unit="%", basis="calculated", period="", inputs=d["recycled_content"], method="mass-weighted recycled content of the bill of quantities")); out["recycled_content"] = d["recycled_content"]["pct_by_mass"]
+        log(s, u.email, "bom.record", f"building:{bid}", out); s.commit(); return out
+    # net-zero evaluation
+    class NzEnergy(BaseModel): generation_kwh: float; grid_kwh: float
+    class NzWater(BaseModel): alternative_kl: float; supply_kl: float
+    class NzWaste(BaseModel): diversion_pct: float; total_kg: float | None = None
+    class NzCarbon(BaseModel): gross_tco2e: float; offsets_tco2e: float = 0
+    class NzIn(BaseModel): energy: NzEnergy | None = None; water: NzWater | None = None; waste: NzWaste | None = None; carbon: NzCarbon | None = None; record: bool = False
+    def nz_inputs(s, b, o):
+        inp = {}
+        if o and o.energy: inp["energy"] = (o.energy.generation_kwh, o.energy.grid_kwh, "manual figures")
+        else:
+            sm, _ = consumption(s, b, 12); K = sm.get("kinds", {}); days = (sm.get("window") or {}).get("days") or 0
+            ok = days and "electricity" in K and all(K[k]["coverage"] >= 0.9 for k in ("electricity", "solar", "gas") if k in K)
+            if ok:
+                ann = lambda k: K[k]["total"] * 365 / days if k in K else 0.0
+                inp["energy"] = (ann("solar"), ann("electricity") + ann("gas"), f"meters {sm['window']['start']}..{sm['window']['end']}")
+            else: inp["energy"] = (None, None, None)
+        if o and o.water: inp["water"] = (o.water.alternative_kl, o.water.supply_kl, "manual figures")
+        else:
+            wb = WT.balance(b.built_up_area, water_months(s, b.id, None, None))
+            inp["water"] = (wb["alternative_kl"], wb["supply_kl"], f"water balance ({wb['months_covered']} month(s))") if wb["supply_kl"] > 0 else (None, None, None)
+        if o and o.waste: inp["waste"] = (o.waste.diversion_pct, o.waste.total_kg, "manual figure")
+        else:
+            since = (dt.date.today() - dt.timedelta(days=365)).isoformat(); ws = WS.summary(waste_rows(s, b.id, since, None, "operation"), b.built_up_area)
+            inp["waste"] = (ws["indicator"]["value"], ws["total_kg"], "waste register, last 12 months, operation") if ws["indicator"] else (None, None, None)
+        if o and o.carbon: inp["carbon"] = (o.carbon.gross_tco2e, o.carbon.offsets_tco2e, "manual figures")
+        else:
+            r = s.query(CalcResult).filter_by(building_id=b.id, indicator="operational_carbon").order_by(CalcResult.id.desc()).first()
+            inp["carbon"] = (r.value, (r.inputs or {}).get("offsets_tco2e", 0) or 0, f"operational carbon calculation of {str(r.created)[:10]} ({r.period or 'no period'})") if r else (None, None, None)
+        d = MA.rollup(bom_lines(s, b.id), b.built_up_area)
+        if d["lines"]: inp["embodied"] = {"total_tco2e": d["total_tco2e"], "intensity_kgco2e_per_m2": d.get("intensity_kgco2e_per_m2"), "source": "bill of quantities"}
+        else:
+            r = s.query(CalcResult).filter_by(building_id=b.id, indicator="embodied_carbon").order_by(CalcResult.id.desc()).first()
+            if r: inp["embodied"] = {"total_tco2e": r.value, "intensity_kgco2e_per_m2": round(r.value * 1000 / b.built_up_area, 1) if b.built_up_area else None, "source": f"calculation of {str(r.created)[:10]}"}
+        return inp
+    def nz_eval(s, u, bid, o=None):
+        b = get_b(s, u, bid); r = NZ.evaluate(nz_inputs(s, b, o)); r["building"] = {"id": b.id, "name": b.name}; r["evaluated"] = dt.date.today().isoformat(); r["manual_overrides"] = bool(o and any((o.energy, o.water, o.waste, o.carbon))); return b, r
+    @app.get("/buildings/{bid}/net-zero")
+    def net_zero(bid: int, u=Depends(user), s=Depends(db)): return nz_eval(s, u, bid)[1]
+    @app.post("/buildings/{bid}/net-zero")
+    def net_zero_whatif(bid: int, i: NzIn, u=Depends(user), s=Depends(db)):
+        """With manual figures: a what-if for design-stage buildings. With record=true the result is stored as a snapshot."""
+        if i.record: need(u, *OPS)
+        b, r = nz_eval(s, u, bid, i)
+        if i.record:
+            s.add(NetZeroEval(building_id=bid, overall=r["overall"]["status"], result=r, by=u.email)); log(s, u.email, "netzero.record", f"building:{bid}", {"overall": r["overall"]["status"]}); s.commit()
+        return r
+    @app.get("/buildings/{bid}/net-zero/history")
+    def net_zero_history(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return [{"id": e.id, "at": str(e.created)[:19], "by": e.by, "overall": e.overall, "dimensions": {k: v["status"] for k, v in e.result["dimensions"].items()}, "manual_overrides": e.result.get("manual_overrides")}
+                                  for e in s.query(NetZeroEval).filter_by(building_id=bid).order_by(NetZeroEval.id.desc())]
     # ---- calculators (Phase 2) ----
     from . import calculators as C
     class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""

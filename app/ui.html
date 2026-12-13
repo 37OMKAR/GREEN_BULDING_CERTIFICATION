@@ -26,8 +26,8 @@ async function login(){const r=await fetch('/login',{method:'POST',headers:{'Con
   const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
   const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;window.role=j2.role;return go('dash')}
  window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['wf','Workflow'],['met','Meters'],['ieq','Air &amp; comfort'],['ww','Water &amp; waste'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim,carb,port,wf,met,ieq,ww,cert,note,sec,adm})[t]()}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['wf','Workflow'],['met','Meters'],['ieq','Air &amp; comfort'],['ww','Water &amp; waste'],['nz','Net zero &amp; materials'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -311,6 +311,35 @@ async function addTariff(){const kind=prompt('Utility (electricity, gas, water, 
  if(await api(`/buildings/${bid}/tariffs`,'POST',{kind,name,effective_from,slabs,fixed_monthly,...extra}))met()}
 async function endTariff(id){const d=prompt('Last day this tariff applies (YYYY-MM-DD)');if(d&&await api(`/tariffs/${id}/end`,'POST',{effective_to:d}))met()}
 async function showCosts(){const r=await api(`/buildings/${bid}/costs`);if(!r)return;$('costout').innerHTML=`<div><b>${esc(r.from_month)} to ${esc(r.to_month)}: ${r.total}</b> ${r.cost_per_m2!=null?'('+r.cost_per_m2+' per m²)':''}</div>`+Object.entries(r.totals_by_utility).map(([k,v])=>`<div><small>${esc(k)}: ${v}</small></div>`).join('')+`<small>${esc(r.note)}</small>`}
+const NZC={achieved:'#1f6e4a',achieved_with_offsets:'#7a9a2a',near:'#c98a00',not_met:'#b33',no_data:'#888'};
+async function nz(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
+ const q=window.matq||'';const [r,h,mk,cat,bom,sm]=await Promise.all([api(`/buildings/${bid}/net-zero`),api(`/buildings/${bid}/net-zero/history`),api('/materials/kinds'),api('/materials?q='+encodeURIComponent(q)),api(`/buildings/${bid}/materials`),api(`/buildings/${bid}/materials-summary`)]);if(!r||!sm)return;
+ const D=r.dimensions,O=r.overall,names={energy:'Energy',water:'Water',waste:'Waste',carbon:'Operational carbon'};
+ $('out').innerHTML=pick+`<h3>Net-zero evaluation</h3><div class=card><b>${esc(O.status.replace('_',' ').toUpperCase())}</b> · ${esc(O.summary)} ${O.offset_reliant?'<span class=tag>relies on offsets</span>':''}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">${Object.entries(D).map(([k,v])=>`<div style="flex:1;min-width:170px;border-left:5px solid ${NZC[v.status]};padding:4px 8px;background:#f6f8f6"><b>${names[k]}</b><br>${esc(v.status.replace(/_/g,' '))}${v.value!=null?`<br><b>${v.value}</b> <small>${esc(v.unit)}</small>`:''}
+   <br><small>${esc(v.gap||v.detail||'')}</small><br><small style="color:#666">${esc(v.source||'')}</small></div>`).join('')}</div>
+  ${r.embodied_carbon?`<small>Embodied carbon (reported separately): ${r.embodied_carbon.total_tco2e} tCO2e${r.embodied_carbon.intensity_kgco2e_per_m2?' · '+r.embodied_carbon.intensity_kgco2e_per_m2+' kgCO2e/m²':''} · ${esc(r.embodied_carbon.source)}</small><br>`:''}
+  <details><summary>How each dimension is judged</summary>${Object.entries(r.criteria).map(([k,v])=>`<div><small><b>${names[k]}:</b> ${esc(v)}</small></div>`).join('')}</details>
+  <button onclick="nzWhatIf(false)">What-if (manual figures)</button> <button onclick="nzWhatIf(true)">Record snapshot</button>
+  ${h.length?`<div><small>History: ${h.slice(0,6).map(x=>esc(x.at.slice(0,10))+' '+esc(x.overall)).join(' · ')}</small></div>`:''}</div>
+ <h3>Materials</h3><div class=card>${sm.lines?`${sm.lines} line(s) · <b>${sm.total_tco2e} tCO2e</b> ${sm.intensity_kgco2e_per_m2?'· '+sm.intensity_kgco2e_per_m2+' kgCO2e/m²':''} · ${Object.entries(sm.by_stage_tco2e).map(([k,v])=>`<span class=tag>${esc(k)} ${v}</span>`).join('')}
+  ${sm.recycled_content?`<span class=tag>recycled ${sm.recycled_content.pct_by_mass}%</span>`:''}${Object.entries(sm.data_quality).filter(([k,v])=>v).map(([k,v])=>`<span class=tag>${esc(k)}: ${v}</span>`).join('')}
+  ${sm.flags.map(f=>`<div class=high><small>${esc(f)}</small></div>`).join('')}<button onclick="recBom()">Save as indicator</button>`:'No bill of quantities yet.'}</div>
+ ${bom.map(l=>`<div class=card><small><b>${esc(l.material)}</b> ${l.quantity} ${esc(l.unit)} · ${esc(l.element||'–')} · ${esc(l.epd_state)} ${l.invoice_ref?'· '+esc(l.invoice_ref):''}</small> <button onclick="delBom(${l.id})">Remove</button></div>`).join('')}
+ <div class=card><b>Add to bill of quantities</b><br><select id=bm>${cat.map(m=>`<option value=${m.id}>${esc(m.name)} (${esc(m.unit)}, ${m.gwp_a1_a3} kgCO2e · ${esc(m.epd_state)})</option>`).join('')}</select> <input id=bq type=number step=any placeholder="quantity" style="width:90px"> <input id=be placeholder="element"> <input id=bi placeholder="invoice ref"> <button onclick="addBom()">Add</button></div>
+ <h3>Material catalogue</h3><div class=card><input id=mq placeholder="search" value="${esc(q)}"> <button onclick="window.matq=$('mq').value;nz()">Search</button>
+  <small>${cat.length} shown</small>${cat.slice(0,12).map(m=>`<div><small><b>${esc(m.name)}</b> <span class=tag>${esc(m.category)}</span> ${m.gwp_a1_a3} kgCO2e/${esc(m.unit)} · ${esc(m.source)} · ${esc(m.epd_state)} ${m.supplier?'· '+esc(m.supplier):''}</small></div>`).join('')}</div>
+ <div class=card><b>New material</b><br><input id=mn2 placeholder="name"> <select id=mc>${mk.categories.map(x=>`<option>${x}</option>`).join('')}</select> <select id=mu>${mk.units.map(x=>`<option>${x}</option>`).join('')}</select>
+  <input id=mg type=number step=any placeholder="A1-A3 kgCO2e/unit" style="width:130px"> <input id=ms placeholder="supplier"> <select id=msrc>${mk.sources.map(x=>`<option>${x}</option>`).join('')}</select>
+  <input id=men placeholder="EPD number"> <input id=mev type=date title="EPD valid until"> <label><input id=mevf type=checkbox> third-party verified</label> <button onclick="addMat()">Add</button></div>`}
+async function nzWhatIf(rec){const g=(l,d)=>prompt(l,d||'');const e=g('Energy: on-site renewable generation kWh/yr (blank = use data)');const body={record:rec};
+ if(e){const gr=g('Grid-supplied kWh/yr');if(gr)body.energy={generation_kwh:+e,grid_kwh:+gr}}
+ const c=g('Operational carbon: gross tCO2e/yr (blank = use data)');if(c)body.carbon={gross_tco2e:+c,offsets_tco2e:+(g('Offsets tCO2e/yr','0')||0)};
+ const r=await api(`/buildings/${bid}/net-zero`,'POST',body);if(r){alert('Overall: '+r.overall.status+'\n'+r.overall.summary+'\n\n'+Object.entries(r.dimensions).map(([k,v])=>k+': '+v.status+(v.value!=null?' ('+v.value+' '+v.unit+')':'')).join('\n'));if(rec)nz()}}
+async function addBom(){if(await api(`/buildings/${bid}/materials`,'POST',{material_id:+$('bm').value,quantity:+$('bq').value,element:$('be').value||null,invoice_ref:$('bi').value||null}))nz()}
+async function delBom(id){if(await api(`/buildings/${bid}/materials/${id}`,'DELETE'))nz()}
+async function recBom(){const r=await api(`/buildings/${bid}/materials-summary/record`,'POST');if(r)alert('Saved: '+JSON.stringify(r))}
+async function addMat(){const src=$('msrc').value;if(await api('/materials','POST',{name:$('mn2').value,category:$('mc').value,unit:$('mu').value,gwp_a1_a3:+$('mg').value,supplier:$('ms').value||null,source:src,epd_number:$('men').value||null,epd_valid_until:$('mev').value||null,epd_verified:$('mevf').checked&&src=='epd'}))nz()}
 async function ww(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
  const [wk,wb,sk,ws,wl]=await Promise.all([api('/water/kinds'),api(`/buildings/${bid}/water-balance`),api('/waste/kinds'),api(`/buildings/${bid}/waste-summary`),api(`/buildings/${bid}/waste`)]);if(!wb||!ws)return;
  const mo=new Date().toISOString().slice(0,7),I=wb.indicators||{},wi=ws.indicator;

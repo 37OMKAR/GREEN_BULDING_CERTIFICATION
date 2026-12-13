@@ -1758,3 +1758,69 @@ def test_waste_register(c):
     assert c.post(f"/buildings/{bid}/waste", json={**cb, "phase": "operation"}, headers=H("con@haul")).status_code == 403
     assert c.post(f"/waste/{c.get(f'/buildings/{bid}/waste', headers=o).json()[0]['id']}/void", json={"reason": "not yours to void"}, headers=H("con@haul")).status_code == 403
     assert c.post(f"/buildings/{bid}/waste", json=cb, headers=H("asr@cb")).status_code == 403
+
+
+# ---- material catalogue, bill of quantities, net-zero evaluation ----
+def test_material_catalogue_and_bom(c):
+    a = H("admin@platform"); o = H("own@abc")
+    mat = lambda **k: dict(dict(name="Concrete M30", category="concrete", unit="m3", gwp_a1_a3=300, gwp_a4=20, gwp_a5=10, density_kg_m3=2400, recycled_content_pct=10), **k)
+    assert c.post("/materials", json=mat(category="nope"), headers=o).status_code == 422
+    assert c.post("/materials", json=mat(source="epd"), headers=o).status_code == 422                        # an EPD needs number and validity
+    assert c.post("/materials", json=mat(epd_verified=True), headers=o).status_code == 422                   # only an EPD can be verified
+    assert c.post("/materials", json=mat(gwp_a1_a3=-5), headers=o).status_code == 422
+    assert c.post("/materials", json=mat(), headers=H("asr@cb")).status_code == 403
+    gen = c.post("/materials", json=mat(), headers=a).json()["id"]                                          # platform-wide, from the admin
+    assert c.post("/materials", json=mat(), headers=a).status_code == 409
+    epd = c.post("/materials", json=dict(name="Rebar B500", category="steel", unit="kg", gwp_a1_a3=0.9, source="epd", epd_number="EPD-1", epd_valid_until="2999-01-01", epd_verified=True, supplier="SteelCo", recycled_content_pct=90), headers=o).json()["id"]
+    old = c.post("/materials", json=dict(name="Old glass", category="glass", unit="m2", gwp_a1_a3=25, source="epd", epd_number="EPD-0", epd_valid_until="2000-01-01", supplier="GlassCo"), headers=o).json()["id"]
+    assert {m["scope"] for m in c.get("/materials", headers=o).json()} == {"platform", "organisation"}
+    assert [m["name"] for m in c.get("/materials?verified_only=true", headers=o).json()] == ["Rebar B500"]
+    assert c.get(f"/materials/{old}", headers=o).json()["epd_state"] == "expired"
+    mkuser(c, "oth@else", role="owner", org="Else Org3")
+    assert "Rebar B500" not in [m["name"] for m in c.get("/materials", headers=H("oth@else")).json()]       # another organisation's entries stay private
+    assert c.put(f"/materials/{epd}", json=dict(name="Rebar B500", category="steel", unit="kg", gwp_a1_a3=0.9), headers=H("oth@else")).status_code in (403, 404)
+    assert c.put(f"/materials/{gen}", json=mat(), headers=o).status_code == 403                              # the platform catalogue is admin-only
+    b = c.post("/buildings", json=dict(name="Mat Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json()["id"]
+    assert c.post(f"/buildings/{b}/materials", json=dict(material_id=gen, quantity=0), headers=o).status_code == 422
+    for mid, q in ((gen, 200), (epd, 20000), (old, 100)): assert c.post(f"/buildings/{b}/materials", json=dict(material_id=mid, quantity=q, element="structure"), headers=o).status_code == 200
+    assert c.put(f"/materials/{gen}", json=mat(gwp_a1_a3=999), headers=a).status_code == 409                # figures in use cannot be rewritten
+    sm = c.get(f"/buildings/{b}/materials-summary", headers=o).json()
+    assert sm["lines"] == 3 and sm["by_stage_tco2e"]["A1-A3"] == round((200 * 300 + 20000 * 0.9 + 100 * 25) / 1000, 3)
+    assert sm["by_stage_tco2e"]["A4"] == 4.0 and sm["stage_coverage"]["A4"] == "1/3" and any("understates" in f for f in sm["flags"]) and any("expired" in f for f in sm["flags"])
+    assert sm["data_quality"]["valid"] == 1 and sm["data_quality"]["expired"] == 1 and sm["data_quality"]["generic"] == 1
+    assert sm["recycled_content"]["lines_counted"] == 2 and sm["intensity_kgco2e_per_m2"] == round(sm["total_tco2e"], 3)
+    assert c.post(f"/buildings/{b}/materials-summary/record", headers=o).json()["embodied_carbon"] == sm["total_tco2e"]
+    assert any(x["indicator"] == "embodied_carbon" and x["basis"] == "calculated" for x in c.get(f"/buildings/{b}/calculations", headers=o).json())
+    # another organisation cannot see or use this building's bill of quantities
+    assert c.get(f"/buildings/{b}/materials", headers=H("oth@else")).status_code == 404
+    lid = c.get(f"/buildings/{b}/materials", headers=o).json()[0]["id"]
+    assert c.delete(f"/buildings/{b}/materials/{lid}", headers=o).status_code == 200 and c.get(f"/buildings/{b}/materials-summary", headers=o).json()["lines"] == 2
+    assert c.post(f"/materials/{old}/retire", headers=o).status_code == 200 and old not in [m["id"] for m in c.get("/materials", headers=o).json()]
+    assert c.post(f"/buildings/{b}/materials", json=dict(material_id=old, quantity=1), headers=o).status_code == 404
+
+def test_net_zero_evaluation(c):
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="NZ Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json()["id"]
+    r = c.get(f"/buildings/{b}/net-zero", headers=o).json()
+    assert r["overall"]["status"] == "incomplete" and set(r["overall"]["missing"]) == {"energy", "water", "waste", "carbon"} and r["criteria"]["energy"]
+    # data-driven dimensions: water balance, waste register, carbon calculation
+    c.put(f"/buildings/{b}/water/2026-01", json={"values": {"municipal": 0, "rainwater": 60, "recycled_onsite": 50, "flushing": 110}}, headers=o)
+    c.post(f"/buildings/{b}/waste", json=dict(date=__import__("datetime").date.today().isoformat(), phase="operation", stream="paper_cardboard", destination="recycled", kg=950, hauler="H"), headers=o)
+    c.post(f"/buildings/{b}/waste", json=dict(date=__import__("datetime").date.today().isoformat(), phase="operation", stream="mixed", destination="landfill", kg=50, hauler="H"), headers=o)
+    ef = c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.8, source="t", version="1", year=2025), headers=H("admin@platform")).json()["id"]
+    c.post("/carbon/operational", json=dict(building_id=b, lines=[dict(factor_id=ef, quantity=100000, scope=2)], offsets_tco2e=80), headers=o)
+    r = c.get(f"/buildings/{b}/net-zero", headers=o).json(); d = r["dimensions"]
+    assert d["water"]["status"] == "achieved" and d["water"]["value"] == 100.0
+    assert d["waste"]["status"] == "achieved" and d["waste"]["value"] == 95.0
+    assert d["carbon"]["status"] == "achieved_with_offsets" and d["carbon"]["gross_tco2e"] == 80.0 and d["carbon"]["offset_share_pct"] == 100.0
+    assert d["energy"]["status"] == "no_data" and r["overall"]["status"] == "incomplete"
+    # what-if with manual figures for the missing dimension; record keeps a snapshot
+    w = c.post(f"/buildings/{b}/net-zero", json={"energy": {"generation_kwh": 120000, "grid_kwh": 100000}}, headers=o).json()
+    assert w["dimensions"]["energy"]["status"] == "achieved" and w["overall"]["status"] == "net_zero" and w["overall"]["offset_reliant"] and w["manual_overrides"]
+    n = c.post(f"/buildings/{b}/net-zero", json={"energy": {"generation_kwh": 50000, "grid_kwh": 100000}, "carbon": {"gross_tco2e": 100, "offsets_tco2e": 0}}, headers=o).json()
+    assert n["dimensions"]["energy"]["status"] == "not_met" and "50,000 kWh" in n["dimensions"]["energy"]["gap"] and n["dimensions"]["carbon"]["status"] == "not_met" and n["overall"]["status"] == "partial"
+    assert c.get(f"/buildings/{b}/net-zero/history", headers=o).json() == []                                 # what-ifs are not stored
+    assert c.post(f"/buildings/{b}/net-zero", json={"record": True, "energy": {"generation_kwh": 120000, "grid_kwh": 100000}}, headers=H("asr@cb")).status_code in (403, 404)
+    assert c.post(f"/buildings/{b}/net-zero", json={"record": True, "energy": {"generation_kwh": 120000, "grid_kwh": 100000}}, headers=o).status_code == 200
+    h = c.get(f"/buildings/{b}/net-zero/history", headers=o).json(); assert len(h) == 1 and h[0]["overall"] == "net_zero"
+    mkuser(c, "nz@else", role="owner", org="Else Org4")
+    assert c.get(f"/buildings/{b}/net-zero", headers=H("nz@else")).status_code == 404
