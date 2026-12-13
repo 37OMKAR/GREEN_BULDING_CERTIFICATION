@@ -478,3 +478,13 @@ def make_session(url=None):
     factory = sessionmaker(eng, expire_on_commit=False)
     event.listen(factory, "after_begin", lambda session, tx, conn: _apply_ctx(session, conn))   # every new transaction gets the caller's context
     return factory
+
+class RetentionPolicy(Base):   # admin-set retention period per class of operational data (see app/retention.py)
+    __tablename__ = "retention_policies"
+    id = Column(Integer, primary_key=True); key = Column(String, unique=True); days = Column(Integer); enabled = Column(Boolean, default=False, nullable=False, server_default="0")
+    updated = Column(DateTime, default=now); updated_by = Column(String)
+
+class LegalHold(Base):   # suspends purging and erasure for one organisation
+    __tablename__ = "legal_holds"
+    id = Column(Integer, primary_key=True); org_id = Column(Integer, ForeignKey("orgs.id"), index=True); reason = Column(String)
+    placed_by = Column(String); created = Column(DateTime, default=now); released_at = Column(DateTime, nullable=True); released_by = Column(String, nullable=True)

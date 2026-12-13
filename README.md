@@ -42,3 +42,10 @@ for its transaction; policies then limit what any query can see or change, even 
 ## Single sign-on
 
 Admin tab → *Single sign-on*: add an OpenID Connect provider (issuer URL, client id/secret, allowed e-mail domains). Register `PUBLIC_BASE_URL/sso/callback` as the redirect URI with the provider. Existing accounts are matched by provider subject, then by verified e-mail; accounts can be created automatically (non-privileged roles only). Admin/assessor/reviewer/authority accounts must opt in via `allow_privileged`. Local two-factor still applies unless the provider is marked `trust_idp_mfa`.
+
+## Data export, retention and erasure
+
+- Admin tab → *Data retention and export*: download an organisation's data (ZIP; the organisation's owner can also call `GET /orgs/{id}/export`), set how long read notifications, resolved alerts and raw meter/sensor samples are kept (all off until enabled; a preview shows what would go), place legal holds that stop purging and erasure for an organisation.
+- Every signed-in person can download their own data (Security tab, `GET /me/export`).
+- `POST /users/{id}/anonymise` (admin, `confirm: true`) removes a person's identity but keeps the records they took part in. The audit log is append-only and keeps the old address.
+- `EXPORT_MAX_FILE_BYTES` caps the files included in an export (default 200 MB).

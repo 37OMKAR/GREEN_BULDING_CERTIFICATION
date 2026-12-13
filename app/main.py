@@ -2407,7 +2407,8 @@ def create_app(db_url=None):
         "reminders": (86400, lambda s: job_reminders(s, SYSTEM, dt.date.today())),
         "sla": (86400, lambda s: job_sla(s, SYSTEM)),
         "monthly": (21600, lambda s: job_monthly(s, SYSTEM)),
-        "cleanup": (86400, job_cleanup)}
+        "cleanup": (86400, job_cleanup),
+        "retention": (86400, lambda s: RT.run(s, dry_run=False))}
     LEASE = dt.timedelta(minutes=10)
     def claim(s, name, force=False):
         """Atomically take a due job. Returns True for exactly one caller."""
@@ -2573,6 +2574,78 @@ def create_app(db_url=None):
         need_mfa = [x.strip() for x in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if x.strip()]
         if u.role in need_mfa and not trust: r["mfa_setup_required"] = True
         return r
+    # ---- data export, retention, legal holds, erasure ----
+    from . import retention as RT
+    @app.get("/orgs/{oid}/export")
+    def org_export(oid: int, files: int = 0, u=Depends(user), s=Depends(db)):
+        """Everything an organisation owns, as a ZIP of JSON-lines tables plus a manifest with checksums (optionally the stored files)."""
+        if not (u.role == "admin" or (u.role == "owner" and u.org_id == oid)): raise HTTPException(403, "only an administrator or the organisation's owner can export its data")
+        o = s.get(Org, oid)
+        if not o: raise HTTPException(404, "not found")
+        data, man = RT.org_export(s, o, include_files=bool(files), max_files_bytes=int(os.environ.get("EXPORT_MAX_FILE_BYTES", 200 * 1024 * 1024)))
+        log(s, u.email, "org.export", f"org:{oid}", {"files": bool(files), "tables": man["tables"], "bytes": len(data)}); s.commit()
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="org-{oid}-export.zip"', "Cache-Control": "no-store"})
+    @app.get("/me/export")
+    def my_export(u=Depends(user), s=Depends(db)):
+        x = s.get(User, u.id) if getattr(u, "id", None) else None
+        if not x: raise HTTPException(400, "not a person account")
+        log(s, u.email, "me.export", f"user:{x.id}"); s.commit()
+        return Response(json.dumps(RT.person_export(s, x), indent=1, default=str), media_type="application/json", headers={"Content-Disposition": 'attachment; filename="my-data.json"', "Cache-Control": "no-store"})
+    def retention_state(s):
+        return {"policies": list(RT.effective(s).values()), "holds": [{"id": h.id, "org_id": h.org_id, "org": (s.get(Org, h.org_id).name if s.get(Org, h.org_id) else None), "reason": h.reason, "placed_by": h.placed_by, "created": h.created.isoformat() if h.created else None,
+                "released": h.released_at is not None} for h in s.query(LegalHold).order_by(LegalHold.id.desc()).limit(50)],
+                "never_purged": ["audit log", "certificates and their status history", "applications, assessments, evidence records and score history", "observation threads", "building change history"]}
+    @app.get("/admin/retention")
+    def retention_get(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); r = retention_state(s); r["preview"] = as_system(s, lambda: RT.run(s, dry_run=True)); return r
+    class RetIn(BaseModel):
+        days: int; enabled: bool = False
+    @app.put("/admin/retention/{key}")
+    def retention_put(key: str, i: RetIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        if key not in RT.CLASSES: raise HTTPException(404, "unknown data class")
+        mn = RT.CLASSES[key][2]
+        if i.days < mn: raise HTTPException(422, f"keep this data for at least {mn} days")
+        p = s.query(RetentionPolicy).filter_by(key=key).first() or RetentionPolicy(key=key)
+        p.days = i.days; p.enabled = i.enabled; p.updated = nn(); p.updated_by = u.email; s.add(p)
+        log(s, u.email, "retention.set", f"retention:{key}", {"days": i.days, "enabled": i.enabled}); s.commit(); return RT.effective(s)[key]
+    class RetRun(BaseModel):
+        dry_run: bool = True; only: str | None = None
+    @app.post("/admin/retention/run")
+    def retention_run(i: RetRun, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        if i.only and i.only not in RT.CLASSES: raise HTTPException(404, "unknown data class")
+        r = as_system(s, lambda: RT.run(s, dry_run=i.dry_run, only=i.only))
+        if not i.dry_run: log(s, u.email, "retention.run", "retention", r); s.commit()
+        return {"dry_run": i.dry_run, "result": r}
+    class HoldIn(BaseModel):
+        org_id: int; reason: str
+    @app.post("/admin/legal-holds")
+    def hold_add(i: HoldIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        if not s.get(Org, i.org_id): raise HTTPException(404, "organisation not found")
+        if not i.reason.strip(): raise HTTPException(422, "a reason is required")
+        if i.org_id in as_system(s, lambda: RT.held_orgs(s)): raise HTTPException(409, "already under legal hold")
+        h = LegalHold(org_id=i.org_id, reason=i.reason.strip(), placed_by=u.email, created=nn()); s.add(h); s.flush()
+        log(s, u.email, "legal_hold.place", f"org:{i.org_id}", {"reason": h.reason}); s.commit(); return {"id": h.id}
+    @app.post("/admin/legal-holds/{hid}/release")
+    def hold_release(hid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); h = s.get(LegalHold, hid)
+        if not h or h.released_at: raise HTTPException(404, "no active hold with that id")
+        h.released_at = nn(); h.released_by = u.email; log(s, u.email, "legal_hold.release", f"org:{h.org_id}"); s.commit(); return {"ok": True}
+    class EraseIn(BaseModel):
+        confirm: bool = False
+    @app.post("/users/{uid}/anonymise")
+    def user_anonymise(uid: int, i: EraseIn, u=Depends(user), s=Depends(db)):
+        """Erase a person's identity (e-mail, credentials, sessions, notifications) but keep the records they took part in. Irreversible."""
+        need(u, "admin"); x = s.get(User, uid)
+        if not x: raise HTTPException(404, "not found")
+        if x.id == getattr(u, "id", None): raise HTTPException(409, "you cannot erase your own account")
+        if x.email.startswith("erased-"): raise HTTPException(409, "already erased")
+        if x.org_id in as_system(s, lambda: RT.held_orgs(s)): raise HTTPException(409, "this person's organisation is under legal hold")
+        if x.role == "admin" and s.query(User).filter(User.role == "admin", User.is_active == True, User.id != x.id).count() == 0: raise HTTPException(409, "cannot erase the last active administrator")
+        if not i.confirm: raise HTTPException(422, "send confirm=true: this cannot be undone")
+        n = as_system(s, lambda: RT.anonymise(s, x)); log(s, u.email, "user.anonymise", f"user:{uid}", n); s.commit(); return {"ok": True, "removed": n, "note": "the append-only audit log still holds the old address"}
     @app.get("/ui", response_class=HTMLResponse)
     def ui(): return (pathlib.Path(__file__).parent / "ui.html").read_text()
     return app

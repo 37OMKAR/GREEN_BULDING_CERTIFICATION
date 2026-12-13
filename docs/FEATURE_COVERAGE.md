@@ -186,7 +186,7 @@ Document extraction, evidence mapping, gap analysis AI, chatbot, prediction, ima
 | PostgreSQL, Alembic migrations | DONE | |
 | Admin screens (users, orgs, frameworks, templates) | PARTIAL | users, orgs, frameworks, audit done; templates (notification/report) not started |
 | Fees and billing (ADM-006) | NOT STARTED | Open question for client |
-| Retention policy, data export | NOT STARTED | |
+| Retention policy, data export | DONE | Organisation export (ZIP of JSON-lines tables + manifest with SHA-256 of every member, optional stored files; admin or the organisation's owner), personal data export (`/me/export`), admin-set retention for read notifications, resolved alerts and raw meter/sensor samples (off by default, minimum periods, dry-run preview, daily `retention` job), legal holds per organisation that suspend purging and erasure, identity erasure for a person (records kept, e-mail/credentials/sessions/notifications removed). Never purged: audit log, certificates, applications, evidence records, score history. The append-only audit log keeps the old address of an erased person. Open: organisation deletion, per-class legal basis text, export of very large datasets as a background job |
 | Integrations (BIM, BMS, ERP, finance, email, weather) | PARTIAL | BMS/IoT HTTP ingest and SMTP e-mail done; BIM, ERP, finance, weather, MQTT/BACnet not started |
 | Conflict-of-interest declarations, security monitoring | NOT STARTED | |
 

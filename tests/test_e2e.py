@@ -1632,7 +1632,7 @@ def test_invite_without_mail_returns_link(c, monkeypatch):
 
 def test_scheduler_runs_each_due_job_once(c, mail):
     a = H("admin@platform"); under_review(c, c.vid, "sch")
-    st = c.get("/admin/scheduler", headers=a).json(); assert {j["name"] for j in st["jobs"]} == {"outbox", "alerts", "reminders", "sla", "monthly", "cleanup"}
+    st = c.get("/admin/scheduler", headers=a).json(); assert {j["name"] for j in st["jobs"]} == {"outbox", "alerts", "reminders", "sla", "monthly", "cleanup", "retention"}
     r1 = c.post("/admin/scheduler/run", json={}, headers=a).json()["results"]
     assert all(x["ran"] and x["status"] == "ok" for x in r1), r1
     assert mail.SENT                                                    # the outbox job delivered the queued mail
@@ -2005,3 +2005,54 @@ def test_single_sign_on(c, monkeypatch):
     # disabling the provider stops sign-in; deleting cleans up
     assert c.put(f"/admin/sso-providers/{pid}", json=dict(body, enabled=False), headers=a).status_code == 200 and c.get("/sso/providers").json() == [] and c.get(f"/sso/{pid}/login", follow_redirects=False).status_code == 404
     assert c.delete(f"/admin/sso-providers/{pid}", headers=a).status_code == 200 and any(x["action"] == "login.sso" for x in c.get("/audit?limit=50", headers=a).json())
+
+
+# ---- data export, retention, legal hold, erasure ----
+def test_export_retention_erasure(c):
+    import io, json as _j, zipfile, datetime as dtm
+    from app import models as M
+    a = H("admin@platform"); o = H("own@abc"); oid = c.get("/me", headers=o).json()["org_id"]
+    b, aid, cr = setup_app(c)
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("exp1"), credit_ids=[cr["WS-001"]["id"]]), headers=o).json(); assert "evidence_id" in ev, ev
+    other = mkuser(c, "stranger@else", role="owner", org="Other Co"); other_oid = c.get("/me", headers=H("stranger@else")).json()["org_id"]
+    c.post("/buildings", json=dict(name="Elsewhere", category="commercial", **LL(), built_up_area=1, floors=1), headers=H("stranger@else"))
+    m = c.post(f"/buildings/{b['id']}/meters", json=dict(name="Main", kind="electricity", unit="kWh"), headers=o).json()
+    old = (dtm.datetime.utcnow() - dtm.timedelta(days=2000)).strftime("%Y-%m-%dT%H:%M:%S"); new = dtm.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S")
+    s = sysdb(c); s.add_all([M.MeterSample(meter_id=m["id"], ts=old, value=1.0), M.MeterSample(meter_id=m["id"], ts=new, value=2.0)]); s.commit(); s.close()
+    # export: only the owner of that organisation or an administrator
+    assert c.get(f"/orgs/{oid}/export", headers=H("stranger@else")).status_code == 403 and c.get(f"/orgs/{oid}/export", headers=H("asr@cb")).status_code == 403
+    r = c.get(f"/orgs/{oid}/export?files=1", headers=o); assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(r.content)); man = _j.loads(z.read("manifest.json")); names = set(z.namelist())
+    assert man["tables"]["buildings"] == 1 and man["tables"]["meter_samples"] == 2 and "data/evidence_versions.jsonl" in names
+    assert not any("password" in n or "auth_" in n or "sso" in n for n in names)
+    import hashlib
+    for n, h in man["sha256"].items(): assert hashlib.sha256(z.read(n)).hexdigest() == h
+    assert "Elsewhere" not in z.read("data/buildings.jsonl").decode() and any(n.startswith("files/") and n != "files/index.json" for n in names)
+    assert "password_hash" not in z.read("data/users.jsonl").decode()
+    assert c.get(f"/orgs/{other_oid}/export", headers=a).status_code == 200
+    # personal export
+    me = c.get("/me/export", headers=o).json(); assert me["profile"]["email"] == "own@abc" and "password_hash" not in _j.dumps(me)
+    # retention: off by default, validated, dry run, then purge keeps recent and honours legal hold
+    st = c.get("/admin/retention", headers=a).json(); assert all(not p["enabled"] for p in st["policies"]) and st["preview"]["meter_samples"]["eligible"] == 1
+    assert c.get("/admin/retention", headers=o).status_code == 403 and c.put("/admin/retention/meter_samples", json=dict(days=5, enabled=True), headers=a).status_code == 422
+    assert c.put("/admin/retention/bogus", json=dict(days=500, enabled=True), headers=a).status_code == 404
+    assert c.post("/admin/retention/run", json=dict(dry_run=False), headers=a).json()["result"]["meter_samples"] == {"skipped": "policy off"}
+    assert c.put("/admin/retention/meter_samples", json=dict(days=400, enabled=True), headers=a).status_code == 200
+    hold = c.post("/admin/legal-holds", json=dict(org_id=oid, reason="dispute 42"), headers=a).json()["id"]
+    assert c.post("/admin/legal-holds", json=dict(org_id=oid, reason="again"), headers=a).status_code == 409 and c.post("/admin/legal-holds", json=dict(org_id=oid, reason=" "), headers=a).status_code == 422
+    assert c.post("/admin/retention/run", json=dict(dry_run=False), headers=a).json()["result"]["meter_samples"]["eligible"] == 0
+    assert c.post(f"/admin/legal-holds/{hold}/release", headers=a).status_code == 200 and c.post(f"/admin/legal-holds/{hold}/release", headers=a).status_code == 404
+    r = c.post("/admin/retention/run", json=dict(dry_run=False), headers=a).json()["result"]["meter_samples"]; assert r["deleted"] == 1
+    s = sysdb(c); assert [x.ts for x in s.query(M.MeterSample)] == [new]; s.close()
+    assert c.post("/admin/scheduler/run", json=dict(job="retention"), headers=a).status_code == 200
+    # erasure
+    uid = mkuser(c, "leaver@abc", role="consultant", org="Sec Org")
+    assert c.post(f"/users/{uid}/anonymise", json={}, headers=a).status_code == 422 and c.post(f"/users/{uid}/anonymise", json=dict(confirm=True), headers=o).status_code == 403
+    c.post("/admin/legal-holds", json=dict(org_id=c.get("/me", headers=H("leaver@abc")).json()["org_id"], reason="x"), headers=a)
+    assert c.post(f"/users/{uid}/anonymise", json=dict(confirm=True), headers=a).status_code == 409
+    hid = [h for h in c.get("/admin/retention", headers=a).json()["holds"] if not h["released"]][0]["id"]; c.post(f"/admin/legal-holds/{hid}/release", headers=a)
+    assert c.post(f"/users/{uid}/anonymise", json=dict(confirm=True), headers=a).status_code == 200
+    assert c.post("/login", json=dict(email="leaver@abc", password="long-enough-pw1")).status_code in (400, 401, 403)
+    assert not any(u["email"] == "leaver@abc" for u in c.get("/users", headers=a).json()) and c.post(f"/users/{uid}/anonymise", json=dict(confirm=True), headers=a).status_code == 409
+    assert c.post(f"/users/{c.get('/users', headers=a).json()[0]['id']}/anonymise", json=dict(confirm=True), headers=a).status_code in (409,)   # first user is the administrator: self / last admin
+    assert {"org.export", "me.export", "retention.run", "legal_hold.place", "user.anonymise"} <= {x["action"] for x in c.get("/audit?limit=200", headers=a).json()}
