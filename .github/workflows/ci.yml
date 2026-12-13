@@ -40,7 +40,7 @@ jobs:
           --health-cmd "pg_isready -U gb" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql://gb:gb@127.0.0.1:5432/gb
-      TEST_APP_DATABASE_URL: postgresql://gb_app@127.0.0.1:5432/gb
+      TEST_APP_DATABASE_URL: postgresql://gb_app:gbapp-ci-only@127.0.0.1:5432/gb
     steps:
       # This repository uses the SHA-256 git object format (64-hex commit ids). actions/checkout runs `git init` in the default SHA-1 format
       # and then fails with "couldn't find remote ref <sha>". Check out with the matching format and verify the exact triggering commit.

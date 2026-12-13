@@ -3226,14 +3226,28 @@ def create_app(db_url=None):
         s.add(CalcResult(building_id=b.id, indicator="operational_carbon", value=rep["gross_tco2e"], unit="tCO2e",
                          basis="calculated", inputs=i.model_dump(), method="activity x emission factor", period=i.period))
         log(s, u.email, "carbon.calc", f"building:{b.id}"); s.commit(); return rep
-    class MatLine(BaseModel): name: str; quantity: float; factor_kg_per_unit: float; stage: str = "A1-A3"
+    class MatLine(BaseModel): name: str; quantity: float; factor_kg_per_unit: float | None = None; stage: str = "A1-A3"; factor_id: int | None = None   # factor_id = an approved, in-validity scope 3 registry factor
     class EmbIn(BaseModel): building_id: int; materials: list[MatLine]; basis: str = "design_estimate"
     @app.post("/carbon/embodied")
     def embodied(i: EmbIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "admin"); b = s.get(Building, i.building_id)
         if not b: raise HTTPException(404); own(s, u, b)
-        try: r = C.embodied_carbon([m.model_dump() for m in i.materials])
+        lines = []; registry = 0
+        for m in i.materials:
+            d = m.model_dump(exclude={"factor_id"})
+            if m.factor_id is not None:
+                f = s.get(EmissionFactor, m.factor_id)
+                if not f: raise HTTPException(404, f"emission factor {m.factor_id}")
+                why = ef_usable(f)
+                if why: raise HTTPException(422, why)
+                if f.scope != 3: raise HTTPException(422, f"emission factor {f.id} is a scope {f.scope} factor; embodied carbon uses scope 3 factors")
+                d["factor_kg_per_unit"] = f.kg_co2e_per_unit; registry += 1
+            elif m.factor_kg_per_unit is None: raise HTTPException(422, f"material '{m.name}' needs a factor_id or a factor_kg_per_unit")
+            lines.append(d)
+        try: r = C.embodied_carbon(lines)
         except C.CalcError as e: raise HTTPException(422, str(e))
+        r["registry_factor_lines"] = registry; r["manual_factor_lines"] = len(lines) - registry
+        r["data_quality_note"] = "all lines use approved registry factors" if registry == len(lines) else "lines with a manually typed factor are unverified; use catalogue/registry factors for reporting"
         s.add(CalcResult(building_id=b.id, indicator="embodied_carbon", value=r["total_tco2e"], unit="tCO2e", basis=i.basis,
                          inputs=i.model_dump(), method="sum(quantity x factor) by life-cycle stage", period=""))
         log(s, u.email, "carbon.embodied", f"building:{b.id}"); s.commit(); return r

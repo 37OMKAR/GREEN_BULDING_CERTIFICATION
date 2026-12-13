@@ -35,6 +35,9 @@ def c():
         if app_url:
             with eng.begin() as cx:
                 cx.execute(text("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='gb_app') THEN CREATE ROLE gb_app LOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$"))
+                from sqlalchemy.engine import make_url
+                pw = make_url(app_url).password
+                if pw: cx.exec_driver_sql("ALTER ROLE gb_app PASSWORD '" + pw.replace("'", "''") + "'")   # servers that require password auth (CI)
                 for q in ("GRANT USAGE ON SCHEMA public TO gb_app", "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO gb_app",
                           "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO gb_app"): cx.execute(text(q))
         eng.dispose()
@@ -3060,3 +3063,17 @@ def test_docs_framework_counts_match_data():
     for d in ("FRAMEWORK_VALIDATION_REPORT", "IMPLEMENTATION_STATUS", "PRODUCTION_READINESS"):
         text = pathlib.Path(f"docs/{d}.md").read_text()
         assert f"{v} validated, {u} under validation" in text or f"{u} of {total} versions under validation ({v} validated)" in text, f"{d}.md states different framework counts than the data ({v} validated, {u} under validation)"
+
+
+def test_embodied_carbon_uses_registry_factors(c):
+    a = H("admin@platform"); o = H("own@abc"); b, aid, cr = setup_app(c)
+    f3 = approved_ef(c, a, activity="cement", unit="kg", kg_co2e_per_unit=0.9, version="e1", scope=3)
+    f2 = approved_ef(c, a, activity="grid", version="e2", scope=2)
+    post = lambda ms: c.post("/carbon/embodied", json=dict(building_id=b["id"], materials=ms), headers=o)
+    r = post([dict(name="Cement", quantity=1000, factor_id=f3)]); assert r.status_code == 200, r.text
+    j = r.json(); assert j["registry_factor_lines"] == 1 and j["manual_factor_lines"] == 0 and round(j["total_tco2e"], 3) == 0.9
+    assert post([dict(name="Cement", quantity=1, factor_id=f2)]).status_code == 422                       # wrong scope
+    assert post([dict(name="Cement", quantity=1)]).status_code == 422                                      # neither factor
+    m = post([dict(name="Steel", quantity=1000, factor_kg_per_unit=2.0)]).json(); assert m["manual_factor_lines"] == 1 and "unverified" in m["data_quality_note"]
+    c.put(f"/emission-factors/{f3}/status", json={"status": "retired", "note": "withdrawn"}, headers=a)
+    assert post([dict(name="Cement", quantity=1, factor_id=f3)]).status_code == 422                        # retired
