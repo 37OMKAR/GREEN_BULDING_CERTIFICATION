@@ -1,0 +1,313 @@
+{
+ "_source": "IGBC Green Townships Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it. Pilot version; 200 points.",
+ "code": "IGBC-TOWN",
+ "name": "IGBC Green Townships",
+ "version": "pilot",
+ "building_types": [
+  "residential",
+  "commercial"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 100
+  },
+  {
+   "name": "Silver",
+   "min_points": 120
+  },
+  {
+   "name": "Gold",
+   "min_points": 140
+  },
+  {
+   "name": "Platinum",
+   "min_points": 160
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SSP-M1",
+   "category": "Site Selection & Planning",
+   "name": "Local Regulations (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SSP-M2",
+   "category": "Site Selection & Planning",
+   "name": "Avoid Development of Inappropriate Sites (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SSP-M3",
+   "category": "Site Selection & Planning",
+   "name": "Soil Erosion Control Plan (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SSP-C1",
+   "category": "Site Selection & Planning",
+   "name": "Preserve Existing Trees & Water Bodies",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SSP-C2",
+   "category": "Site Selection & Planning",
+   "name": "Retain Natural Topography",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SSP-C3",
+   "category": "Site Selection & Planning",
+   "name": "Public Landscape Areas",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SSP-C4",
+   "category": "Site Selection & Planning",
+   "name": "Redevelopment of Contaminated Areas",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SSP-C5",
+   "category": "Site Selection & Planning",
+   "name": "Local Fruits & Vegetable Produce",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "SSP-C6",
+   "category": "Site Selection & Planning",
+   "name": "Urban Heat Island Effect",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "LP-M1",
+   "category": "Land Use Planning",
+   "name": "Land Use Optimisation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LP-M2",
+   "category": "Land Use Planning",
+   "name": "Basic Facilities for Construction Workforce (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LP-M3",
+   "category": "Land Use Planning",
+   "name": "Basic Amenities within the Community (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LP-C1",
+   "category": "Land Use Planning",
+   "name": "Mixed Use Development",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "LP-C2",
+   "category": "Land Use Planning",
+   "name": "Housing Typologies",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "LP-C3",
+   "category": "Land Use Planning",
+   "name": "Green Buildings",
+   "mandatory": false,
+   "max_points": 12
+  },
+  {
+   "code": "LP-C4",
+   "category": "Land Use Planning",
+   "name": "Employment Opportunities (Post-occupancy)",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "LP-C5",
+   "category": "Land Use Planning",
+   "name": "Social & Cultural Initiatives",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "TP-M1",
+   "category": "Transportation Planning",
+   "name": "Long Term Transportation Plan (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "TP-M2",
+   "category": "Transportation Planning",
+   "name": "Design for Differently Abled (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "TP-C1.1",
+   "category": "Transportation Planning",
+   "name": "Public Transportation Facilities",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "TP-C1.2",
+   "category": "Transportation Planning",
+   "name": "Eco-friendly Transportation Services",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "TP-C2",
+   "category": "Transportation Planning",
+   "name": "Road & Street Network",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "TP-C3",
+   "category": "Transportation Planning",
+   "name": "Bicycle Lane Network",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "TP-C4",
+   "category": "Transportation Planning",
+   "name": "Pedestrian Network",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "IRM-M1",
+   "category": "Infrastructure Resource Management",
+   "name": "Rainwater Harvesting (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IRM-M2",
+   "category": "Infrastructure Resource Management",
+   "name": "Segregation of Waste (Post-occupancy) (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IRM-C1",
+   "category": "Infrastructure Resource Management",
+   "name": "Rainwater Harvesting (enhanced)",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "IRM-C2",
+   "category": "Infrastructure Resource Management",
+   "name": "Waste Water Treatment",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "IRM-C3",
+   "category": "Infrastructure Resource Management",
+   "name": "Waste Water Reuse",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "IRM-C4",
+   "category": "Infrastructure Resource Management",
+   "name": "Energy Efficiency in Infrastructural Equipment",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "IRM-C5",
+   "category": "Infrastructure Resource Management",
+   "name": "On-site Renewable Energy",
+   "mandatory": false,
+   "max_points": 16
+  },
+  {
+   "code": "IRM-C6",
+   "category": "Infrastructure Resource Management",
+   "name": "Off-site Green Power",
+   "mandatory": false,
+   "max_points": 12
+  },
+  {
+   "code": "IRM-C7",
+   "category": "Infrastructure Resource Management",
+   "name": "Construction Waste Reduction (Civil Works)",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "IRM-C8",
+   "category": "Infrastructure Resource Management",
+   "name": "Recycled Content (Civil Works)",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "IRM-C9",
+   "category": "Infrastructure Resource Management",
+   "name": "Measurement & Verification Plan (Post-occupancy)",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IDT-C1.1",
+   "category": "Innovation in Design & Technology",
+   "name": "Innovation in Design & Technology",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IDT-C1.2",
+   "category": "Innovation in Design & Technology",
+   "name": "Innovation in Design & Technology",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IDT-C1.3",
+   "category": "Innovation in Design & Technology",
+   "name": "Innovation in Design & Technology",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IDT-C1.4",
+   "category": "Innovation in Design & Technology",
+   "name": "Innovation in Design & Technology",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IDT-C2",
+   "category": "Innovation in Design & Technology",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 4
+  }
+ ]
+}

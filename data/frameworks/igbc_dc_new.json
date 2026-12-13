@@ -1,0 +1,284 @@
+{
+ "_source": "IGBC Green Data Centers Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it. Pilot version (Oct 2016).",
+ "code": "IGBC-DC-NEW",
+ "name": "IGBC Green Data Centers (new)",
+ "version": "pilot",
+ "building_types": [
+  "commercial"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 40
+  },
+  {
+   "name": "Silver",
+   "min_points": 50
+  },
+  {
+   "name": "Gold",
+   "min_points": 65
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SSP-M1",
+   "category": "Site Selection and Planning",
+   "name": "Local Building Regulations (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SSP-C1",
+   "category": "Site Selection and Planning",
+   "name": "Natural Topography or Vegetation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SSP-C2",
+   "category": "Site Selection and Planning",
+   "name": "Universal Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SSP-C3a",
+   "category": "Site Selection and Planning",
+   "name": "Heat Island Reduction - Roof Area",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SSP-C3b",
+   "category": "Site Selection and Planning",
+   "name": "Heat Island Reduction - Non-roof Area",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SSP-C4",
+   "category": "Site Selection and Planning",
+   "name": "Outdoor Light Pollution Reduction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-M1",
+   "category": "Energy Efficiency",
+   "name": "Ozone Depleting Substances (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-M2",
+   "category": "Energy Efficiency",
+   "name": "Commissioning Plan for Data Center Equipment & Systems (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-M3",
+   "category": "Energy Efficiency",
+   "name": "Minimum Energy Performance (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Eco-friendly Refrigerants",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Commissioning",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Energy Management System",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C4",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Energy Efficiency",
+   "mandatory": false,
+   "max_points": 42
+  },
+  {
+   "code": "EE-C5a",
+   "category": "Energy Efficiency",
+   "name": "Renewable Energy - On-site",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C5b",
+   "category": "Energy Efficiency",
+   "name": "Renewable Energy - Off-site",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "OM-M1",
+   "category": "Operation & Maintenance",
+   "name": "Management Information System (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "OM-C1a",
+   "category": "Operation & Maintenance",
+   "name": "Real-time Monitoring of Equipment and Performance",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "OM-C1b",
+   "category": "Operation & Maintenance",
+   "name": "Rack Cooling Index",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "OM-C1c",
+   "category": "Operation & Maintenance",
+   "name": "Temperature and Humidity Conditions",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Roof & Non-roof (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Water Metering",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Wastewater Treatment and Reuse",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "BMR-M1",
+   "category": "Building Material and Resources",
+   "name": "Policy on Waste Management (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "BMR-M2",
+   "category": "Building Material and Resources",
+   "name": "Segregation of Wastes (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "BMR-C1",
+   "category": "Building Material and Resources",
+   "name": "Use of Certified Green Products, Materials and Equipment",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "BMR-C2",
+   "category": "Building Material and Resources",
+   "name": "e-Waste Management",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "BMR-C3",
+   "category": "Building Material and Resources",
+   "name": "Non-hazardous Waste & Operations",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-M1",
+   "category": "Indoor Environmental Quality",
+   "name": "Tobacco Smoke Control (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IEQ-M2",
+   "category": "Indoor Environmental Quality",
+   "name": "Minimum Fresh Air Ventilation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IEQ-C1",
+   "category": "Indoor Environmental Quality",
+   "name": "Indoor Air Quality Monitoring",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IEQ-C2",
+   "category": "Indoor Environmental Quality",
+   "name": "Day Lighting",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-C3",
+   "category": "Indoor Environmental Quality",
+   "name": "Low-emitting Materials",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IEQ-C4",
+   "category": "Indoor Environmental Quality",
+   "name": "Occupant Well-being Facilities",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1",
+   "category": "Innovation and Development",
+   "name": "Implementation of Innovative Ideas",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation and Development",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

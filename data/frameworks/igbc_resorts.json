@@ -1,0 +1,291 @@
+{
+ "_source": "IGBC Green Resorts Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-RESORTS",
+ "name": "IGBC Green Resorts",
+ "version": "2.0",
+ "building_types": [
+  "hospitality"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 40
+  },
+  {
+   "name": "Silver",
+   "min_points": 50
+  },
+  {
+   "name": "Gold",
+   "min_points": 65
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "MR-M1",
+   "category": "Mandatory Requirements",
+   "name": "Local Regulations (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-M2",
+   "category": "Mandatory Requirements",
+   "name": "Minimum Green Cover (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-M3",
+   "category": "Mandatory Requirements",
+   "name": "Green Facility Management Policy (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-M4",
+   "category": "Mandatory Requirements",
+   "name": "No Smoking (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-M5",
+   "category": "Mandatory Requirements",
+   "name": "Discharge of Untreated Water (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-M6",
+   "category": "Mandatory Requirements",
+   "name": "Site Preservation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GE-C1",
+   "category": "Guests' Experience",
+   "name": "Environment Friendly Travel Options",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GE-C2",
+   "category": "Guests' Experience",
+   "name": "Green Education",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GE-C3",
+   "category": "Guests' Experience",
+   "name": "Guest Comfort",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GE-C4",
+   "category": "Guests' Experience",
+   "name": "Health & Well-being",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "RDI-C1",
+   "category": "Resort Design & Infrastructure",
+   "name": "Heat Island Effect",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "RDI-C2",
+   "category": "Resort Design & Infrastructure",
+   "name": "Universal Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RDI-C3",
+   "category": "Resort Design & Infrastructure",
+   "name": "Resort Envelope",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "RDI-C4",
+   "category": "Resort Design & Infrastructure",
+   "name": "Fresh Air Ventilation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RDI-C5",
+   "category": "Resort Design & Infrastructure",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "RDI-C6",
+   "category": "Resort Design & Infrastructure",
+   "name": "Outdoor Views",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RDI-C7",
+   "category": "Resort Design & Infrastructure",
+   "name": "Green Procurement",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "RDI-C8",
+   "category": "Resort Design & Infrastructure",
+   "name": "Eco-friendly Commuting within the Premises",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SL-C1",
+   "category": "Sustainable Landscape",
+   "name": "Tree Cover",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SL-C2",
+   "category": "Sustainable Landscape",
+   "name": "Landscape Design",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SL-C3",
+   "category": "Sustainable Landscape",
+   "name": "Creative Garden Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SL-C4",
+   "category": "Sustainable Landscape",
+   "name": "Indoor Landscape",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SL-C5",
+   "category": "Sustainable Landscape",
+   "name": "Local Food Production",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SL-C6",
+   "category": "Sustainable Landscape",
+   "name": "Water Efficient Irrigation Systems",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SL-C7",
+   "category": "Sustainable Landscape",
+   "name": "Use of Organic Fertilizers and Pesticides",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RFM-C1",
+   "category": "Resort Facility Management",
+   "name": "Plastic-free Environment",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "RFM-C2",
+   "category": "Resort Facility Management",
+   "name": "Quality of Air and Water",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RFM-C3",
+   "category": "Resort Facility Management",
+   "name": "Net Zero Energy",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "RFM-C4",
+   "category": "Resort Facility Management",
+   "name": "Net Zero Water",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "RFM-C5",
+   "category": "Resort Facility Management",
+   "name": "Net Zero Waste to Landfill",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "RFM-C6",
+   "category": "Resort Facility Management",
+   "name": "Resource Management System",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "RFM-C7",
+   "category": "Resort Facility Management",
+   "name": "Eco-friendly Housekeeping Practices",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SP-C1",
+   "category": "Societal Contribution",
+   "name": "Promotion of Local Economy",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SP-C2",
+   "category": "Societal Contribution",
+   "name": "Promotion of Local Culture",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "SP-C3",
+   "category": "Societal Contribution",
+   "name": "Beyond-the-fence Green Initiatives",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "ID-C1",
+   "category": "Innovation & Design",
+   "name": "Innovation & Design",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation & Design",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

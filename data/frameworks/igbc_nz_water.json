@@ -1,0 +1,50 @@
+{
+ "_source": "IGBC IGBC Net Zero Water rating system abridged reference guide, https://igbc.in/igbcratingsystems",
+ "_note": "The guide (pilot, Oct 2020) lists four credit groups with point ranges (maxima used here) and awards the Near Net Zero Water / Net Zero Water / Water Positive levels by performance (alternate water share above 0.75 / net raw water use of zero / water returned to source above 1.10), not by a points threshold. The level below is therefore a placeholder: an assessor must set the level from the performance figures. Verify against the guide.",
+ "code": "IGBC-NZ-WATER",
+ "name": "IGBC Net Zero Water",
+ "version": "pilot",
+ "building_types": [
+  "commercial",
+  "institutional",
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Assessed (level set by water performance ratio, see guide)",
+   "min_points": 0
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": true,
+ "credits": [
+  {
+   "code": "NZWA-C1",
+   "category": "Net Zero Water",
+   "name": "Reduce Water Demand (5-25 points)",
+   "mandatory": false,
+   "max_points": 25
+  },
+  {
+   "code": "NZWA-C2",
+   "category": "Net Zero Water",
+   "name": "Harness Alternate Water (10-50 points)",
+   "mandatory": false,
+   "max_points": 50
+  },
+  {
+   "code": "NZWA-C3",
+   "category": "Net Zero Water",
+   "name": "Water Back to Source (5-20 points)",
+   "mandatory": false,
+   "max_points": 20
+  },
+  {
+   "code": "NZWA-C4",
+   "category": "Net Zero Water",
+   "name": "Community Initiatives and Innovation",
+   "mandatory": false,
+   "max_points": 5
+  }
+ ]
+}

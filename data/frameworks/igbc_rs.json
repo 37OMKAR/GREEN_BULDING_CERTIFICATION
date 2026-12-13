@@ -1,0 +1,263 @@
+{
+ "_source": "IGBC Green Residential Societies Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-RS",
+ "name": "IGBC Green Residential Societies",
+ "version": "1.0",
+ "building_types": [
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 50
+  },
+  {
+   "name": "Silver",
+   "min_points": 60
+  },
+  {
+   "name": "Gold",
+   "min_points": 70
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "FOM-M1",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Minimum Vegetation on Site (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "FOM-C1.1",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Basic Amenities",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "FOM-C1.2",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Green Parking",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "FOM-C1.3",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Covered External Lighting Fixtures",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "FOM-C1.4",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Minimise Heat Gain through Roof",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "FOM-C1.5",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Vegetation on Site",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "FOM-C2.1",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Maintenance Contract for Facilities",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "FOM-C2.2",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Measurement & Monitoring",
+   "mandatory": false,
+   "max_points": 7
+  },
+  {
+   "code": "FOM-C2.3",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Use of Green Products",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "FOM-C3",
+   "category": "Green Facilities, Operation and Maintenance",
+   "name": "Green Education for Occupants",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WM-M1",
+   "category": "Water Management",
+   "name": "Rainwater Harvesting (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WM-C1",
+   "category": "Water Management",
+   "name": "Water Metering",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WM-C2",
+   "category": "Water Management",
+   "name": "Per Capita Water Consumption",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "WM-C3",
+   "category": "Water Management",
+   "name": "Water Efficient Fixtures",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "WM-C4",
+   "category": "Water Management",
+   "name": "On-site STP",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WM-C5",
+   "category": "Water Management",
+   "name": "Reuse of Treated Wastewater",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WM-C6",
+   "category": "Water Management",
+   "name": "Enhanced Rainwater Harvesting",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "EC-M1",
+   "category": "Energy Conservation",
+   "name": "HCFC Free Appliances (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EC-C1",
+   "category": "Energy Conservation",
+   "name": "Efficient Lighting Fixtures",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EC-C2",
+   "category": "Energy Conservation",
+   "name": "Energy Efficient Equipment in Common Areas",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "EC-C3",
+   "category": "Energy Conservation",
+   "name": "Renewable Power for Common Area Lighting",
+   "mandatory": false,
+   "max_points": 7
+  },
+  {
+   "code": "EC-C4",
+   "category": "Energy Conservation",
+   "name": "Alternate Water Heating Systems",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "EC-C5",
+   "category": "Energy Conservation",
+   "name": "Energy Monitoring Systems",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WA-M1",
+   "category": "Waste Management",
+   "name": "Waste Segregation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WA-C1",
+   "category": "Waste Management",
+   "name": "Wet Waste Management - Treatment and Reuse",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "WA-C2",
+   "category": "Waste Management",
+   "name": "Dry Waste Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RHW-M1",
+   "category": "Resident Health & Wellbeing",
+   "name": "No Smoking Policy in Common Areas (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "RHW-C1",
+   "category": "Resident Health & Wellbeing",
+   "name": "Daylighting in Common Areas",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RHW-C2",
+   "category": "Resident Health & Wellbeing",
+   "name": "Design for Differently Abled",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "RHW-C3",
+   "category": "Resident Health & Wellbeing",
+   "name": "Facilities for Health & Wellbeing",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EGP-C1",
+   "category": "Exceptional Green Practices",
+   "name": "Exemplary Performance",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EGP-C2",
+   "category": "Exceptional Green Practices",
+   "name": "Innovative Practices",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EGP-C3",
+   "category": "Exceptional Green Practices",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

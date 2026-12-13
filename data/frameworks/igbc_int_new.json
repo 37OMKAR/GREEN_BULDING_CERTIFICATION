@@ -1,0 +1,291 @@
+{
+ "_source": "IGBC Green Interiors Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it. Pilot-derived version 1.0 with addendum.",
+ "code": "IGBC-INT-NEW",
+ "name": "IGBC Green Interiors (new interiors)",
+ "version": "1.0",
+ "building_types": [
+  "commercial"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 30
+  },
+  {
+   "name": "Silver",
+   "min_points": 45
+  },
+  {
+   "name": "Gold",
+   "min_points": 60
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "EDA-C1",
+   "category": "Eco Design Approach",
+   "name": "Eco Vision for Interior Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EDA-C2",
+   "category": "Eco Design Approach",
+   "name": "Optimise Circulation Spaces",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EDA-C3",
+   "category": "Eco Design Approach",
+   "name": "Public Transportation Proximity",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EDA-C4",
+   "category": "Eco Design Approach",
+   "name": "Occupancy in a Green Facility",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EDA-C5",
+   "category": "Eco Design Approach",
+   "name": "Commercial Lease Term / Ownership",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Water Conservation",
+   "mandatory": false,
+   "max_points": 12
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Eco-friendly Refrigerants & Halons",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficient Interiors",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Energy Metering & Management",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "EE-C4",
+   "category": "Energy Efficiency",
+   "name": "On-site / Off-site Renewable Energy",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "EE-C5",
+   "category": "Energy Efficiency",
+   "name": "Embodied Energy",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IM-M1",
+   "category": "Interior Materials",
+   "name": "Segregation of Waste, Post Occupancy (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IM-C1",
+   "category": "Interior Materials",
+   "name": "Waste Management (During Installation)",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IM-C2",
+   "category": "Interior Materials",
+   "name": "Local Materials",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IM-C3",
+   "category": "Interior Materials",
+   "name": "Recycled Content Materials",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IM-C4",
+   "category": "Interior Materials",
+   "name": "Salvaged Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IM-C5",
+   "category": "Interior Materials",
+   "name": "Eco-friendly Wood-based Materials",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "IM-C6",
+   "category": "Interior Materials",
+   "name": "Eco-certified Interior Furniture",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IE-M1",
+   "category": "Indoor Environment",
+   "name": "Tobacco Smoke Pollution (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IE-M2",
+   "category": "Indoor Environment",
+   "name": "Fresh Air Ventilation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IE-C1",
+   "category": "Indoor Environment",
+   "name": "Enhanced Fresh Air Ventilation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IE-C2",
+   "category": "Indoor Environment",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IE-C4",
+   "category": "Indoor Environment",
+   "name": "Ergonomic Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IE-C5",
+   "category": "Indoor Environment",
+   "name": "CO2 Monitoring",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IE-C6",
+   "category": "Indoor Environment",
+   "name": "Indoor Plants",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IE-C7",
+   "category": "Indoor Environment",
+   "name": "Material Acoustic Performance",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IE-C8",
+   "category": "Indoor Environment",
+   "name": "Outdoor Views",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IE-C9",
+   "category": "Indoor Environment",
+   "name": "Minimise Indoor Pollutant Contamination",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IE-C10",
+   "category": "Indoor Environment",
+   "name": "Low-emitting Materials",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IE-C11",
+   "category": "Indoor Environment",
+   "name": "Indoor Air Quality Management, During Installation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IE-C12",
+   "category": "Indoor Environment",
+   "name": "Interior Flush Out",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IE-C13",
+   "category": "Indoor Environment",
+   "name": "Occupant Well-being Facilities",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "ID-C1.1",
+   "category": "Innovation in Interior Design",
+   "name": "Innovation in Interior Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1.2",
+   "category": "Innovation in Interior Design",
+   "name": "Innovation in Interior Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1.3",
+   "category": "Innovation in Interior Design",
+   "name": "Innovation in Interior Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1.4",
+   "category": "Innovation in Interior Design",
+   "name": "Innovation in Interior Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation in Interior Design",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

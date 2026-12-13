@@ -1,0 +1,368 @@
+{
+ "_source": "IGBC Green Affordable Housing Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-AFH",
+ "name": "IGBC Green Affordable Housing",
+ "version": "2.0",
+ "building_types": [
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 50
+  },
+  {
+   "name": "Silver",
+   "min_points": 60
+  },
+  {
+   "name": "Gold",
+   "min_points": 70
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SS-M1",
+   "category": "Sustainable Site",
+   "name": "Local Building Regulations (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SS-M2",
+   "category": "Sustainable Site",
+   "name": "Site Selection (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SS-C1",
+   "category": "Sustainable Site",
+   "name": "Proximity to Public Transport",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C2",
+   "category": "Sustainable Site",
+   "name": "Soil Erosion Control",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "SS-C3",
+   "category": "Sustainable Site",
+   "name": "Access to Social Infrastructure",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "SS-C4",
+   "category": "Sustainable Site",
+   "name": "Green Cover On-site",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "SS-C5",
+   "category": "Sustainable Site",
+   "name": "Heat Island Effect - Non-roof",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C6",
+   "category": "Sustainable Site",
+   "name": "Heat Island Effect - Roof",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "SS-C7",
+   "category": "Sustainable Site",
+   "name": "Parking Facilities for Tenements",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "SS-C8",
+   "category": "Sustainable Site",
+   "name": "Design for Differently Abled",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C9",
+   "category": "Sustainable Site",
+   "name": "Basic Facilities for Construction Workforce",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C10",
+   "category": "Sustainable Site",
+   "name": "Green Education",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Availability of Potable Water (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-M2",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Enhanced Rainwater Harvesting (or reuse)",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Wastewater Treatment",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C4",
+   "category": "Water Conservation",
+   "name": "Treated Wastewater Reuse",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C5",
+   "category": "Water Conservation",
+   "name": "Management of Irrigation Systems",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C6",
+   "category": "Water Conservation",
+   "name": "Water Sub-metering",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EC-M1",
+   "category": "Energy Conservation",
+   "name": "Energy Efficient Building Envelope (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EC-C1",
+   "category": "Energy Conservation",
+   "name": "Enhanced Energy Efficient Building Envelope",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "EC-C2",
+   "category": "Energy Conservation",
+   "name": "Shading Elements for Building Openings",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EC-C3",
+   "category": "Energy Conservation",
+   "name": "Efficient Lighting",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EC-C4",
+   "category": "Energy Conservation",
+   "name": "Sensors and Control",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EC-C5",
+   "category": "Energy Conservation",
+   "name": "On-site Renewable Energy",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EC-C6",
+   "category": "Energy Conservation",
+   "name": "Solar Water Heaters",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EC-C7",
+   "category": "Energy Conservation",
+   "name": "Energy Saving Measures in Appliances & Other Equipment",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MC-M1",
+   "category": "Material Conservation",
+   "name": "Segregation of Household Waste (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MC-C1",
+   "category": "Material Conservation",
+   "name": "Organic Waste Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MC-C2",
+   "category": "Material Conservation",
+   "name": "Handling of Construction Waste Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MC-C3",
+   "category": "Material Conservation",
+   "name": "Use of Local Materials",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "MC-C4",
+   "category": "Material Conservation",
+   "name": "Certified Green Products",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "MC-C5",
+   "category": "Material Conservation",
+   "name": "Appropriate Technologies",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "MC-C6",
+   "category": "Material Conservation",
+   "name": "Alternate Construction Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MC-C7",
+   "category": "Material Conservation",
+   "name": "Eco-friendly Wood Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-M1",
+   "category": "Indoor Environment Quality",
+   "name": "Tobacco Smoke Control (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IEQ-M2",
+   "category": "Indoor Environment Quality",
+   "name": "Minimum Daylighting (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IEQ-C1",
+   "category": "Indoor Environment Quality",
+   "name": "Day Lighting",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-C2",
+   "category": "Indoor Environment Quality",
+   "name": "Fresh Air Ventilation",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IEQ-C3",
+   "category": "Indoor Environment Quality",
+   "name": "Cross Ventilation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-C4",
+   "category": "Indoor Environment Quality",
+   "name": "Exhaust Systems",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-C5",
+   "category": "Indoor Environment Quality",
+   "name": "Low VOC Material, Paints & Adhesives",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-C6",
+   "category": "Indoor Environment Quality",
+   "name": "Building Flush Out",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IEQ-C7",
+   "category": "Indoor Environment Quality",
+   "name": "Occupant Well-being Facilities",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1",
+   "category": "Innovation & Design",
+   "name": "Innovation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation & Design",
+   "name": "Exemplary Performance",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "ID-C3",
+   "category": "Innovation & Design",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

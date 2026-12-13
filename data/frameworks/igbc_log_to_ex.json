@@ -1,0 +1,312 @@
+{
+ "_source": "IGBC Green Logistics Parks and Warehouses Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it. Pilot version. See note on the shared park/warehouse list.",
+ "code": "IGBC-LOG-TO-EX",
+ "name": "IGBC Green Logistics Parks and Warehouses (tenant-occupied, existing)",
+ "version": "pilot",
+ "building_types": [
+  "industrial"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 36
+  },
+  {
+   "name": "Silver",
+   "min_points": 45
+  },
+  {
+   "name": "Gold",
+   "min_points": 54
+  },
+  {
+   "name": "Platinum",
+   "min_points": 63
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "PPD-M1",
+   "category": "Park Planning & Design",
+   "name": "Regulatory Compliance (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "PPD-M2",
+   "category": "Park Planning & Design",
+   "name": "Erosion and Sedimentation Control (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "PPD-C1",
+   "category": "Park Planning & Design",
+   "name": "Green Cover",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "PPD-C2",
+   "category": "Park Planning & Design",
+   "name": "Heat Island Effect",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "PPD-C3",
+   "category": "Park Planning & Design",
+   "name": "Access to Public Transport",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "PPD-C4",
+   "category": "Park Planning & Design",
+   "name": "Pedestrian Network",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "PPD-C5",
+   "category": "Park Planning & Design",
+   "name": "Docking Facilities at Warehouses",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "PFO-C1",
+   "category": "Park Facilities & Operations",
+   "name": "Certified Green Warehouses",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "PFO-C3",
+   "category": "Park Facilities & Operations",
+   "name": "Security Facilities",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "PFO-C4",
+   "category": "Park Facilities & Operations",
+   "name": "Electric Vehicles and E-charging Stations",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "PFO-C6",
+   "category": "Park Facilities & Operations",
+   "name": "GHG Inventory and Mitigation",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "PFO-C7",
+   "category": "Park Facilities & Operations",
+   "name": "Green Education",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "TE-C1",
+   "category": "Transport Efficiency",
+   "name": "Access to Multi-modal Transportation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "TE-C5",
+   "category": "Transport Efficiency",
+   "name": "Parking for Service Vehicles",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-M1",
+   "category": "Energy Efficiency",
+   "name": "Minimum Energy Performance (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-M2",
+   "category": "Energy Efficiency",
+   "name": "Commissioning of Building Equipment & Systems (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Energy Performance",
+   "mandatory": false,
+   "max_points": 11
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Renewable Energy",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Energy Metering and Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-M2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Water Efficient Irrigation Systems",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-C4",
+   "category": "Water Conservation",
+   "name": "Waste Water Treatment and Reuse",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C5",
+   "category": "Water Conservation",
+   "name": "Water Metering",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "RM-M1",
+   "category": "Resource Management",
+   "name": "Segregation of Waste, Post Occupancy (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "RM-C2",
+   "category": "Resource Management",
+   "name": "Green Procurement Policy",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "RM-C3",
+   "category": "Resource Management",
+   "name": "Eco-labelled Materials, Products & Equipment",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "RM-C4",
+   "category": "Resource Management",
+   "name": "Organic Waste Management, Post Occupancy",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "HWB-M1",
+   "category": "Health & Well-being",
+   "name": "No Smoking Premises (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HWB-M2",
+   "category": "Health & Well-being",
+   "name": "Minimum Fresh Air Ventilation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HWB-C1",
+   "category": "Health & Well-being",
+   "name": "Enhanced Fresh Air Ventilation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HWB-C2",
+   "category": "Health & Well-being",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HWB-C3",
+   "category": "Health & Well-being",
+   "name": "Basic Amenities for Staff & Drivers",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "IDO-C1",
+   "category": "Innovation in Design & Operation",
+   "name": "Innovation in Design Process",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IDO-C2",
+   "category": "Innovation in Design & Operation",
+   "name": "Green Measures Beyond the Fence",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IDO-C3",
+   "category": "Innovation in Design & Operation",
+   "name": "Water and Energy Performance",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IDO-C4",
+   "category": "Innovation in Design & Operation",
+   "name": "Green Measures Cost Analysis",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IDO-C5",
+   "category": "Innovation in Design & Operation",
+   "name": "Accredited Professionals",
+   "mandatory": false,
+   "max_points": 2
+  }
+ ]
+}

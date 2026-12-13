@@ -1,0 +1,376 @@
+{
+ "_source": "IGBC Green Landscape Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it. Pilot version.",
+ "code": "IGBC-LAND-S",
+ "name": "IGBC Green Landscape (small parks, up to 5 acres)",
+ "version": "pilot",
+ "building_types": [
+  "institutional",
+  "commercial"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 45
+  },
+  {
+   "name": "Silver",
+   "min_points": 54
+  },
+  {
+   "name": "Gold",
+   "min_points": 63
+  },
+  {
+   "name": "Platinum",
+   "min_points": 72
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SPM-M1",
+   "category": "Site Planning & Management",
+   "name": "Preservation of Top Soil (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SPM-M2",
+   "category": "Site Planning & Management",
+   "name": "Preserve / Restore Heritage Landscape Features (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SPM-M3",
+   "category": "Site Planning & Management",
+   "name": "Protect Existing Water Bodies (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SPM-C1",
+   "category": "Site Planning & Management",
+   "name": "Natural Topography",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SPM-C4",
+   "category": "Site Planning & Management",
+   "name": "Design for Differently Abled",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SPM-C5",
+   "category": "Site Planning & Management",
+   "name": "Green Area Ratio",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SPM-C6",
+   "category": "Site Planning & Management",
+   "name": "Heat Island Mitigation, Non-roof Areas",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SPM-C7",
+   "category": "Site Planning & Management",
+   "name": "Night Sky Pollution Reduction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SPM-C9",
+   "category": "Site Planning & Management",
+   "name": "Parking Spaces",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SPM-C10",
+   "category": "Site Planning & Management",
+   "name": "Brownfield or Greyfield Redevelopment",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SSL-C1",
+   "category": "Selection of Species for Landscape",
+   "name": "Turf Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SSL-C2",
+   "category": "Selection of Species for Landscape",
+   "name": "Native Species",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SSL-C3",
+   "category": "Selection of Species for Landscape",
+   "name": "Drought Tolerant Species",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SSL-C4",
+   "category": "Selection of Species for Landscape",
+   "name": "Species to Attract Habitat",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "SSL-C5",
+   "category": "Selection of Species for Landscape",
+   "name": "Species to Repel Mosquitoes",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Non-roof (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Non-roof (enhanced)",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Rainwater Filtration",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Use of Efficient Irrigation Systems",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "WC-C4",
+   "category": "Water Conservation",
+   "name": "Reuse of Treated Waste Water, On-site & Off-site",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "MS-C1",
+   "category": "Material Selection",
+   "name": "Handling of Waste, During Construction",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MS-C2",
+   "category": "Material Selection",
+   "name": "Reuse of Salvaged Materials",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "MS-C3",
+   "category": "Material Selection",
+   "name": "Local Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MS-C4",
+   "category": "Material Selection",
+   "name": "Materials with Recycled Content",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MS-C5",
+   "category": "Material Selection",
+   "name": "Rapidly Renewable Materials and Certified Wood",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HW-M1",
+   "category": "Health & Well-being",
+   "name": "Minimise Exposure to Tobacco Smoke (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HW-C3",
+   "category": "Health & Well-being",
+   "name": "Outdoor Spaces for Social Gathering",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HW-C4",
+   "category": "Health & Well-being",
+   "name": "Facilities for Physical Activity",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "HW-C5",
+   "category": "Health & Well-being",
+   "name": "Low VOC Paints and Adhesives",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficient Lighting",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficient Pumps & Motors",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "On-site Renewable Energy",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "OM-M1",
+   "category": "Operation & Maintenance",
+   "name": "Plan for Sustainable Landscape Maintenance (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "OM-M2",
+   "category": "Operation & Maintenance",
+   "name": "Segregation of Waste, During Operation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "OM-C1",
+   "category": "Operation & Maintenance",
+   "name": "Water Use Monitoring",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "OM-C2",
+   "category": "Operation & Maintenance",
+   "name": "Energy Use Monitoring",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "OM-C3",
+   "category": "Operation & Maintenance",
+   "name": "Organic Waste Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "OM-C4",
+   "category": "Operation & Maintenance",
+   "name": "Design for Accessibility, Safety and Hygiene",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "OM-C5",
+   "category": "Operation & Maintenance",
+   "name": "Awareness and Education on Sustainability",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "OM-C6",
+   "category": "Operation & Maintenance",
+   "name": "Control & Manage Invasive Species",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "OM-C7",
+   "category": "Operation & Maintenance",
+   "name": "Organic Fertilisers",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "OM-C8",
+   "category": "Operation & Maintenance",
+   "name": "Organic Pesticides",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "OM-C9",
+   "category": "Operation & Maintenance",
+   "name": "Training of Operation & Maintenance Staff",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "OM-C10",
+   "category": "Operation & Maintenance",
+   "name": "Feedback from Users and Visitors",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1.1",
+   "category": "Innovation & Design Process",
+   "name": "Innovation in Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1.2",
+   "category": "Innovation & Design Process",
+   "name": "Innovation in Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1.3",
+   "category": "Innovation & Design Process",
+   "name": "Innovation in Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1.4",
+   "category": "Innovation & Design Process",
+   "name": "Innovation in Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation & Design Process",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

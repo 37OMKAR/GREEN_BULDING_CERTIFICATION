@@ -1,0 +1,62 @@
+{
+ "_source": "IGBC IGBC Net Zero Energy Buildings rating system abridged reference guide, https://igbc.in/igbcratingsystems",
+ "_note": "Credit points follow the Summary of Credit Points of the pilot guide (Nov 2018). The guide gives only a minimum of 80 points for Net Zero Energy Platinum; the plain Net Zero Energy level (all energy needs met by renewables) has no point threshold and is not modelled. Credit 1 (simulation) and Credit 2 (prescriptive, 75 points) are alternatives, modelled as two paths. Requirement wording belongs to IGBC (copyright). Verify against the current guide.",
+ "code": "IGBC-NZE",
+ "name": "IGBC Net Zero Energy Buildings",
+ "version": "pilot",
+ "building_types": [
+  "commercial",
+  "institutional",
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Net Zero Energy Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": true,
+ "credits": [
+  {
+   "code": "NZE-MR1",
+   "category": "Energy",
+   "name": "Energy Performance (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "NZE-MR2",
+   "category": "Energy",
+   "name": "Thermal Comfort, Indoor Temperature and RH (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "NZE-C1",
+   "category": "Energy",
+   "name": "Excellence in Energy Performance (simulation or prescriptive approach)",
+   "mandatory": false,
+   "max_points": 75,
+   "paths": [
+    {
+     "code": "SIM",
+     "name": "Simulation approach",
+     "max_points": 75
+    },
+    {
+     "code": "PRE",
+     "name": "Prescriptive approach (envelope 15, air conditioning 42, lighting 10, appliances 8)",
+     "max_points": 75
+    }
+   ]
+  },
+  {
+   "code": "NZE-C3",
+   "category": "Energy",
+   "name": "Renewable Energy",
+   "mandatory": false,
+   "max_points": 25
+  }
+ ]
+}

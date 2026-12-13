@@ -1,0 +1,291 @@
+{
+ "_source": "IGBC Green Village Rating System, abridged reference guide published at https://igbc.in/igbcratingsystems",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public abridged reference guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Validity of 3 years is assumed from IGBC practice unless the guide states otherwise. Verify against the current IGBC guide and addenda before relying on it. Pilot version. The Village Infrastructure credits in the printed checklist add to 28 although the module is stated as 30, so the modelled total is 98; check with IGBC.",
+ "code": "IGBC-VILLAGE",
+ "name": "IGBC Green Village",
+ "version": "pilot",
+ "building_types": [
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 40
+  },
+  {
+   "name": "Silver",
+   "min_points": 50
+  },
+  {
+   "name": "Gold",
+   "min_points": 60
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "HH-C1",
+   "category": "Health & Hygiene",
+   "name": "Solid Waste Collection & Disposal",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "HH-C2",
+   "category": "Health & Hygiene",
+   "name": "Clean Village",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "HH-C3",
+   "category": "Health & Hygiene",
+   "name": "Drinking Water Availability",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HH-C4",
+   "category": "Health & Hygiene",
+   "name": "Sanitation Facility",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "HH-C5",
+   "category": "Health & Hygiene",
+   "name": "Healthcare Facilities",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "HH-C6",
+   "category": "Health & Hygiene",
+   "name": "Indoor Air Quality in Household",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HH-C7",
+   "category": "Health & Hygiene",
+   "name": "Organic Waste Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HH-C8",
+   "category": "Health & Hygiene",
+   "name": "Sewage Handling Practices",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HH-C9",
+   "category": "Health & Hygiene",
+   "name": "Use of Organic Fertilizers",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HH-C10",
+   "category": "Health & Hygiene",
+   "name": "Recreational Area",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "VI-C1",
+   "category": "Village Infrastructure",
+   "name": "Basic Amenities",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "VI-C2",
+   "category": "Village Infrastructure",
+   "name": "Education Infrastructure",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "VI-C3",
+   "category": "Village Infrastructure",
+   "name": "Inter & Intra Village Commuting",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "VI-C4",
+   "category": "Village Infrastructure",
+   "name": "Livestock Management",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "VI-C5",
+   "category": "Village Infrastructure",
+   "name": "Preservation and Maintenance of Water Bodies",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "VI-C6",
+   "category": "Village Infrastructure",
+   "name": "Water Supply Network",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "VI-C7",
+   "category": "Village Infrastructure",
+   "name": "Storm Water Network",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "VI-C8",
+   "category": "Village Infrastructure",
+   "name": "Sewerage Network",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "VI-C9",
+   "category": "Village Infrastructure",
+   "name": "Green Cover in Village",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Waste Water Treatment",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Treated Water Reuse",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EA-C1",
+   "category": "Energy Availability & Efficiency",
+   "name": "Rural Electrification",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EA-C2",
+   "category": "Energy Availability & Efficiency",
+   "name": "Renewable Energy",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "EA-C3",
+   "category": "Energy Availability & Efficiency",
+   "name": "Energy Efficiency",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "EA-C4",
+   "category": "Energy Availability & Efficiency",
+   "name": "Solar Water Heating Systems",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MR-C1",
+   "category": "Material & Resources",
+   "name": "Local Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MR-C2",
+   "category": "Material & Resources",
+   "name": "Alternative Livelihoods",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MR-C3",
+   "category": "Material & Resources",
+   "name": "Plastic Handling & Disposal",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SC-C1",
+   "category": "Social & Community Actions",
+   "name": "Green Outreach & Awareness",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SC-C2",
+   "category": "Social & Community Actions",
+   "name": "Green Village Committee",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SC-C3",
+   "category": "Social & Community Actions",
+   "name": "Smart Village Attributes",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "GI-C1",
+   "category": "Green Innovation",
+   "name": "Innovation 1",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GI-C2",
+   "category": "Green Innovation",
+   "name": "Innovation 2",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GI-C3",
+   "category": "Green Innovation",
+   "name": "Innovation 3",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GI-C4",
+   "category": "Green Innovation",
+   "name": "Innovation 4",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GI-C5",
+   "category": "Green Innovation",
+   "name": "Innovation 5",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

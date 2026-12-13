@@ -1,0 +1,79 @@
+{
+ "_source": "IGBC IGBC Net Zero Waste - Operation rating system abridged reference guide, https://igbc.in/igbcratingsystems",
+ "_note": "Points and levels from the Net Zero Waste guide (May 2022): Near Net Zero Waste 30-34, Net Zero Waste 35-39, Platinum 40-50 points, which in the guide correspond to 75-84 %, 85-94 % and 95 %+ of waste avoided from landfill. Requirement wording belongs to IGBC (copyright). Verify against the current guide.",
+ "code": "IGBC-NZW-OP",
+ "name": "IGBC Net Zero Waste - Operation",
+ "version": "pilot",
+ "building_types": [
+  "commercial",
+  "institutional",
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Near Net Zero Waste",
+   "min_points": 30
+  },
+  {
+   "name": "Net Zero Waste",
+   "min_points": 35
+  },
+  {
+   "name": "Net Zero Waste Platinum",
+   "min_points": 40
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": true,
+ "credits": [
+  {
+   "code": "NZW-OP-MR1",
+   "category": "Operation",
+   "name": "Green Procurement Policy (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "NZW-OP-MR2",
+   "category": "Operation",
+   "name": "Segregation of Waste (bio-degradable and non-biodegradable) (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "NZW-OP-C1",
+   "category": "Operation",
+   "name": "Green Procurement",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "NZW-OP-C2",
+   "category": "Operation",
+   "name": "Reduce",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "NZW-OP-C3",
+   "category": "Operation",
+   "name": "Recycling of Waste",
+   "mandatory": false,
+   "max_points": 18
+  },
+  {
+   "code": "NZW-OP-C4",
+   "category": "Operation",
+   "name": "Net Zero Waste",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "NZW-OP-C5",
+   "category": "Operation",
+   "name": "Awareness",
+   "mandatory": false,
+   "max_points": 2
+  }
+ ]
+}

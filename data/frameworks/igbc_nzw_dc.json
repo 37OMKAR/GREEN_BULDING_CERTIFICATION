@@ -1,0 +1,100 @@
+{
+ "_source": "IGBC IGBC Net Zero Waste - Design & Construction rating system abridged reference guide, https://igbc.in/igbcratingsystems",
+ "_note": "Points and levels from the Net Zero Waste guide (May 2022): Near Net Zero Waste 30-34, Net Zero Waste 35-39, Platinum 40-50 points, which in the guide correspond to 75-84 %, 85-94 % and 95 %+ of waste avoided from landfill. Requirement wording belongs to IGBC (copyright). Verify against the current guide.",
+ "code": "IGBC-NZW-DC",
+ "name": "IGBC Net Zero Waste - Design & Construction",
+ "version": "pilot",
+ "building_types": [
+  "commercial",
+  "institutional",
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Near Net Zero Waste",
+   "min_points": 30
+  },
+  {
+   "name": "Net Zero Waste",
+   "min_points": 35
+  },
+  {
+   "name": "Net Zero Waste Platinum",
+   "min_points": 40
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": true,
+ "credits": [
+  {
+   "code": "NZW-DC-MR1",
+   "category": "Design & Construction",
+   "name": "Green Procurement (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "NZW-DC-MR2",
+   "category": "Design & Construction",
+   "name": "Segregation of Construction Waste (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "NZW-DC-C1",
+   "category": "Design & Construction",
+   "name": "Design Philosophy",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "NZW-DC-C2",
+   "category": "Design & Construction",
+   "name": "Sustainable Demolition",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "NZW-DC-C3",
+   "category": "Design & Construction",
+   "name": "Green Procurement",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "NZW-DC-C4",
+   "category": "Design & Construction",
+   "name": "Reduce",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "NZW-DC-C5",
+   "category": "Design & Construction",
+   "name": "Reuse",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "NZW-DC-C6",
+   "category": "Design & Construction",
+   "name": "Recycling of Construction Waste",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "NZW-DC-C7",
+   "category": "Design & Construction",
+   "name": "Net Zero Waste",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "NZW-DC-C8",
+   "category": "Design & Construction",
+   "name": "Awareness",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}
