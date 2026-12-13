@@ -25,6 +25,9 @@ for its transaction; policies then limit what any query can see or change, even 
 - Tests under the restricted role: `TEST_DATABASE_URL=<owner url> TEST_APP_DATABASE_URL=<gb_app url> pytest` (wipes the database).
 - SQLite (dev) has no RLS; the app-layer checks still apply there.
 
+## Run it on your own computer
+`sh scripts/run_local.sh` creates a virtual environment, installs the requirements, starts the app with a throwaway SQLite database (`local.db`) and creates `admin@platform` / `Local-admin-pass-1`. Open http://127.0.0.1:8000/ui. Run the tests with `python -m pytest -q`. For production see `docs/DEPLOY.md`.
+
 ## Authentication settings
 `APP_SECRET` (required in production), `MFA_ENC_KEY` (Fernet key for TOTP secrets, optional), `REQUIRE_MFA_ROLES` (comma list, e.g. `admin,assessor`),
 `TOKEN_TTL_SECONDS` (3600), `SESSION_MAX_SECONDS` (43200), `LOGIN_MAX_FAILURES` (5), `LOGIN_LOCK_MINUTES` (15), `RATE_LIMIT_PER_MIN` (0 = off, per process),

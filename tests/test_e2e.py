@@ -1880,3 +1880,39 @@ def test_framework_addenda_and_effective_dates(c):
 def test_health_and_headers(c):
     r = c.get("/healthz"); assert r.status_code == 200 and r.json() == {"ok": True}
     assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY"
+
+
+def test_move_draft_application_to_amended_version(c):
+    import datetime as dt
+    a = H("admin@platform"); o = H("own@abc"); asr = H("asr@cb")
+    vid = c.post("/frameworks", json=dict(FW, code="MV", name="Move FW", version="1.0", validity_years=3), headers=a).json()["version_id"]; c.post(f"/framework-versions/{vid}/publish", headers=a)
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
+    b = c.post("/buildings", json=dict(name="Move Tower", category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()["id"]
+    aid = c.post("/applications", json={"building_id": b, "version_id": vid}, headers=o).json()["id"]
+    c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 20}, headers=o); c.post(f"/applications/{aid}/claims", json={"credit_id": cr["WA-001"]["id"], "points": 10}, headers=o)
+    c.post(f"/applications/{aid}/evidence", json=dict(title="Water only", filename="w.pdf", content_base64=PDF("mv1"), credit_ids=[cr["WA-001"]["id"]]), headers=o)
+    c.post(f"/applications/{aid}/evidence", json=dict(title="Energy", filename="e.pdf", content_base64=PDF("mv2"), credit_ids=[cr["EN-001"]["id"], cr["WA-001"]["id"]]), headers=o)
+    assert c.get(f"/applications/{aid}/newer-versions", headers=o).json() == []
+    today = dt.date.today().isoformat()
+    ch = [{"op": "edit_credit", "code": "EN-001", "max_points": 15}, {"op": "remove_credit", "code": "WA-001"}, {"op": "add_credit", "credit": {"code": "NEW-P1", "category": "Site", "name": "New prerequisite", "mandatory": True, "max_points": 0}}]
+    ad = c.post(f"/framework-versions/{vid}/addenda", json=dict(title="Amend", effective_from=today, changes=ch), headers=a).json()["id"]
+    nv = c.post(f"/addenda/{ad}/publish", headers=a).json()["version_id"]
+    assert [v["id"] for v in c.get(f"/applications/{aid}/newer-versions", headers=o).json()] == [nv]
+    assert c.post("/applications", json={"building_id": c.post("/buildings", json=dict(name="Move Tower 2", category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()["id"], "version_id": vid}, headers=o).status_code == 422   # base version has ended
+    pv = c.get(f"/applications/{aid}/version-preview?to={nv}", headers=o).json()
+    assert pv["old"]["points"] == 30 and pv["new"]["points"] == 15 and pv["claims_capped"][0]["capped_to"] == 15 and pv["points_lost_to_removed_credits"] == [{"credit": "WA-001", "claimed": 10}]
+    assert pv["new_mandatory_credits"] == ["NEW-P1"] and pv["evidence_left_without_credit"] == ["Water only"]
+    assert c.post(f"/applications/{aid}/move-version", json={"version_id": nv}, headers=o).status_code == 422                 # must confirm
+    assert c.post(f"/applications/{aid}/move-version", json={"version_id": vid, "confirm": True}, headers=o).status_code == 422
+    assert c.post(f"/applications/{aid}/move-version", json={"version_id": nv, "confirm": True}, headers=asr).status_code in (403, 404)
+    r = c.post(f"/applications/{aid}/move-version", json={"version_id": nv, "confirm": True}, headers=o).json()
+    assert r["version"] == "1.0.1" and r["claims_capped"] == 1 and r["evidence_without_credit"] == 1
+    d = c.get(f"/applications/{aid}", headers=o).json(); codes = {x["code"]: x for x in d["credits"]}
+    assert set(codes) == {"SITE-P1", "EN-P1", "EN-001", "WS-001", "NEW-P1"} and codes["EN-001"]["claimed"] == 15
+    g = c.get(f"/applications/{aid}/evidence-gaps", headers=o).json(); assert ("NEW-P1", "no_evidence") in {(x["credit"], x["type"]) for x in g["gaps"]}      # the new prerequisite needs evidence
+    assert any("moved from framework version 1.0 to 1.0.1" in h["reason"] for h in c.get(f"/applications/{aid}/history", headers=o).json())
+    assert c.post(f"/applications/{aid}/move-version", json={"version_id": nv, "confirm": True}, headers=o).status_code == 422       # already there
+    # only drafts move
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Site", filename="s.pdf", content_base64=PDF("mv3"), credit_ids=[codes[k]["credit_id"] for k in ("SITE-P1", "EN-P1", "EN-001", "NEW-P1")]), headers=o)
+    assert ev.status_code == 200 and c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
+    assert c.get(f"/applications/{aid}/version-preview?to={nv}", headers=o).status_code == 409

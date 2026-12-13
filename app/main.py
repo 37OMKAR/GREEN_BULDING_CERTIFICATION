@@ -423,6 +423,49 @@ def create_app(db_url=None):
         a.status, a.result_version_id, a.published_by, a.published_at = "published", nv.id, u.email, now()
         log(s, u.email, "addendum.publish", f"addendum:{aid}", {"base": base.id, "new_version": nv.id, "effective_from": a.effective_from}); s.commit(); return {"version_id": nv.id, "version": nv.version, "effective_from": a.effective_from}
 
+    # ---- moving a draft application to another framework version ----
+    def move_targets(s, a, b):
+        cur = s.get(FrameworkVersion, a.version_id)
+        return [v for v in s.query(FrameworkVersion).filter_by(framework_id=cur.framework_id, published=True).order_by(FrameworkVersion.id)
+                if v.id != cur.id and FW.state(v) == "in_force" and b.category in (v.building_types or [])]
+    def move_check(s, u, aid, to):
+        need(u, "owner", "consultant", "admin"); a = get_app(s, aid, u); b = s.get(Building, a.building_id)
+        if a.status != "Draft": raise HTTPException(409, f"only draft applications can be moved (this one is {a.status}); applications under review stay on their version")
+        tv = s.get(FrameworkVersion, to)
+        if not tv or tv not in move_targets(s, a, b): raise HTTPException(422, "that version is not available for this application: it must be a published version of the same framework, in force, and applicable to the building category")
+        return a, b, tv
+    @app.get("/applications/{aid}/newer-versions")
+    def newer_versions(aid: int, u=Depends(user), s=Depends(db)):
+        a = get_app(s, aid, u); b = s.get(Building, a.building_id)
+        return [{"id": v.id, "version": v.version, "effective_from": v.effective_from, "effective_until": v.effective_until, "newer": v.id > a.version_id} for v in move_targets(s, a, b)]
+    @app.get("/applications/{aid}/version-preview")
+    def version_preview(aid: int, to: int, u=Depends(user), s=Depends(db)):
+        a, b, tv = move_check(s, u, aid, to); cur = s.get(FrameworkVersion, a.version_id)
+        p = FW.preview_application(cur.credits, cur.levels, a.assessments, v_content(tv), tv.levels)
+        ev = [e for e in s.query(Evidence).filter_by(application_id=aid) if e.status != "Superseded"]; new_codes = {c.code for c in tv.credits}; old_code = {c.id: c.code for c in cur.credits}
+        orphan = [e.title for e in ev if (e.credit_ids or []) and not any(old_code.get(i) in new_codes for i in e.credit_ids)]
+        return {"from": {"id": cur.id, "version": cur.version}, "to": {"id": tv.id, "version": tv.version}, **p, "evidence_left_without_credit": orphan,
+                "diff": FW.diff(v_content(cur), v_content(tv), cur.levels, tv.levels, cur.validity_years, tv.validity_years), "can_move": True}
+    class MoveIn(BaseModel): version_id: int; confirm: bool = False
+    @app.post("/applications/{aid}/move-version")
+    def move_version(aid: int, i: MoveIn, u=Depends(user), s=Depends(db)):
+        if not i.confirm: raise HTTPException(422, "review GET /applications/{id}/version-preview and send confirm=true")
+        a, b, tv = move_check(s, u, aid, i.version_id); cur = s.get(FrameworkVersion, a.version_id)
+        old_code = {c.id: c.code for c in cur.credits}; claims = {old_code[x.credit_id]: x.claimed_points or 0 for x in a.assessments if x.credit_id in old_code}
+        for x in list(a.assessments): s.delete(x)
+        s.flush(); s.expire(a, ["assessments"]); new_id = {}; capped = 0
+        for c in tv.credits:
+            cl = claims.get(c.code, 0); cp = min(cl, c.max_points); capped += int(cp < cl); new_id[c.code] = c.id
+            s.add(Assessment(application_id=aid, credit_id=c.id, claimed_points=cp, decision="Pending"))
+        dropped = 0
+        for e in s.query(Evidence).filter_by(application_id=aid):
+            ids = [new_id[old_code[i]] for i in (e.credit_ids or []) if old_code.get(i) in new_id]; dropped += int(bool(e.credit_ids) and not ids); e.credit_ids = ids
+        for o in s.query(Observation).filter_by(application_id=aid):
+            if o.credit_id: o.credit_id = new_id.get(old_code.get(o.credit_id))
+        s.add(AppStatusHistory(application_id=aid, from_status=a.status, to_status=a.status, reason=f"moved from framework version {cur.version} to {tv.version}", by=u.email)); a.version_id = tv.id
+        log(s, u.email, "application.move_version", f"app:{aid}", {"from": cur.id, "to": tv.id, "claims_capped": capped, "evidence_unmapped": dropped}); s.commit()
+        return {"application_id": aid, "version_id": tv.id, "version": tv.version, "claims_capped": capped, "evidence_without_credit": dropped}
+
     # ---- buildings (REG) ----
     from . import profile as PR
     class BIn(BaseModel):
