@@ -168,6 +168,14 @@ class GeoLayer(Base):
     features = Column(JSON); feature_count = Column(Integer, default=0); holes_ignored = Column(Integer, default=0); sha256 = Column(String)
     uploaded_by = Column(String); approved_by = Column(String, nullable=True); created = Column(DateTime, default=now); history = Column(JSON, nullable=True)
 
+class ClimateData(Base):
+    """One fetch of climate data for a building from a named provider, with what was sent, a hash of what came back and the derived summary."""
+    __tablename__ = "climate_data"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); provider = Column(String)
+    year_from = Column(Integer); year_to = Column(Integer); lat_sent = Column(Float); lon_sent = Column(Float); source_url = Column(String); licence = Column(String)
+    status = Column(String); error = Column(Text, nullable=True); monthly = Column(JSON, nullable=True); summary = Column(JSON, nullable=True); response_sha256 = Column(String, nullable=True)
+    fetched_by = Column(String); created = Column(DateTime, default=now)
+
 class Observation(Base):
     __tablename__ = "observations"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
@@ -600,6 +608,15 @@ class AdaptationAction(Base):
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
     hazard = Column(String); action = Column(String); owner = Column(String, nullable=True); due = Column(String, nullable=True); cost = Column(Float, nullable=True)
     status = Column(String, default="planned"); note = Column(String, nullable=True); created_by = Column(String); created = Column(DateTime, default=now)
+    reduction_steps = Column(Integer, nullable=True)
+
+
+class RiskInput(Base):
+    """Human consequence rating (1-4) with rationale for one hazard of one building."""
+    __tablename__ = "risk_inputs"
+    __table_args__ = (UniqueConstraint("building_id", "hazard", name="uq_risk_inputs_building_hazard"),)
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); hazard = Column(String)
+    consequence = Column(Integer); rationale = Column(String); set_by = Column(String); updated = Column(DateTime, default=now)
 
 
 class CarbonTarget(Base):

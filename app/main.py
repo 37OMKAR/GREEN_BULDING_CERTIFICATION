@@ -2541,8 +2541,9 @@ def create_app(db_url=None):
         return Response(FE.pdf(inv_json(x), b.name, o), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{x.number}.pdf"'})
     # ---- climate risk score and adaptation planning ----
     from . import resilience as RS
-    class ActionIn(BaseModel): hazard: str; action: str; owner: str | None = None; due: str | None = None; cost: float | None = None; status: str = "planned"; note: str | None = None
-    def act_json(x): return {"id": x.id, "hazard": x.hazard, "action": x.action, "owner": x.owner, "due": x.due, "cost": x.cost, "status": x.status, "note": x.note}
+    from . import riskmodel as RM
+    class ActionIn(BaseModel): hazard: str; action: str; owner: str | None = None; due: str | None = None; cost: float | None = None; status: str = "planned"; note: str | None = None; reduction_steps: int | None = None
+    def act_json(x): return {"id": x.id, "hazard": x.hazard, "action": x.action, "owner": x.owner, "due": x.due, "cost": x.cost, "status": x.status, "note": x.note, "reduction_steps": x.reduction_steps}
     def highest_levels(s, bid):
         hi = {}
         for r in s.query(ClimateIndicator).filter_by(building_id=bid):
@@ -2555,20 +2556,42 @@ def create_app(db_url=None):
     @app.post("/buildings/{bid}/adaptation-actions")
     def add_action(bid: int, i: ActionIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "admin", "assessor"); get_b(s, u, bid)
-        try: RS.validate_action(i.model_dump())
-        except RS.ResilienceError as e: raise HTTPException(422, str(e))
-        x = AdaptationAction(building_id=bid, hazard=i.hazard, action=i.action.strip(), owner=i.owner, due=i.due, cost=i.cost, status=i.status, note=i.note, created_by=u.email); s.add(x); s.flush()
+        try:
+            RS.validate_action(i.model_dump())
+            if i.reduction_steps is not None: RM.validate_steps(i.reduction_steps)
+        except (RS.ResilienceError, RM.RiskError) as e: raise HTTPException(422, str(e))
+        x = AdaptationAction(building_id=bid, hazard=i.hazard, action=i.action.strip(), owner=i.owner, due=i.due, cost=i.cost, status=i.status, note=i.note, reduction_steps=i.reduction_steps, created_by=u.email); s.add(x); s.flush()
         log(s, u.email, "adaptation.add", f"building:{bid}", {"id": x.id, "hazard": i.hazard}); s.commit(); return {"id": x.id}
-    class ActionState(BaseModel): status: str; note: str | None = None
+    class ActionState(BaseModel): status: str; note: str | None = None; reduction_steps: int | None = None
     @app.put("/adaptation-actions/{xid}")
     def set_action(xid: int, i: ActionState, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "admin", "assessor"); x = s.get(AdaptationAction, xid)
         if not x: raise HTTPException(404, "not found")
         get_b(s, u, x.building_id)
         if i.status not in RS.STATUSES: raise HTTPException(422, f"status must be one of {RS.STATUSES}")
+        if i.reduction_steps is not None:
+            try: RM.validate_steps(i.reduction_steps)
+            except RM.RiskError as e: raise HTTPException(422, str(e))
+            x.reduction_steps = i.reduction_steps
         x.status = i.status
         if i.note is not None: x.note = i.note
         log(s, u.email, "adaptation.status", f"building:{x.building_id}", {"id": xid, "status": i.status}); s.commit(); return act_json(x)
+    class RiskIn(BaseModel): consequence: int; rationale: str
+    @app.put("/buildings/{bid}/risk-inputs/{hazard}")
+    def set_risk_input(bid: int, hazard: str, i: RiskIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin", "assessor"); get_b(s, u, bid)
+        if hazard not in RS.HAZARDS: raise HTTPException(422, f"hazard must be one of {RS.HAZARDS}")
+        try: RM.validate_input(i.model_dump())
+        except RM.RiskError as e: raise HTTPException(422, str(e))
+        x = s.query(RiskInput).filter_by(building_id=bid, hazard=hazard).first()
+        if x: x.consequence, x.rationale, x.set_by, x.updated = i.consequence, i.rationale.strip(), u.email, dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+        else: s.add(RiskInput(building_id=bid, hazard=hazard, consequence=i.consequence, rationale=i.rationale.strip(), set_by=u.email))
+        log(s, u.email, "risk.input", f"building:{bid}", {"hazard": hazard, "consequence": i.consequence}); s.commit(); return {"ok": True}
+    @app.get("/buildings/{bid}/climate-risk")
+    def climate_risk(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); acts = s.query(AdaptationAction).filter_by(building_id=bid).all()
+        cons = {r.hazard: (r.consequence, r.rationale) for r in s.query(RiskInput).filter_by(building_id=bid)}
+        r = RM.assess(highest_levels(s, bid), cons, acts); r["building"] = {"id": b.id, "name": b.name}; return r
     # ---- peer benchmarking ----
     from . import benchmark as BM
     @app.get("/buildings/{bid}/benchmark")
@@ -3440,6 +3463,41 @@ def create_app(db_url=None):
             out[h] = {"status": "screened", "highest_level": max(lv, key=LEVELS.index) if lv else None, "layers": res,
                       "note": "layers are shown separately; a point outside every polygon of a layer means the layer records no hazard there, which is only as good as that layer's coverage"}
         return {"building": b.code, "site_boundary": bool(bnd), "hazards": out, "disclaimer": "Screening only; it does not replace a site-specific assessment. Confirm any result before recording it in the climate profile."}
+    # ---- climate data connectors ----
+    from . import climatedata as CD
+    def cd_out(x, full=False):
+        d = {"id": x.id, "provider": x.provider, "year_from": x.year_from, "year_to": x.year_to, "coordinates_sent": {"lat": x.lat_sent, "lon": x.lon_sent}, "source_url": x.source_url, "licence": x.licence,
+             "status": x.status, "error": x.error, "response_sha256": x.response_sha256, "summary": x.summary, "fetched_by": x.fetched_by, "fetched": x.created.isoformat() if x.created else None}
+        if full: d["monthly"] = x.monthly
+        return d
+    class CDIn(BaseModel): provider: str; years: int = 10
+    @app.post("/buildings/{bid}/climate-data")
+    def fetch_climate(bid: int, i: CDIn, u=Depends(user), s=Depends(db)):
+        """Fetch observed monthly temperature and precipitation for the building's location (rounded to 3 decimals) from one provider and keep it with its provenance. Switched off unless CLIMATE_DATA_ENABLED=1."""
+        need(u, "owner", "consultant", "assessor"); b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        if os.environ.get("CLIMATE_DATA_ENABLED") != "1": raise HTTPException(404, "climate data fetching is switched off (the administrator can set CLIMATE_DATA_ENABLED=1; it sends the building's rounded coordinates to the chosen provider)")
+        if i.provider not in CD.FETCH: raise HTTPException(422, f"provider must be one of {sorted(CD.FETCH)}")
+        if not CD.MIN_YEARS <= i.years <= CD.MAX_YEARS: raise HTTPException(422, f"years must be {CD.MIN_YEARS}..{CD.MAX_YEARS}")
+        if b.lat is None or b.lon is None: raise HTTPException(422, "the building needs a latitude and longitude")
+        last = s.query(ClimateData).filter_by(building_id=bid, provider=i.provider).order_by(ClimateData.id.desc()).first()
+        if last and last.created and (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - last.created).total_seconds() < 600 and last.status == "ok" and last.year_to - last.year_from + 1 == i.years: return cd_out(last)   # reuse a fresh identical fetch
+        y1 = dt.date.today().year - 1; y0 = y1 - i.years + 1; meta = CD.PROVIDERS[i.provider]
+        x = ClimateData(building_id=bid, provider=i.provider, year_from=y0, year_to=y1, lat_sent=round(b.lat, 3), lon_sent=round(b.lon, 3), source_url=meta["source_page"], licence=meta["licence"], fetched_by=u.email)
+        try:
+            monthly, raw = CD.FETCH[i.provider](b.lat, b.lon, y0, y1)
+            if not monthly: raise CD.ClimateError("the provider returned no data")
+            x.monthly, x.summary, x.response_sha256, x.status = monthly, CD.summarise(monthly), CD.digest(raw), "ok"
+        except CD.ClimateError as e: x.status, x.error = "failed", str(e)[:300]
+        s.add(x); log(s, u.email, "climate.fetch", f"building:{bid}", {"provider": i.provider, "status": x.status}); s.commit()
+        if x.status == "failed": raise HTTPException(502, x.error)
+        return cd_out(x)
+    @app.get("/buildings/{bid}/climate-data")
+    def get_climate_data(bid: int, full: bool = False, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b); return [cd_out(x, full) for x in s.query(ClimateData).filter_by(building_id=bid).order_by(ClimateData.id.desc()).limit(20)]
     # ---- attachments (photos / PDFs) ----
     from . import storage as ST
     class AttIn(BaseModel): building_id: int; entity: str; filename: str; content_base64: str

@@ -1,6 +1,73 @@
-# Green Building Certification Platform
-Phase 1 prototype. See `docs/PRD.md` (requirements) and `docs/BUILD_PLAN.md` (progress tracker, read first).
+<div align="center">
 
+# 🌿 GreenBuild
+### Green Building Certification Platform
+
+**Applications · Evidence · Assessment · Certificates · Real building performance**
+
+![Python](https://img.shields.io/badge/Python-3.13-0f9d74) ![FastAPI](https://img.shields.io/badge/FastAPI-API-0b7f8f) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-RLS-2563eb) ![Frameworks](https://img.shields.io/badge/frameworks-37-e08e0b) ![Status](https://img.shields.io/badge/status-in%20development-7c3aed)
+
+<img src="docs/screenshots/new_dashboard.png" alt="GreenBuild dashboard" width="900">
+
+</div>
+
+> **Honest status:** this is an actively developed platform, not a certified or production-validated product. It supports frameworks (GRIHA, IGBC, LEED, ECBC) as a *platform-supported framework*; it does **not** hold official certification rights, and the AI never awards points or issues certificates. See `docs/IMPLEMENTATION_STATUS.md` and `docs/REMAINING_GAPS.md`.
+
+## ✨ What it does
+
+| | |
+|---|---|
+| 🏢 **Certification workflow** | Register buildings, build applications, claim credits, attach evidence, reviewer decisions with reasons, signed certificates with QR verification, recertification |
+| 📑 **Evidence intelligence** | Consistency checks (expiry, wrong building, unmapped files); text-layer reader proposes credits that a person must accept or reject |
+| 📚 **37 framework definitions** | 10 validated, 27 under validation. Lifecycle: imported → under validation → validated → suspended → superseded |
+| ⚡ **Energy and water** | Meters, baselines, performance against baseline, night-flow leak screening, tariffs, utility bills |
+| 🌍 **Carbon** | Operational and embodied carbon using only *approved, in-validity, scope-matched* emission factors with full history |
+| 🧱 **Materials, waste, net-zero** | EPD coverage, strict diversion from weighed tickets, net-zero readiness with data-quality flags |
+| 🌦️ **Climate** | Hazard layers with provenance, site screening, climate-data connectors, 4×4 risk matrix with declared controls |
+| 🔒 **Security** | Row-level security, MFA, SSO, PKI-signed certificates, virus-scan hook, retention and export |
+| 🏦 **Ecosystem** | Portfolio, green-finance eligibility screen, marketplace |
+
+## 🖼️ Screens
+
+<table>
+<tr>
+<td><img src="docs/screenshots/new_login.png" width="420" alt="Sign in"><br><sub>Sign in</sub></td>
+<td><img src="docs/screenshots/owner-workflow.png" width="420" alt="Workflow"><br><sub>Certification workflow</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/owner-energy-water-performance.png" width="420" alt="Energy and water"><br><sub>Energy and water performance</sub></td>
+<td><img src="docs/screenshots/owner-carbon.png" width="420" alt="Carbon"><br><sub>Carbon and emission-factor governance</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/owner-climate.png" width="420" alt="Climate"><br><sub>Climate hazards and risk</sub></td>
+<td><img src="docs/screenshots/owner-evidence-checks.png" width="420" alt="Evidence checks"><br><sub>Evidence checks</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/owner-net-zero-materials.png" width="420" alt="Net zero"><br><sub>Net-zero and materials</sub></td>
+<td><img src="docs/screenshots/admin-admin.png" width="420" alt="Admin"><br><sub>Administration</sub></td>
+</tr>
+</table>
+
+All 29 screens: [`docs/screenshots/index.html`](docs/screenshots/index.html).
+
+## 🚀 Quick start
+
+```bash
+sh scripts/run_local.sh      # venv + SQLite + admin@platform, then open http://127.0.0.1:8000/ui
+python -m pytest -q          # run the tests
+```
+
+## 🧪 Verified so far
+
+Last full runs (commit `cfacf11`): **131 passed on PostgreSQL with row-level security, 129 passed (+2 skipped) on SQLite**, CI green. Newer work (climate connector, risk matrix, migrations 0044-0045) has targeted tests; see `docs/EXECUTION_LOG.md` for the latest full-suite numbers.
+
+## 📂 Documentation
+
+`docs/PRD.md` requirements · `docs/BUILD_PLAN.md` tracker · `docs/IMPLEMENTATION_STATUS.md` · `docs/REMAINING_GAPS.md` · `docs/EXECUTION_LOG.md` · `docs/FRAMEWORK_VALIDATION_REPORT.md` · `docs/GIS_DATA_SOURCES.md` · `docs/PRODUCTION_READINESS.md` · `docs/DEPLOY.md`
+
+---
+
+## 🛠️ Technical reference
 ```bash
 pip install -r requirements.txt
 pytest -q

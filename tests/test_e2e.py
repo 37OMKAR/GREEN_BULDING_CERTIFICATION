@@ -3164,3 +3164,59 @@ def test_hazard_layers_provenance_and_screening(c):
     assert st(ok["id"], "retired").status_code == 422 and st(ok["id"], "retired", note="superseded by newer release").status_code == 200
     assert c.get(f"/buildings/{bid}/hazard-screen", headers=o).json()["hazards"]["flood"]["status"] == "no data"      # retired layers no longer screen
     assert [x["status"] for x in c.get("/geo-layers", headers=o).json()].count("retired") == 1 and c.get(f"/buildings/{bid}/hazard-screen", headers=H("pf@x")).status_code in (401, 403, 404)
+
+
+def test_climate_data_connectors(c, monkeypatch):
+    from app import climatedata as CD
+    o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    def fake_np(lat, lon, y0, y1, get=None):
+        m = {f"{y}-{mo:02d}": {"temp_c": 20 + 0.05 * (y - y0) + (mo - 6.5) * 0.5, "precip_mm": 60.0} for y in range(y0, y1 + 1) for mo in range(1, 13)}
+        return m, {"fixture": [y0, y1]}
+    monkeypatch.setitem(CD.FETCH, "nasa_power", fake_np)
+    assert c.post(f"/buildings/{bid}/climate-data", json={"provider": "nasa_power"}, headers=o).status_code == 404         # off by default
+    monkeypatch.setenv("CLIMATE_DATA_ENABLED", "1")
+    assert c.post(f"/buildings/{bid}/climate-data", json={"provider": "bogus"}, headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/climate-data", json={"provider": "nasa_power", "years": 2}, headers=o).status_code == 422
+    r = c.post(f"/buildings/{bid}/climate-data", json={"provider": "nasa_power", "years": 10}, headers=o); assert r.status_code == 200, r.text
+    j = r.json(); assert j["status"] == "ok" and j["response_sha256"] and j["summary"]["trend"]["temp_c_per_decade"] == 0.5 and j["summary"]["annual_precip_mm"] == 720.0
+    assert j["coordinates_sent"]["lat"] == round(j["coordinates_sent"]["lat"], 3) and "nasa" in j["source_url"].lower() and j["licence"]
+    again = c.post(f"/buildings/{bid}/climate-data", json={"provider": "nasa_power", "years": 10}, headers=o).json(); assert again["id"] == j["id"]    # a fresh identical fetch is reused
+    full = c.get(f"/buildings/{bid}/climate-data?full=true", headers=o).json(); assert len(full) == 1 and len(full[0]["monthly"]) == 120
+    def boom(*a, **k): raise CD.ClimateError("could not reach the climate service: ConnectError")
+    monkeypatch.setitem(CD.FETCH, "open_meteo", boom)
+    f = c.post(f"/buildings/{bid}/climate-data", json={"provider": "open_meteo"}, headers=o); assert f.status_code == 502
+    assert [x["status"] for x in c.get(f"/buildings/{bid}/climate-data", headers=o).json()][0] == "failed"                  # failures are recorded too
+    assert c.get(f"/buildings/{bid}/climate-data", headers=H("pf@x")).status_code in (401, 403, 404)
+    # parser checks against the providers' documented shapes
+    om = {"daily": {"time": ["2024-01-01", "2024-01-02", "2024-02-01"], "temperature_2m_mean": [10.0, 12.0, None], "precipitation_sum": [1.0, 2.0, 0.0]}}
+    m, _ = CD.fetch_open_meteo(10, 70, 2024, 2024, get=lambda u, p: om); assert m["2024-01"] == {"temp_c": 11.0, "precip_mm": 3.0} and m["2024-02"]["temp_c"] is None
+    try: CD.fetch_open_meteo(10, 70, 2024, 2024, get=lambda u, p: {}); assert False
+    except CD.ClimateError: pass
+    nasa = {"properties": {"parameter": {"T2M": {"202401": 21.5, "202402": -999, "202413": 20.0}, "PRECTOTCORR": {"202401": 2.0, "202402": -999}}}}
+    m, _ = CD.fetch_nasa_power(10, 70, 2024, 2024, get=lambda u, p: nasa); assert m["2024-01"] == {"temp_c": 21.5, "precip_mm": 62.0} and m["2024-02"]["temp_c"] is None and "2024-13" not in m
+
+
+def test_climate_risk_matrix(c):
+    o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    ind = dict(hazard="flood", level="high", evidence_type="modelled", source="Fixture indicator (test)", source_date="2025-01-01")
+    assert c.post(f"/buildings/{bid}/climate", json=ind, headers=o).status_code == 200
+    r = c.get(f"/buildings/{bid}/climate-risk", headers=o).json()
+    assert r["hazards"]["flood"]["state"] == "needs_consequence" and r["hazards"]["heat"]["state"] == "no_data"
+    assert r["overall_band"] is None and r["scored"] == 0
+    assert c.put(f"/buildings/{bid}/risk-inputs/flood", json={"consequence": 5, "rationale": "a long enough reason"}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/risk-inputs/flood", json={"consequence": 3, "rationale": "short"}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/risk-inputs/bogus", json={"consequence": 3, "rationale": "a long enough reason"}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/risk-inputs/flood", json={"consequence": 3, "rationale": "Basement plant room floods"}, headers=o).status_code == 200
+    f = c.get(f"/buildings/{bid}/climate-risk", headers=o).json()["hazards"]["flood"]
+    assert (f["inherent_score"], f["inherent_band"], f["residual_score"]) == (9, "high", 9)
+    # controls count only when DONE and with declared steps
+    assert c.post(f"/buildings/{bid}/adaptation-actions", json={"hazard": "flood", "action": "Raise plant room", "reduction_steps": 3}, headers=o).status_code == 422
+    xid = c.post(f"/buildings/{bid}/adaptation-actions", json={"hazard": "flood", "action": "Raise plant room", "status": "in_progress", "reduction_steps": 1}, headers=o).json()["id"]
+    assert c.get(f"/buildings/{bid}/climate-risk", headers=o).json()["hazards"]["flood"]["residual_score"] == 9
+    assert c.put(f"/adaptation-actions/{xid}", json={"status": "done"}, headers=o).status_code == 200
+    r = c.get(f"/buildings/{bid}/climate-risk", headers=o).json(); f = r["hazards"]["flood"]
+    assert (f["controls_steps"], f["residual_score"], f["residual_band"]) == (1, 6, "moderate") and f["inherent_band"] == "high"
+    assert r["overall_band"] == "moderate" and r["driving_hazard"] == "flood" and r["assumptions"]
+    mkuser(c, "riskother@corp.example", org="Risk Other Org")
+    assert c.get(f"/buildings/{bid}/climate-risk", headers=H("riskother@corp.example")).status_code in (403, 404)
+    assert c.put(f"/buildings/{bid}/risk-inputs/heat", json={"consequence": 2, "rationale": "a long enough reason"}, headers=H("riskother@corp.example")).status_code in (403, 404)
