@@ -246,3 +246,12 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 ## Final verification (end of the "complete it" list)
 - Full PostgreSQL suite under RLS role: **115 passed** (migrations through 0035). SQLite: 113 passed, 2 skipped (PG-only).
 - Fixed a UI bug found by the browser tour (e-mail template card read JSON from an HTML-escaped script tag). Visual check done for Live twin, Air & comfort/tenant portal, Green finance, Admin.
+
+## Real framework content (from the official public documents)
+Downloaded and read: GRIHA V.2019 Manual Vol. 1 (grihaindia.org), IGBC Green New Buildings v4.0 Abridged Reference Guide, Nov 2025 (igbc.in CDN), BEE ECBC 2017 (beeindia.gov.in). Encoded in `data/frameworks/`:
+- `griha_v2019.json`: 30 criteria / 100 + 5 bonus points, mandatory criteria 27 and 29, star thresholds 25/41/56/71/86 (percentile), 5-year validity.
+- `igbc_nb_v4_owner.json`, `igbc_nb_v4_tenant.json`: v4.0 checklists (SSP 15, WC 20, EE 26/29, BMR 13, IEQ 15/12, iD 11 = 100), mandatory requirements, levels 50/60/70/80, 3-year validity.
+- `ecbc_2017.json`: mandatory and prescriptive requirement groups by chapter 4-7 and the ECBC / ECBC+ / Super ECBC ladder; technical review required.
+- Scoring: percentile mode (`"unit":"percent"` on levels): not-applicable credits leave the denominator, Innovation is bonus; next-level report uses the percentile.
+- `scripts/load_frameworks.py` loads them as drafts via the admin API. Test `test_real_framework_files_load_and_score`.
+- Scope limits (stated in each file's `_note`): criterion/credit names, points, flags and thresholds only. Requirement wording, calculation methods and numeric limits belong to the publishers (copyright) and are not reproduced; GRIHA "partly mandatory" appraisals are not modelled; IGBC variable-point credits use the maximum as the cap. Publishers' current versions and state adoption must be checked before use; an agreement with each rating body is needed to run certification under their name.

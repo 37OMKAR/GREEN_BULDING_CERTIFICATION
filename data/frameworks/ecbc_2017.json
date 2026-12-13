@@ -1,0 +1,252 @@
+{
+ "_source": "Energy Conservation Building Code 2017 (with amendments up to 2020), Bureau of Energy Efficiency, Ministry of Power: contents, chapters 3-7 and 9 (compliance paths and tiers), https://www.beeindia.gov.in/WriteReadData/L45218/1734417634.pdf",
+ "_note": "ECBC is a compliance code, not a points scheme. Every mandatory (chapters 4-7, section x.2) and prescriptive (section x.3) requirement group is a prerequisite; a building that meets the Whole Building Performance Method (chapter 9) instead of the prescriptive groups should mark the prescriptive groups 'Not applicable' with the simulation report as evidence. 'ECBC+' and 'Super ECBC' are voluntary higher tiers (about 35% and 50%+ savings): the two tier credits are 1 point each and the level ladder is ECBC (0), ECBC+ (1), Super ECBC (2); mark Super only after ECBC+. The numeric limits (U-factor, SHGC, WWR, LPD, efficiencies) are in the code tables and must be checked there; they are not reproduced. Applies to commercial buildings with connected load of 100 kW or more or contract demand of 120 kVA or more. Check the state's adopted version.",
+ "code": "ECBC",
+ "name": "Energy Conservation Building Code (BEE)",
+ "version": "2017",
+ "building_types": [
+  "commercial"
+ ],
+ "levels": [
+  {
+   "name": "ECBC compliant",
+   "min_points": 0
+  },
+  {
+   "name": "ECBC+",
+   "min_points": 1
+  },
+  {
+   "name": "Super ECBC",
+   "min_points": 2
+  }
+ ],
+ "validity_years": null,
+ "requires_technical_review": true,
+ "credits": [
+  {
+   "code": "ECBC-ENV-M4.2.1",
+   "category": "Envelope",
+   "name": "Fenestration (mandatory, section 4.2.1)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ENV-M4.2.2",
+   "category": "Envelope",
+   "name": "Opaque Construction (mandatory, section 4.2.2)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ENV-M4.2.3",
+   "category": "Envelope",
+   "name": "Daylighting (mandatory, section 4.2.3)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ENV-M4.2.4",
+   "category": "Envelope",
+   "name": "Building Envelope Sealing (mandatory, section 4.2.4)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-M5.2.1",
+   "category": "Comfort Systems and Controls",
+   "name": "Ventilation (mandatory, section 5.2.1)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-M5.2.2",
+   "category": "Comfort Systems and Controls",
+   "name": "Minimum Space Conditioning Equipment Efficiencies (mandatory, section 5.2.2)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-M5.2.3",
+   "category": "Comfort Systems and Controls",
+   "name": "Controls (mandatory, section 5.2.3)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-M5.2.4",
+   "category": "Comfort Systems and Controls",
+   "name": "Piping and Ductwork (mandatory, section 5.2.4)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-M5.2.5",
+   "category": "Comfort Systems and Controls",
+   "name": "System Balancing (mandatory, section 5.2.5)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-M5.2.6",
+   "category": "Comfort Systems and Controls",
+   "name": "Condensers (mandatory, section 5.2.6)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-M5.2.7",
+   "category": "Comfort Systems and Controls",
+   "name": "Service Water Heating (mandatory, section 5.2.7)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-LTG-M6.2.1",
+   "category": "Lighting and Controls",
+   "name": "Lighting Control (mandatory, section 6.2.1)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-LTG-M6.2.2",
+   "category": "Lighting and Controls",
+   "name": "Exit Signs (mandatory, section 6.2.2)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.1",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Transformers (mandatory, section 7.2.1)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.2",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Energy Efficient Motors (mandatory, section 7.2.2)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.3",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Diesel Generator Sets (mandatory, section 7.2.3)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.4",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Check-Metering and Monitoring (mandatory, section 7.2.4)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.5",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Power Factor Correction (mandatory, section 7.2.5)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.6",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Power Distribution Systems (mandatory, section 7.2.6)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.7",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Uninterruptible Power Supply (mandatory, section 7.2.7)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ELE-M7.2.8",
+   "category": "Electrical and Renewable Energy Systems",
+   "name": "Renewable Energy Systems (mandatory, section 7.2.8)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ENV-P4.3.1",
+   "category": "Envelope",
+   "name": "Roof (prescriptive, or trade-off method 4.3.5) (prescriptive, section 4.3.1)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ENV-P4.3.2",
+   "category": "Envelope",
+   "name": "Opaque External Wall (prescriptive, section 4.3.2)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ENV-P4.3.3",
+   "category": "Envelope",
+   "name": "Vertical Fenestration (prescriptive, section 4.3.3)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-ENV-P4.3.4",
+   "category": "Envelope",
+   "name": "Skylights (prescriptive, section 4.3.4)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-P5.3.1-5.3.4",
+   "category": "Comfort Systems and Controls",
+   "name": "Chillers, Pumps, Cooling Towers, Boilers (prescriptive, section 5.3.1-5.3.4)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-P5.3.5-5.3.7",
+   "category": "Comfort Systems and Controls",
+   "name": "Economizers, Variable Flow, Unitary/Split/Packaged AC (prescriptive, section 5.3.5-5.3.7)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-HVAC-P5.3.10-5.3.11",
+   "category": "Comfort Systems and Controls",
+   "name": "Energy Recovery and Service Water Heating (prescriptive, section 5.3.10-5.3.11)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-LTG-P6.3.1-6.3.4",
+   "category": "Lighting and Controls",
+   "name": "Interior Lighting Power (prescriptive, section 6.3.1-6.3.4)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-LTG-P6.3.5",
+   "category": "Lighting and Controls",
+   "name": "Exterior Lighting Power (prescriptive, section 6.3.5)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "ECBC-TIER-PLUS",
+   "category": "Performance tier",
+   "name": "Meets all ECBC+ tier values (chapters 4-7 and whole-building ECBC+ threshold)",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ECBC-TIER-SUPER",
+   "category": "Performance tier",
+   "name": "Meets all Super ECBC tier values (chapters 4-7 and whole-building Super ECBC threshold)",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}

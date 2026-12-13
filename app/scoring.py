@@ -29,9 +29,17 @@ def score(credits, assessments, levels, final):
             p = min(pts(a), cap_for(c, a)) if a and ok(a) else 0
             total += p; per.append({"credit": c.code, "points": p, "max": cap_for(c, a)})
     all_met = all(p["met"] for p in prereq)
-    rating = None
+    rating = None; extra = {}
+    percent = bool(levels) and all(l.get("unit") == "percent" for l in levels)
+    value = total
+    if percent:
+        # Percentile systems (GRIHA): points awarded over the points that apply to the project. Not-applicable credits leave the denominator;
+        # credits in the "Innovation" category are bonus points: they count in the numerator only.
+        denom = sum(c.max_points for c in credits if not c.mandatory and c.category != "Innovation" and not (by.get(c.id) is not None and by[c.id].decision == NA))
+        value = round(total / denom * 100, 2) if denom else 0.0
+        extra = {"percentile": value, "applicable_points": denom}
     if all_met:
         for lv in sorted(levels, key=lambda l: l["min_points"]):
-            if total >= lv["min_points"]: rating = lv["name"]
+            if value >= lv["min_points"]: rating = lv["name"]
     return {"prerequisites": prereq, "prerequisites_met": all_met, "points": per, "not_applicable": na,
-            "total_points": total, "rating": rating, "basis": "final" if final else "indicative"}
+            "total_points": total, "rating": rating, "basis": "final" if final else "indicative", **extra}

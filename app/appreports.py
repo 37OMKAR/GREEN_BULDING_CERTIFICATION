@@ -63,9 +63,10 @@ def build(s, a, today=None):
     gaps.sort(key=lambda g: (SEV_ORDER[g["severity"]], g["credit"], g["type"]))
     ind = score(v.credits, a.assessments, v.levels, final=False); fin = score(v.credits, a.assessments, v.levels, final=True)
     levels = sorted(v.levels, key=lambda l: l["min_points"])
-    def nxt(total):
+    def nxt(res):
+        total = res.get("percentile", res["total_points"])         # percentile systems (GRIHA) compare the percentile, not raw points
         for lv in levels:
-            if lv["min_points"] > total: return {"name": lv["name"], "points_needed": lv["min_points"] - total}
+            if lv["min_points"] > total: return {"name": lv["name"], "points_needed": round(lv["min_points"] - total, 2), "unit": lv.get("unit", "points")}
         return None
     active_rows = [r for r in rows if r["claimed_or_required"]]
     by_state = {}
@@ -78,7 +79,7 @@ def build(s, a, today=None):
     return {"application": {"id": a.id, "status": a.status, "created": str(a.created)[:10], "assessor": asr.email if asr else None, "recertification_of": a.previous_cert_number},
             "building": {"code": b.code, "name": b.name, "city": b.city, "category": b.category, "area": b.built_up_area, "stage": b.stage, "organisation": org.name if org else None},
             "framework": {"name": fw.name, "code": fw.code, "version": v.version}, "as_of": today.isoformat(),
-            "score": {"indicative": ind, "awarded": fin, "next_level_indicative": nxt(ind["total_points"]), "next_level_awarded": nxt(fin["total_points"]),
+            "score": {"indicative": ind, "awarded": fin, "next_level_indicative": nxt(ind), "next_level_awarded": nxt(fin),
                       "max_points": sum(c.max_points for c in v.credits if not c.mandatory)},
             "certificate": {"number": cert.number, "rating": cert.rating, "status": cert.status, "valid_until": cert.valid_until} if cert else None,
             "credits": rows, "gaps": gaps,

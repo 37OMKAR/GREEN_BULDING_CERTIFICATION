@@ -1,0 +1,256 @@
+{
+ "_source": "GRIHA V.2019 manual, Volume 1 (Introduction to National Rating System - GRIHA), Table 6 'Rating structure' and Table 7 'Percentile thresholds for achieving stars', GRIHA Council / TERI, 3rd edition 2021, https://www.grihaindia.org/sites/default/files/pdf/Manuals/griha-manual-vol1.pdf",
+ "_note": "Criterion names, maximum points, mandatory flags and star thresholds only. Criteria 27 and 29 are fully mandatory (0 points). Criteria marked 'Partly Mandatory' in Table 6 also contain mandatory appraisals described in Volumes 2-4; those are NOT modelled here and must be checked against the manual. Appraisal-level detail and wording belong to GRIHA Council (copyright) and are deliberately not reproduced. Scoring is percentile-based: not-applicable credits leave the denominator; Innovation (5) is bonus.",
+ "code": "GRIHA",
+ "name": "GRIHA (Green Rating for Integrated Habitat Assessment)",
+ "version": "2019",
+ "building_types": [
+  "commercial",
+  "residential",
+  "institutional",
+  "hospitality",
+  "healthcare",
+  "retail"
+ ],
+ "levels": [
+  {
+   "name": "1 Star",
+   "min_points": 25,
+   "unit": "percent"
+  },
+  {
+   "name": "2 Star",
+   "min_points": 41,
+   "unit": "percent"
+  },
+  {
+   "name": "3 Star",
+   "min_points": 56,
+   "unit": "percent"
+  },
+  {
+   "name": "4 Star",
+   "min_points": 71,
+   "unit": "percent"
+  },
+  {
+   "name": "5 Star",
+   "min_points": 86,
+   "unit": "percent"
+  }
+ ],
+ "validity_years": 5,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "GRIHA-01",
+   "category": "Sustainable Site Planning",
+   "name": "Green Infrastructure",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-02",
+   "category": "Sustainable Site Planning",
+   "name": "Low Impact Design Strategies",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-03",
+   "category": "Sustainable Site Planning",
+   "name": "Design to Mitigate UHIE",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-04",
+   "category": "Construction Management",
+   "name": "Air and Soil Pollution Control",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GRIHA-05",
+   "category": "Construction Management",
+   "name": "Topsoil Preservation",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GRIHA-06",
+   "category": "Construction Management",
+   "name": "Construction Management Practices",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-07",
+   "category": "Energy Optimization",
+   "name": "Energy Optimization",
+   "mandatory": false,
+   "max_points": 12
+  },
+  {
+   "code": "GRIHA-08",
+   "category": "Energy Optimization",
+   "name": "Renewable Energy Utilization",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-09",
+   "category": "Energy Optimization",
+   "name": "Low ODP and GWP Materials",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GRIHA-10",
+   "category": "Occupant Comfort",
+   "name": "Visual Comfort",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "GRIHA-11",
+   "category": "Occupant Comfort",
+   "name": "Thermal and Acoustic Comfort",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-12",
+   "category": "Occupant Comfort",
+   "name": "Indoor Air Quality",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "GRIHA-13",
+   "category": "Water Management",
+   "name": "Water Demand Reduction",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "GRIHA-14",
+   "category": "Water Management",
+   "name": "Wastewater Treatment",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-15",
+   "category": "Water Management",
+   "name": "Rainwater Management",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-16",
+   "category": "Water Management",
+   "name": "Water Quality and Self-Sufficiency",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-17",
+   "category": "Solid Waste Management",
+   "name": "Waste Management - Post Occupancy",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "GRIHA-18",
+   "category": "Solid Waste Management",
+   "name": "Organic Waste Treatment",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-19",
+   "category": "Sustainable Building Materials",
+   "name": "Utilization of Alternative Materials in Building",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-20",
+   "category": "Sustainable Building Materials",
+   "name": "Reduction in Global Warming Potential through Life Cycle Assessment",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-21",
+   "category": "Sustainable Building Materials",
+   "name": "Alternative Materials for External Site Development",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-22",
+   "category": "Life Cycle Costing",
+   "name": "Life Cycle Cost Analysis",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "GRIHA-23",
+   "category": "Socio-Economic Strategies",
+   "name": "Safety and Sanitation for Construction Workers",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GRIHA-24",
+   "category": "Socio-Economic Strategies",
+   "name": "Universal Accessibility",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-25",
+   "category": "Socio-Economic Strategies",
+   "name": "Dedicated Facilities for Service Staff",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GRIHA-26",
+   "category": "Socio-Economic Strategies",
+   "name": "Positive Social Impact",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "GRIHA-27",
+   "category": "Performance Metering and Monitoring",
+   "name": "Project Commissioning",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-28",
+   "category": "Performance Metering and Monitoring",
+   "name": "Smart Metering and Monitoring",
+   "mandatory": false,
+   "max_points": 7
+  },
+  {
+   "code": "GRIHA-29",
+   "category": "Performance Metering and Monitoring",
+   "name": "Operation and Maintenance Protocol",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-30",
+   "category": "Innovation",
+   "name": "Innovation",
+   "mandatory": false,
+   "max_points": 5
+  }
+ ]
+}

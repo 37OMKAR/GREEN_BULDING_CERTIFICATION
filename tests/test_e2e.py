@@ -2790,3 +2790,38 @@ def test_ifc_floor_import(c):
     assert len(r3["created"]) == 2 and r3["created"][0]["level"] == 0
     mkuser(c, "snoop@xyz", role="owner", org="Snoop Org")
     assert c.post(f"/buildings/{bid}/bim/preview", json={"content_base64": b64}, headers=H("snoop@xyz")).status_code == 404
+
+def test_real_framework_files_load_and_score(c):
+    import json, pathlib
+    a = H("admin@platform"); d = pathlib.Path(__file__).parent.parent / "data" / "frameworks"
+    loaded = {}
+    for f in sorted(d.glob("*.json")):
+        fw = json.loads(f.read_text()); assert fw["_source"].startswith(("GRIHA", "IGBC", "Energy Conservation")) and "_note" in fw
+        body = {k: v for k, v in fw.items() if not k.startswith("_")}
+        r = c.post("/frameworks", json=body, headers=a); assert r.status_code == 200, (f.name, r.text)
+        assert c.post(f"/framework-versions/{r.json()['version_id']}/publish", headers=a).status_code == 200
+        loaded[fw["code"]] = (r.json()["version_id"], fw)
+    # totals taken from the official tables
+    pts = lambda fw: sum(x["max_points"] for x in fw["credits"] if x["category"] != "Innovation")
+    assert pts(loaded["GRIHA"][1]) == 100 and pts(loaded["IGBC-NB-OO"][1]) == 100 and pts(loaded["IGBC-NB-TO"][1]) == 100
+    assert [l["min_points"] for l in loaded["GRIHA"][1]["levels"]] == [25, 41, 56, 71, 86] and [l["min_points"] for l in loaded["IGBC-NB-OO"][1]["levels"]] == [50, 60, 70, 80]
+    # a GRIHA project: mandatory criteria accepted, 60 of 100 points -> 3 Star; a not-applicable credit raises the percentile
+    o = H("own@abc"); asr = H("asr@cb"); vid = loaded["GRIHA"][0]
+    b = c.post("/buildings", json=dict(name="GRIHA Test", category="commercial", **LL(), built_up_area=5000, floors=5), headers=o).json()
+    aid = c.post("/applications", json={"building_id": b["id"], "version_id": vid}, headers=o).json()["id"]
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
+    from app import scoring
+    class C:  # lightweight credit/assessment stand-ins for the pure scoring function
+        def __init__(s, **k): s.__dict__.update(k)
+    credits = [C(id=i, code=x["code"], category=x["category"], mandatory=x["mandatory"], max_points=x["max_points"], paths=None) for i, x in enumerate(loaded["GRIHA"][1]["credits"])]
+    byc = {x.code: x for x in credits}
+    ass = [C(credit_id=byc[k].id, decision="Accepted", awarded_points=v, claimed_points=v, path=None) for k, v in (("GRIHA-27", 0), ("GRIHA-29", 0), ("GRIHA-07", 12), ("GRIHA-08", 5), ("GRIHA-28", 7))]
+    ass += [C(credit_id=byc[f"GRIHA-{n:02d}"].id, decision="Accepted", awarded_points=m, claimed_points=m, path=None) for n, m in ((1, 5), (2, 5), (10, 4), (12, 6), (13, 4), (15, 5), (17, 4), (19, 5), (22, 5))]
+    r = scoring.score(credits, ass, loaded["GRIHA"][1]["levels"], True)
+    assert r["total_points"] == 12 + 5 + 7 + 5 + 5 + 4 + 6 + 4 + 5 + 4 + 5 + 5 == 67 and r["percentile"] == 67.0 and r["rating"] == "3 Star"
+    na = [C(credit_id=byc["GRIHA-15"].id, decision="Not applicable", awarded_points=0, claimed_points=0, path=None)] + [x for x in ass if x.credit_id != byc["GRIHA-15"].id]
+    r2 = scoring.score(credits, na, loaded["GRIHA"][1]["levels"], True)
+    assert r2["applicable_points"] == 95 and r2["percentile"] == round(62 / 95 * 100, 2) and r2["rating"] == "3 Star"
+    r3 = scoring.score(credits, [x for x in ass if x.credit_id != byc["GRIHA-27"].id], loaded["GRIHA"][1]["levels"], True)
+    assert r3["rating"] is None and not r3["prerequisites_met"]                 # mandatory commissioning missing
+    assert aid and cr["GRIHA-30"]["max_points"] == 5

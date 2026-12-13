@@ -1,0 +1,352 @@
+{
+ "_source": "IGBC Green New Buildings Rating System Version 4.0 (Abridged Reference Guide, November 2025), Checklist and 'Threshold for Certification & Precertification' pages, https://igbc.in/igbcgreennewbuildings/",
+ "_note": "Credit names, points and thresholds per the IGBC v4.0 checklist for tenant-occupied buildings. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced: use the reference guide. Energy Efficiency Credit 2 is 1-13 points and Credit 3 is 6-10 points in the guide (variable by performance); here the maximum is the cap. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-NB-TO",
+ "name": "IGBC Green New Buildings (tenant-occupied)",
+ "version": "4.0",
+ "building_types": [
+  "commercial",
+  "residential",
+  "institutional",
+  "hospitality",
+  "healthcare",
+  "retail"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 50
+  },
+  {
+   "name": "Silver",
+   "min_points": 60
+  },
+  {
+   "name": "Gold",
+   "min_points": 70
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SSP-MR1",
+   "category": "Site Selection and Planning",
+   "name": "Local Building Regulations (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SSP-MR2",
+   "category": "Site Selection and Planning",
+   "name": "Site Management, During Construction (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SSP-MR3",
+   "category": "Site Selection and Planning",
+   "name": "Differently Abled Friendly Design (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SSP-C1",
+   "category": "Site Selection and Planning",
+   "name": "Access to Amenities and Transport",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SSP-C2",
+   "category": "Site Selection and Planning",
+   "name": "Electric Vehicle Charging",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SSP-C3",
+   "category": "Site Selection and Planning",
+   "name": "Sustainable Landscape",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "SSP-C4",
+   "category": "Site Selection and Planning",
+   "name": "Heat Island Reduction, Roof and Non-roof",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "SSP-C5",
+   "category": "Site Selection and Planning",
+   "name": "Outdoor Light Pollution Reduction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SSP-C6",
+   "category": "Site Selection and Planning",
+   "name": "Sustainability Initiatives",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-MR1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Roof & Non-roof (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-MR2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Water Use Reduction for Construction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Roof & Non-roof",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "WC-C4",
+   "category": "Water Conservation",
+   "name": "Irrigation Water Reduction",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C5",
+   "category": "Water Conservation",
+   "name": "Wastewater Treatment",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C6",
+   "category": "Water Conservation",
+   "name": "Alternate Water Use",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C7",
+   "category": "Water Conservation",
+   "name": "Water Metering & Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-MR1",
+   "category": "Energy Efficiency",
+   "name": "Eco-friendly Refrigerants (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-MR2",
+   "category": "Energy Efficiency",
+   "name": "Minimum Energy Efficiency (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-MR3",
+   "category": "Energy Efficiency",
+   "name": "Commissioning Plan for Building Equipment & Systems (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Passive Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Energy Efficiency",
+   "mandatory": false,
+   "max_points": 13
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Renewable Energy",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "EE-C4",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Commissioning for Building Equipment & Systems",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C5",
+   "category": "Energy Efficiency",
+   "name": "Energy Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "BMR-MR1",
+   "category": "Building Materials and Resources",
+   "name": "Waste Management, Post Occupancy (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "BMR-MR2",
+   "category": "Building Materials and Resources",
+   "name": "Organic Waste Management, Post Occupancy (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "BMR-C1",
+   "category": "Building Materials and Resources",
+   "name": "Building Reuse and Sustainable Materials Procurement",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "BMR-C2",
+   "category": "Building Materials and Resources",
+   "name": "Embodied Carbon Assessment",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "BMR-C3",
+   "category": "Building Materials and Resources",
+   "name": "Organic Waste Management, Post Occupancy",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "BMR-C4",
+   "category": "Building Materials and Resources",
+   "name": "Towards Zero Waste to Landfill",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-MR1",
+   "category": "Indoor Environmental Quality",
+   "name": "Minimum Fresh Air Ventilation (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IEQ-MR2",
+   "category": "Indoor Environmental Quality",
+   "name": "Tobacco Smoke Control (mandatory requirement)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IEQ-C1",
+   "category": "Indoor Environmental Quality",
+   "name": "Air Quality Management During Construction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IEQ-C2",
+   "category": "Indoor Environmental Quality",
+   "name": "Low-emitting Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-C3",
+   "category": "Indoor Environmental Quality",
+   "name": "Indoor Air Quality Monitoring",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IEQ-C4",
+   "category": "Indoor Environmental Quality",
+   "name": "Minimise Indoor and Outdoor Pollutants",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IEQ-C5",
+   "category": "Indoor Environmental Quality",
+   "name": "Daylighting and Controls",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IEQ-C6",
+   "category": "Indoor Environmental Quality",
+   "name": "Outdoor Views",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IEQ-C7",
+   "category": "Indoor Environmental Quality",
+   "name": "Occupant Well-being Facilities",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1",
+   "category": "Innovation and Decarbonisation in Buildings",
+   "name": "Innovation in Design",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation and Decarbonisation in Buildings",
+   "name": "GHG Inventorisation and Roadmap",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "ID-C3",
+   "category": "Innovation and Decarbonisation in Buildings",
+   "name": "Environmental and Social Impact Drivers",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "ID-C4",
+   "category": "Innovation and Decarbonisation in Buildings",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ]
+}
