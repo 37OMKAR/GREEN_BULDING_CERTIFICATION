@@ -554,3 +554,10 @@ class Invoice(Base):
     schedule_id = Column(Integer, ForeignKey("fee_schedules.id"), nullable=True); lines = Column(JSON); subtotal = Column(Float); tax = Column(Float); total = Column(Float); currency = Column(String)
     status = Column(String, default="issued")   # issued | paid | void
     issued = Column(DateTime, default=now); paid_at = Column(DateTime, nullable=True); payment_ref = Column(String, nullable=True); recorded_by = Column(String, nullable=True); void_reason = Column(String, nullable=True)
+
+
+class AdaptationAction(Base):
+    __tablename__ = "adaptation_actions"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    hazard = Column(String); action = Column(String); owner = Column(String, nullable=True); due = Column(String, nullable=True); cost = Column(Float, nullable=True)
+    status = Column(String, default="planned"); note = Column(String, nullable=True); created_by = Column(String); created = Column(DateTime, default=now)

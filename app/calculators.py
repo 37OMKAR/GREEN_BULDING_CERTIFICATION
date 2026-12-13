@@ -86,3 +86,22 @@ def rainwater_potential(catchment_m2, rainfall_mm, runoff_coefficient=0.8, colle
     if not (0 < runoff_coefficient <= 1 and 0 < collection_efficiency <= 1): raise CalcError("runoff_coefficient and collection_efficiency must be in (0, 1]")
     kl = catchment_m2 * rainfall_mm / 1000 * runoff_coefficient * collection_efficiency
     return kl, "kL/year", "catchment area x rainfall x runoff coefficient x collection efficiency"
+
+
+def ventilation_rate(people, floor_area_m2, design_airflow_ls, rate_per_person_ls=2.5, rate_per_m2_ls=0.3):
+    """Breathing-zone outdoor airflow, Vbz = Rp x people + Ra x area (the structure used in ASHRAE 62.1). The default rates are office values:
+    pass the rates your standard requires. Result = design airflow as a % of the required airflow (100 or more passes)."""
+    _pos(people=people, floor_area_m2=floor_area_m2, design_airflow_ls=design_airflow_ls, rate_per_person_ls=rate_per_person_ls, rate_per_m2_ls=rate_per_m2_ls)
+    req = rate_per_person_ls * people + rate_per_m2_ls * floor_area_m2
+    if req <= 0: raise CalcError("required airflow works out as zero: give people or floor area")
+    return 100 * design_airflow_ls / req, "% of required", f"design outdoor air / (Rp {rate_per_person_ls:g} L/s per person x {people:g} people + Ra {rate_per_m2_ls:g} L/s per m2 x {floor_area_m2:g} m2) = {req:.1f} L/s"
+
+
+def daylight_factor(window_area_m2, room_surface_area_m2, glazing_transmittance=0.7, sky_angle_deg=65.0, mean_reflectance=0.5):
+    """Average daylight factor (BRE method): DF = Tw x Aw x theta / (A x (1 - R^2)), in %. A simplified screening check,
+    not a simulation; it does not model glare, shading, orientation or obstruction detail beyond the vertical sky angle."""
+    _pos(window_area_m2=window_area_m2); _den(room_surface_area_m2=room_surface_area_m2)
+    if not 0 < glazing_transmittance <= 1: raise CalcError("glazing_transmittance must be in (0, 1]")
+    if not 0 < sky_angle_deg <= 90: raise CalcError("sky_angle_deg must be in (0, 90]")
+    if not 0 <= mean_reflectance < 1: raise CalcError("mean_reflectance must be in [0, 1)")
+    return glazing_transmittance * window_area_m2 * sky_angle_deg / (room_surface_area_m2 * (1 - mean_reflectance ** 2)), "% daylight factor", "BRE average daylight factor: Tw x Aw x theta / (A x (1 - R^2))"

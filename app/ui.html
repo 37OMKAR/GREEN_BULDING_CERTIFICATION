@@ -243,7 +243,7 @@ async function dec(a,c,d,p){await api(`/applications/${a}/decisions`,'POST',{cre
 async function act(a,x){const r=await api(`/applications/${a}/${x}`,'POST');if(r&&r.verify_url)alert('Certificate '+r.certificate+' '+r.rating+' '+r.verify_url);open_(a)}
 // ---- calculators ----
 const CALCS={eui:['annual_kwh','area_m2'],renewable_share:['renewable_kwh','total_kwh'],water_intensity:['annual_litres','area_m2'],
- water_reuse:['reused_litres','wastewater_litres'],waste_diversion:['reused_kg','recycled_kg','recovered_kg','total_kg'],green_cover:['green_m2','site_m2']};
+ water_reuse:['reused_litres','wastewater_litres'],waste_diversion:['reused_kg','recycled_kg','recovered_kg','total_kg'],green_cover:['green_m2','site_m2'],ventilation_rate:['people','floor_area_m2','design_airflow_ls'],daylight_factor:['window_area_m2','room_surface_area_m2']};
 async function calc(){const pick=await buildingPicker();
  $('out').innerHTML=pick+`<div class=card><label>Indicator</label><select id=ind onchange="fields()">${Object.keys(CALCS).map(k=>`<option>${k}</option>`).join('')}</select>
  <div id=flds></div><label>Basis</label><select id=basis><option>design_estimate</option><option>measured</option><option>calculated</option><option>self_reported</option></select>
@@ -338,6 +338,15 @@ async function saveInsp(){const r=await api('/inspections','POST',{building_id:+
 async function saveNC(){const r=await api('/non-conformances','POST',{inspection_id:+$('nci').value,credit_code:$('ncc').value,description:$('ncd').value,responsible:$('ncr').value,due:$('ncdue').value});if(r){alert(r.code+' opened');insp()}}
 // ---- climate ----
 const HZ=['flood','heat','cyclone','coastal','landslide','water_stress','air_quality','biodiversity'];
+async function resBox(){const r=await qapi(`/buildings/${bid}/resilience`);if(!r)return '';const w=['owner','consultant','admin','assessor'].includes(window.role);
+ const band={low:'#E3F3EA|#14492F',moderate:'#FFF0D4|#7A4B00',high:'#FDECEA|#8A1C12','very high':'#FDECEA|#8A1C12'}[r.risk_band]||'#ECE9DF|#4A5A51',[bg,fg]=band.split('|');
+ return `<h3>Climate risk and adaptation</h3><div class=card><b style="font-size:26px">${r.risk_score==null?'–':r.risk_score}</b> <span class=chip style="background:${bg};color:${fg}">${esc(r.risk_band||'not assessed')}</span> <small>${r.hazards_assessed}/${r.hazards_total} hazards assessed${r.resilience_pct!=null?' · '+r.resilience_pct+'% of high risks being addressed':''}</small>
+  ${r.flags.map(f=>`<small style="display:block;color:#7A4B00">${esc(f)}</small>`).join('')}<small style="display:block">${esc(r.method)}</small></div>
+  ${r.actions.map(x=>`<div class=card><b>${esc(x.hazard)}</b>: ${esc(x.action)} ${chip(x.status=='done'?'Active':x.status=='dropped'?'Withdrawn':'Submitted')} <small>${esc(x.status)}${x.due?' · due '+esc(x.due):''}${x.cost!=null?' · cost '+x.cost.toLocaleString():''}${x.owner?' · '+esc(x.owner):''}</small>
+   ${w?`<select onchange="actSet(${x.id},this.value)">${['planned','in_progress','done','dropped'].map(s=>`<option ${s==x.status?'selected':''}>${s}</option>`).join('')}</select>`:''}</div>`).join('')}
+  ${w?`<details class=card><summary><b>Add adaptation action</b></summary><label>Hazard</label><select id=ah>${HZ.map(x=>`<option>${x}</option>`).join('')}</select><label>Action</label><input id=aa style="width:90%"><label>Owner</label><input id=ao><label>Due</label><input id=ad type=date><label>Cost</label><input id=ac type=number><br><button onclick="actAdd()">Add</button></details>`:''}`}
+async function actAdd(){if(await api(`/buildings/${bid}/adaptation-actions`,'POST',{hazard:$('ah').value,action:$('aa').value,owner:$('ao').value||null,due:$('ad').value||null,cost:$('ac').value?+$('ac').value:null}))clim()}
+async function actSet(id,s){await api('/adaptation-actions/'+id,'PUT',{status:s});clim()}
 async function clim(){const pick=await buildingPicker();const p=await api(`/buildings/${bid}/climate-profile`);if(!p)return;
  $('out').innerHTML=pick+`<h3>Climate profile <small>site area ${p.site_area_m2??'n/a'} m²</small></h3>`
  +HZ.map(h=>{const x=p.hazards[h];return `<div class="card ${x.highest_level||'warn'}"><b>${esc(h)}</b> <span class=tag>${esc(x.status)}</span>`
@@ -346,7 +355,7 @@ async function clim(){const pick=await buildingPicker();const p=await api(`/buil
  <label>Level</label><select id=lv><option>low</option><option>moderate</option><option>high</option><option>very_high</option></select>
  <label>Evidence type</label><select id=et><option>observed</option><option>historical</option><option>modelled</option><option>projected</option><option>professional</option></select>
  <label>Source (required)</label><input id=src style="width:95%"><label>Source date</label><input id=sd type=date><br><button onclick="addClim()">Add</button></div>
- <small>${esc(p.disclaimer)}</small>`}
+ <small>${esc(p.disclaimer)}</small>`+await resBox()}
 async function addClim(){const r=await api(`/buildings/${bid}/climate`,'POST',{hazard:$('h').value,level:$('lv').value,evidence_type:$('et').value,source:$('src').value,source_date:$('sd').value});if(r)clim()}
 // ---- carbon ----
 let ghgLines=[],matLines=[],efs=[];

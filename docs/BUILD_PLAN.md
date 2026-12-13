@@ -184,3 +184,6 @@ Migrations 0026 (surveys), 0027 (measures); `app/comfort.py`, `app/analytics.py`
 
 ## Fees and invoices (done)
 Migration 0028; `app/fees.py`; fee schedules, invoice on submission, payment recording, PDF, optional review gate; admin card + application Fees card; test `test_fees_and_invoices`.
+
+## Climate risk and adaptation (done)
+Migration 0029; `app/resilience.py`; Climate tab section; test `test_resilience_and_adaptation`.

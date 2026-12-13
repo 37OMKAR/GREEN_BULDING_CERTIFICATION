@@ -125,7 +125,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 |---|---|---|
 | Sensor data (temperature, humidity, CO2, PM2.5, TVOC, light, noise), thresholds, compliance, exceedance events | DONE | Manual, CSV and gateway feed; default bands are generic and overridable per building |
 | Occupant comfort surveys | DONE | Anonymous public survey link per building (optional zones): six 7-point questions plus comment; results per question (mean, % satisfied 5-7 against an 80% target), zones with fewer than 5 answers are hidden, minimum responses before a result counts, repeat-submission limit per connection, open/close, saved as the `occupant_satisfaction` measured indicator. No respondent identity, so no de-duplication beyond the rate limit; no seasonal comparison |
-| Daylight/glare simulation, ventilation design checks | NOT STARTED | |
+| Ventilation and daylight design checks | PARTIAL | Calculators: breathing-zone outdoor airflow check (Rp x people + Ra x area, rates supplied or office defaults) and BRE average daylight factor. No glare or daylight simulation, no spatial/annual daylight metrics, no CFD |
 
 ### 12 GIS and climate intelligence
 | Feature | Status | Note |
@@ -135,7 +135,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Hazard profile with "requires assessment" | DONE | |
 | Interactive map, satellite layers | PARTIAL | Clickable markers and site boundary; basemap only through MAP_TILE_URL; no pan/zoom, no layers |
 | Live hazard/vegetation/heat datasets | NOT STARTED | Needs approved sources |
-| Site climate risk score, resilience assessment, adaptation planner | NOT STARTED | |
+| Site climate risk score, resilience assessment, adaptation planner | DONE | Screening risk score (0-100) from the highest recorded level per assessed hazard, incompleteness flagged, share of high risks with an action in progress or done; adaptation action register (hazard, owner, due, cost, status). Not a hazard model: it only summarises indicators entered by people, with their sources |
 | GIS portfolio map | DONE | Portfolio map coloured by certificate status, with highest hazard, EUI and open non-conformances per building; no clustering |
 
 ### 13 Construction monitoring

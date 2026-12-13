@@ -2028,6 +2028,36 @@ def create_app(db_url=None):
     def invoice_pdf(iid: int, u=Depends(user), s=Depends(db)):
         x = inv_of(s, u, iid); a = s.get(Application, x.application_id); b = s.get(Building, a.building_id); o = as_system(s, lambda: s.get(Org, b.org_id).name)
         return Response(FE.pdf(inv_json(x), b.name, o), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{x.number}.pdf"'})
+    # ---- climate risk score and adaptation planning ----
+    from . import resilience as RS
+    class ActionIn(BaseModel): hazard: str; action: str; owner: str | None = None; due: str | None = None; cost: float | None = None; status: str = "planned"; note: str | None = None
+    def act_json(x): return {"id": x.id, "hazard": x.hazard, "action": x.action, "owner": x.owner, "due": x.due, "cost": x.cost, "status": x.status, "note": x.note}
+    def highest_levels(s, bid):
+        hi = {}
+        for r in s.query(ClimateIndicator).filter_by(building_id=bid):
+            if r.hazard not in hi or LEVELS.index(r.level) > LEVELS.index(hi[r.hazard]): hi[r.hazard] = r.level
+        return hi
+    @app.get("/buildings/{bid}/resilience")
+    def resilience(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); acts = s.query(AdaptationAction).filter_by(building_id=bid).order_by(AdaptationAction.id).all()
+        r = RS.assess(highest_levels(s, bid), acts); r["actions"] = [act_json(x) for x in acts]; r["building"] = {"id": b.id, "name": b.name}; return r
+    @app.post("/buildings/{bid}/adaptation-actions")
+    def add_action(bid: int, i: ActionIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin", "assessor"); get_b(s, u, bid)
+        try: RS.validate_action(i.model_dump())
+        except RS.ResilienceError as e: raise HTTPException(422, str(e))
+        x = AdaptationAction(building_id=bid, hazard=i.hazard, action=i.action.strip(), owner=i.owner, due=i.due, cost=i.cost, status=i.status, note=i.note, created_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "adaptation.add", f"building:{bid}", {"id": x.id, "hazard": i.hazard}); s.commit(); return {"id": x.id}
+    class ActionState(BaseModel): status: str; note: str | None = None
+    @app.put("/adaptation-actions/{xid}")
+    def set_action(xid: int, i: ActionState, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin", "assessor"); x = s.get(AdaptationAction, xid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id)
+        if i.status not in RS.STATUSES: raise HTTPException(422, f"status must be one of {RS.STATUSES}")
+        x.status = i.status
+        if i.note is not None: x.note = i.note
+        log(s, u.email, "adaptation.status", f"building:{x.building_id}", {"id": xid, "status": i.status}); s.commit(); return act_json(x)
     # ---- utility bills and tariffs ----
     from . import tariffs as TF, storage as ST2
     class BillIn(BaseModel):
@@ -2427,7 +2457,8 @@ def create_app(db_url=None):
     from . import calculators as C
     class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""
     SIMPLE = {"eui": C.eui, "renewable_share": C.renewable_share, "water_intensity": C.water_intensity,
-              "water_reuse": C.water_reuse, "rainwater_potential": C.rainwater_potential, "waste_diversion": C.waste_diversion, "green_cover": C.green_cover}
+              "water_reuse": C.water_reuse, "rainwater_potential": C.rainwater_potential, "waste_diversion": C.waste_diversion, "green_cover": C.green_cover,
+              "ventilation_rate": C.ventilation_rate, "daylight_factor": C.daylight_factor}
     @app.post("/calculations")
     def calc(i: CalcIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "assessor", "admin"); b = s.get(Building, i.building_id)

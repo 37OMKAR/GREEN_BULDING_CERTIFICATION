@@ -2406,3 +2406,28 @@ def test_fees_and_invoices(c, monkeypatch):
     assert c.post(f"/applications/{aid2}/submit", headers=o).json()["invoice"] is None
     assert len(c.get("/fee-schedules", headers=o).json()) == 1
     mkuser(c, "ext@fee", role="owner", org="Fee Org"); assert c.get(f"/applications/{aid}/invoices", headers=H("ext@fee")).status_code in (403, 404)
+
+def test_resilience_and_adaptation(c):
+    o = H("own@abc"); bid = c.post("/buildings", json=dict(name="Risk Tower", category="commercial", **LL(), built_up_area=900, floors=3), headers=o).json()["id"]
+    r = c.get(f"/buildings/{bid}/resilience", headers=o).json(); assert r["risk_score"] is None and r["hazards_assessed"] == 0 and r["resilience_pct"] is None and any("8 of 8" in f for f in r["flags"])
+    ind = lambda h, lv: c.post(f"/buildings/{bid}/climate", json=dict(hazard=h, level=lv, evidence_type="modelled", source="atlas", source_date="2026-01-01"), headers=o)
+    ind("flood", "very_high"); ind("heat", "high"); ind("heat", "low"); ind("cyclone", "low")
+    r = c.get(f"/buildings/{bid}/resilience", headers=o).json()
+    assert r["risk_score"] == round(100 * (4 + 3 + 1) / 12) and r["risk_band"] == "high" and r["hazards_assessed"] == 3 and set(r["unaddressed"]) == {"flood", "heat"} and r["resilience_pct"] == 0
+    A = lambda **k: c.post(f"/buildings/{bid}/adaptation-actions", json={**dict(hazard="flood", action="Raise plinth and fit flood barriers"), **k}, headers=o)
+    assert A(hazard="x").status_code == 422 and A(action="no").status_code == 422 and A(cost=-5).status_code == 422 and A(due="soon").status_code == 422 and A(status="x").status_code == 422
+    assert c.post(f"/buildings/{bid}/adaptation-actions", json=dict(hazard="flood", action="Raise plinth"), headers=H("auth@cb")).status_code == 403
+    a1 = A(cost=250000, due="2027-03-01").json()["id"]; assert c.get(f"/buildings/{bid}/resilience", headers=o).json()["resilience_pct"] == 0          # planned only
+    assert c.put(f"/adaptation-actions/{a1}", json={"status": "in_progress"}, headers=o).json()["status"] == "in_progress" and c.put(f"/adaptation-actions/{a1}", json={"status": "bad"}, headers=o).status_code == 422
+    r = c.get(f"/buildings/{bid}/resilience", headers=o).json(); assert r["resilience_pct"] == 50 and r["unaddressed"] == ["heat"] and r["hazards"]["flood"]["addressed"] is True and r["actions"][0]["cost"] == 250000
+    mkuser(c, "ext@risk", role="owner", org="Risk Org"); assert c.put(f"/adaptation-actions/{a1}", json={"status": "done"}, headers=H("ext@risk")).status_code == 404
+
+def test_ventilation_and_daylight_calculators(c):
+    o = H("own@abc"); bid = c.post("/buildings", json=dict(name="Calc Tower", category="commercial", **LL(), built_up_area=900, floors=3), headers=o).json()["id"]
+    P = lambda ind, **inp: c.post("/calculations", json={"building_id": bid, "indicator": ind, "inputs": inp}, headers=o)
+    r = P("ventilation_rate", people=50, floor_area_m2=500, design_airflow_ls=300).json(); assert round(r["value"], 2) == round(100 * 300 / (2.5 * 50 + 0.3 * 500), 2) and "Rp 2.5" in r["method"]
+    assert P("ventilation_rate", people=0, floor_area_m2=0, design_airflow_ls=10).status_code == 422 and P("ventilation_rate", people=-1, floor_area_m2=5, design_airflow_ls=1).status_code == 422
+    assert round(P("ventilation_rate", people=10, floor_area_m2=100, design_airflow_ls=100, rate_per_person_ls=5, rate_per_m2_ls=0.5).json()["value"], 1) == 100 * 100 / 100
+    d = P("daylight_factor", window_area_m2=6, room_surface_area_m2=90).json(); assert round(d["value"], 3) == round(0.7 * 6 * 65 / (90 * 0.75), 3)
+    assert P("daylight_factor", window_area_m2=6, room_surface_area_m2=0).status_code == 422 and P("daylight_factor", window_area_m2=6, room_surface_area_m2=90, mean_reflectance=1).status_code == 422
+    assert P("daylight_factor", window_area_m2=6, room_surface_area_m2=90, sky_angle_deg=120).status_code == 422
