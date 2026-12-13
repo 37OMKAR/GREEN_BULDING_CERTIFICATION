@@ -135,10 +135,10 @@ ssoInit();
 async function logout(){try{await fetch('/logout',{method:'POST',headers:{'Authorization':'Bearer '+(window.tok||'')}})}catch(e){}window.tok=null;window.role=null;document.body.classList.remove('authed');$('pw').value='';$('out').innerHTML=''}
 function gate(){document.querySelectorAll('[data-r]').forEach(e=>e.classList.toggle('hide',!e.dataset.r.split(',').includes(window.role)))}
 new MutationObserver(gate).observe(document.getElementById('out'),{childList:true,subtree:true});
-const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['map','Map'],['met','Meters'],['twin','Live twin'],['ww','Water &amp; waste'],['perf','Energy &amp; water performance'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['feas','Feasibility'],['evc','Evidence checks'],['calc','Calculators'],['con','Construction'],['rec','Improve'],['insp','Inspections']]],['Ecosystem',[['fin','Green finance'],['mkt','Marketplace']]],['Account',[['org','Organisation'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
+const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['map','Map'],['met','Meters'],['twin','Live twin'],['conn','Connected building'],['ww','Water &amp; waste'],['perf','Energy &amp; water performance'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['feas','Feasibility'],['evc','Evidence checks'],['calc','Calculators'],['con','Construction'],['rec','Improve'],['insp','Inspections']]],['Ecosystem',[['fin','Green finance'],['mkt','Marketplace']]],['Account',[['org','Organisation'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
 function go(t){tab=t;const nv=NAV();$('nav').innerHTML=nv.map(([g,items])=>`<div class=grp>${g}</div>`+items.map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')).join('');
  $('crumb').innerHTML=Object.fromEntries(nv.flatMap(x=>x[1]))[t]||'';
- ({perf,feas,evc,org,dash,twin,map:mapv,fin,mkt,calc,con,rec,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
+ ({conn,perf,feas,evc,org,dash,twin,map:mapv,fin,mkt,calc,con,rec,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -517,6 +517,24 @@ async function pdf(n){const r=await fetch('/certificates/'+encodeURIComponent(n)
  if(!r.ok)return alert('Download failed');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank')}
 
 
+async function conn(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
+ const [c,ms,ss]=await Promise.all([api(`/buildings/${bid}/connectivity`),api(`/buildings/${bid}/meters`),api(`/buildings/${bid}/sensors`)]);if(!c)return;
+ const w=['owner','consultant','admin','facility_manager'].includes(window.role);
+ const col={ok:'#E3F7EE|#0a6a4d',stale:'#FFF0D4|#7A4B00',no_data:'#ECE9DF|#4A5A51',out_of_range:'#FDECEA|#8A1C12',disabled:'#ECE9DF|#4A5A51'};
+ const st=x=>{const [bg,fg]=(col[x]||col.no_data).split('|');return `<span class=chip style="background:${bg};color:${fg}">${esc(x.replace('_',' '))}</span>`};
+ const tg=[...(ms||[]).map(m=>`<option value="meter:${esc(m.name)}">meter: ${esc(m.name)}</option>`),...(ss||[]).map(x=>`<option value="sensor:${esc(x.name)}">sensor: ${esc(x.name)}</option>`)].join('');
+ $('out').innerHTML=pick+`<h3>Connected building · ${esc(c.building.name)}</h3>
+ <div class=kpis><div class=kpi><div class=kl>Connection</div><div class=kv>${esc(c.status)}</div><div class=kn>${c.healthy_pct==null?'no live points':c.healthy_pct+'% of points healthy'}</div></div><div class=kpi><div class=kl>Points</div><div class=kv>${c.points}</div><div class=kn>${c.disabled} retired</div></div><div class=kpi><div class=kl>Stale</div><div class=kv>${c.stale}</div><div class=kn>3 missed polls</div></div><div class=kpi><div class=kl>No data / out of range</div><div class=kv>${c.no_data+c.out_of_range}</div><div class=kn>${c.out_of_range} implausible</div></div></div>
+ <small>${esc(c.note)}</small>
+ ${c.points_detail.map(p=>`<div class=card><b>${esc(p.name)}</b> ${st(p.state)} <small>${esc(p.protocol)}${p.device_id!=null?' · device '+p.device_id:''}${p.object_type?' · '+esc(p.object_type)+' '+p.object_instance:''} → ${esc(p.target_kind)} ${esc(p.target_name||'')} · ${esc(p.source_unit)} → ${esc(p.platform_unit)} · every ${p.poll_seconds}s · last ${p.last_ts?esc(p.last_ts)+'Z = '+p.last_value:'never'}</small> ${w&&p.active?`<button onclick="pointRetire(${p.id})">Retire</button>`:''}</div>`).join('')||'<div class=card><small>No points mapped yet. Add one below; a gateway reads this list and posts the readings.</small></div>'}
+ ${w?`<details class=card><summary><b>Map a point</b></summary><label>Name</label><input id=pn><label>Protocol</label><select id=pp><option>bacnet</option><option>modbus</option><option>mqtt</option></select>
+ <label>BACnet device instance</label><input id=pd type=number><label>Object type</label><select id=pt>${['analog-input','analog-value','analog-output','accumulator','multi-state-input','pulse-converter'].map(x=>`<option>${x}</option>`).join('')}</select><label>Object instance</label><input id=pi type=number>
+ <label>Device address</label><input id=pa placeholder="10.0.0.5"><label>Feeds</label><select id=pg>${tg}</select><label>Source unit</label><input id=pu placeholder="kWh, Wh, degF, degC, ppm ...">
+ <label>Poll every (seconds)</label><input id=ps type=number value=300><label>Plausible minimum / maximum (in the platform unit)</label><input id=pl type=number><input id=ph type=number><br><button onclick="pointAdd()">Add point</button></details>
+ <small>Gateway: <code>scripts/bacnet_gateway.py</code> reads this list with a per-building ingest key (create one on the Meters page). It has not been run against real BACnet devices.</small>`:''}`}
+async function pointAdd(){const [k,t]=$('pg').value.split(/:(.*)/s);const n=x=>$(x).value===''?null:+$(x).value;
+ if(await api(`/buildings/${bid}/bms-points`,'POST',{name:$('pn').value,protocol:$('pp').value,device_id:n('pd'),object_type:$('pp').value=='bacnet'?$('pt').value:null,object_instance:n('pi'),address:$('pa').value||null,target_kind:k,target:t,source_unit:$('pu').value,poll_seconds:n('ps')||300,min_valid:n('pl'),max_valid:n('ph')}))conn()}
+async function pointRetire(id){if(confirm('Retire this point? Readings already stored are kept.')&&await api('/bms-points/'+id,'DELETE'))conn()}
 async function perf(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
  const [e,w,bl]=await Promise.all([api('/buildings/'+bid+'/performance/energy'),api('/buildings/'+bid+'/performance/water'),api('/buildings/'+bid+'/baselines')]);if(!e||!w)return;
  const f=(v,u)=>v==null?'<i>not available</i>':v+' '+u;

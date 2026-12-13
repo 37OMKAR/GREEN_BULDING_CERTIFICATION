@@ -3233,3 +3233,50 @@ def test_igbc_additional_ratings_totals_match_guides():
     assert pe["validation"]["discrepancy"] == -1 and pe["validation"]["unresolved"]
     nest = json.loads((d / "igbc_nest_new.json").read_text())
     assert nest["lifecycle"] == "imported" and all(x["max_points"] == 0 for x in nest["credits"]) and nest["validation"]["source_total"] == 85
+
+
+def test_bms_points_gateway_and_connectivity(c):
+    from app import bms as BM
+    o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    # pure helpers
+    assert abs(BM.convert("degF", 212) - 100) < 1e-9 and BM.convert("Wh", 5000) == 5.0 and BM.convert("m3", 3) == 3
+    for bad in (None, "x", float("nan"), True):
+        try: BM.convert("kWh", bad); assert False
+        except BM.BmsError: pass
+    m = c.post(f"/buildings/{bid}/meters", json={"name": "Main grid", "kind": "electricity", "unit": "kWh"}, headers=o).json()
+    s_ = c.post(f"/buildings/{bid}/sensors", json={"name": "Lobby temp", "kind": "temperature"}, headers=o).json()
+    base = dict(name="AHU-1 energy", protocol="bacnet", device_id=1001, object_type="accumulator", object_instance=7, address="10.0.0.5", target_kind="meter", target="Main grid", source_unit="Wh", poll_seconds=60)
+    for bad in (dict(object_type="bogus"), dict(device_id=-1), dict(source_unit="furlongs"), dict(poll_seconds=1), dict(target="nope"), dict(protocol="telnet"), dict(min_valid=5, max_valid=1)):
+        assert c.post(f"/buildings/{bid}/bms-points", json={**base, **bad}, headers=o).status_code == 422, bad
+    p1 = c.post(f"/buildings/{bid}/bms-points", json=base, headers=o); assert p1.status_code == 200 and p1.json()["platform_unit"] == "kWh"
+    assert c.post(f"/buildings/{bid}/bms-points", json=base, headers=o).status_code == 409           # same BACnet object twice
+    p2 = c.post(f"/buildings/{bid}/bms-points", json=dict(name="Lobby temp", protocol="bacnet", device_id=1002, object_type="analog-input", object_instance=1, address="10.0.0.6", target_kind="sensor", target="Lobby temp", source_unit="degF", poll_seconds=60, min_valid=-10, max_valid=60), headers=o)
+    assert p2.status_code == 200
+    # gateway side: config by ingest key, one poll cycle with a fake reader (no real device)
+    key = c.post(f"/buildings/{bid}/ingest-keys", json={"name": "gw"}, headers=o).json()["key"]; gh = {"X-Ingest-Key": key}
+    assert c.get("/ingest/config", headers={"X-Ingest-Key": "bad"}).status_code == 401
+    pts = c.get("/ingest/config", headers=gh).json()["points"]; assert [p["name"] for p in pts] == ["AHU-1 energy", "Lobby temp"]
+    import importlib.util, pathlib, datetime as dt
+    spec = importlib.util.spec_from_file_location("gw", pathlib.Path("scripts/bacnet_gateway.py")); gw = importlib.util.module_from_spec(spec); spec.loader.exec_module(gw)
+    vals = {"AHU-1 energy": 12500.0, "Lobby temp": 72.5}
+    def post(path):
+        return lambda items: c.post(path, json={"samples": items}, headers=gh).status_code == 200
+    now_ = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(seconds=10)
+    r = gw.cycle(pts, lambda p: vals[p["name"]], post("/ingest/samples"), post("/ingest/ieq"), now=now_.replace(tzinfo=dt.timezone.utc))
+    assert r["meters"] == 1 and r["sensors"] == 1 and r["posted"] and not r["problems"]
+    cn = c.get(f"/buildings/{bid}/connectivity", headers=o).json()
+    assert cn["status"] == "healthy" and cn["ok"] == 2 and {d["name"]: d["state"] for d in cn["points_detail"]} == {"AHU-1 energy": "ok", "Lobby temp": "ok"}
+    assert abs(next(d for d in cn["points_detail"] if d["name"] == "AHU-1 energy")["last_value"] - 12.5) < 1e-9          # Wh converted to kWh
+    # a failing device and an implausible value are reported and not stored; the other point still goes through
+    def flaky(p):
+        if p["name"] == "AHU-1 energy": raise TimeoutError("device did not answer")
+        return 500.0                                                                                         # 500 F is outside [-10, 60] C after conversion
+    r = gw.cycle(pts, flaky, post("/ingest/samples"), post("/ingest/ieq"))
+    assert r["meters"] == 0 and r["sensors"] == 0 and len(r["problems"]) == 2 and "timeout" in r["problems"][0]["error"].lower() or "did not answer" in r["problems"][0]["error"]
+    # stale detection: a point with an old last sample
+    assert BM.point_state(True, 60, "2020-01-01T00:00:00", dt.datetime(2020, 1, 1, 0, 10)) == "stale" and BM.point_state(True, 60, None, dt.datetime.now()) == "no_data"
+    assert BM.point_state(True, 60, "2020-01-01T00:00:00", dt.datetime(2020, 1, 1, 0, 1), 99, 0, 50) == "out_of_range"
+    assert c.delete(f"/bms-points/{p1.json()['id']}", headers=o).status_code == 200
+    assert c.get(f"/buildings/{bid}/connectivity", headers=o).json()["disabled"] == 1
+    mkuser(c, "bmsother@corp.example", org="Bms Other Org"); other = H("bmsother@corp.example")
+    assert c.get(f"/buildings/{bid}/connectivity", headers=other).status_code in (403, 404) and c.delete(f"/bms-points/{p1.json()['id']}", headers=other).status_code in (403, 404)

@@ -619,6 +619,16 @@ class RiskInput(Base):
     consequence = Column(Integer); rationale = Column(String); set_by = Column(String); updated = Column(DateTime, default=now)
 
 
+class BmsPoint(Base):
+    """A field-bus point (BACnet object, Modbus register, MQTT topic) mapped to a meter or sensor."""
+    __tablename__ = "bms_points"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); name = Column(String)
+    protocol = Column(String); device_id = Column(Integer, nullable=True); object_type = Column(String, nullable=True); object_instance = Column(Integer, nullable=True)
+    address = Column(String, nullable=True); target_kind = Column(String); target_id = Column(Integer); source_unit = Column(String); poll_seconds = Column(Integer, default=300)
+    min_valid = Column(Float, nullable=True); max_valid = Column(Float, nullable=True); active = Column(Boolean, default=True, nullable=False, server_default="1")
+    created_by = Column(String); created = Column(DateTime, default=now)
+
+
 class CarbonTarget(Base):
     __tablename__ = "carbon_targets"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), unique=True)

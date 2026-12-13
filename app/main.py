@@ -2228,6 +2228,54 @@ def create_app(db_url=None):
             except MT.MeterError as e: rejected.append(dict(index=n, error=str(e)))
         for sid_, rows in good.items(): store_sensor_samples(s, by_id[sid_], rows)
         k.last_used = now(); s.commit(); return {"accepted": sum(len(r) for r in good.values()), "rejected": rejected[:50], "rejected_count": len(rejected)}
+    class PointIn(BaseModel):
+        name: str; protocol: str = "bacnet"; device_id: int | None = None; object_type: str | None = None; object_instance: int | None = None; address: str | None = None
+        target_kind: str; target: str | int; source_unit: str; poll_seconds: int = 300; min_valid: float | None = None; max_valid: float | None = None
+    def point_target(s, bid, kind, ref):
+        M = Meter if kind == "meter" else Sensor
+        rows = s.query(M).filter_by(building_id=bid, active=True).all()
+        return next((r for r in rows if r.id == ref or r.name == ref or str(r.id) == str(ref)), None)
+    def point_json(s, x):
+        t = s.get(Meter if x.target_kind == "meter" else Sensor, x.target_id)
+        return {"id": x.id, "name": x.name, "protocol": x.protocol, "device_id": x.device_id, "object_type": x.object_type, "object_instance": x.object_instance, "address": x.address,
+                "target_kind": x.target_kind, "target_id": x.target_id, "target_name": t.name if t else None, "source_unit": x.source_unit, "platform_unit": BMS.UNITS[BMS.unit_key(x.source_unit)][0],
+                "poll_seconds": x.poll_seconds, "min_valid": x.min_valid, "max_valid": x.max_valid, "active": x.active}
+    @app.post("/buildings/{bid}/bms-points")
+    def add_point(bid: int, i: PointIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); get_b(s, u, bid); d = i.model_dump()
+        try: BMS.validate_point(d)
+        except BMS.BmsError as e: raise HTTPException(422, str(e))
+        t = point_target(s, bid, i.target_kind, i.target)
+        if not t: raise HTTPException(422, f"no active {i.target_kind} {i.target!r} in this building")
+        if i.protocol == "bacnet" and s.query(BmsPoint).filter_by(building_id=bid, protocol="bacnet", device_id=i.device_id, object_type=i.object_type, object_instance=i.object_instance, active=True).first():
+            raise HTTPException(409, "that BACnet object is already mapped; retire the existing point first")
+        x = BmsPoint(building_id=bid, name=i.name.strip(), protocol=i.protocol, device_id=i.device_id, object_type=i.object_type, object_instance=i.object_instance, address=i.address, target_kind=i.target_kind,
+                     target_id=t.id, source_unit=i.source_unit, poll_seconds=i.poll_seconds, min_valid=i.min_valid, max_valid=i.max_valid, created_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "bms_point.add", f"building:{bid}", {"id": x.id, "name": x.name}); s.commit(); return point_json(s, x)
+    @app.delete("/bms-points/{pid}")
+    def retire_point(pid: int, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); x = s.get(BmsPoint, pid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id); x.active = False; log(s, u.email, "bms_point.retire", f"building:{x.building_id}", {"id": pid}); s.commit(); return {"ok": True}
+    @app.get("/ingest/config")
+    def gateway_config(x_ingest_key: str | None = Header(None), s=Depends(db)):
+        """What a gateway polls: the active points of the key's building. Same per-building key as the ingest endpoints."""
+        set_ctx(s, "system")
+        k = s.query(IngestKey).filter_by(key_hash=MT.hash_key(x_ingest_key)).first() if x_ingest_key else None
+        if not k or k.revoked: raise HTTPException(401, "invalid ingest key")
+        k.last_used = now(); s.commit()
+        return {"building_id": k.building_id, "points": [point_json(s, x) for x in s.query(BmsPoint).filter_by(building_id=k.building_id, active=True).order_by(BmsPoint.id)]}
+    @app.get("/buildings/{bid}/connectivity")
+    def connectivity(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); now_ = MT.utcnow(); out = []
+        for x in s.query(BmsPoint).filter_by(building_id=bid).order_by(BmsPoint.id):
+            S = MeterSample if x.target_kind == "meter" else SensorSample; col = S.meter_id if x.target_kind == "meter" else S.sensor_id
+            last = s.query(S.ts, S.value).filter(col == x.target_id).order_by(S.ts.desc()).first()
+            st = BMS.point_state(x.active, x.poll_seconds, last[0] if last else None, now_, last[1] if last else None, x.min_valid, x.max_valid)
+            j = point_json(s, x); j.update(state=st, last_ts=last[0] if last else None, last_value=last[1] if last else None); out.append(j)
+        r = BMS.summarise([p["state"] for p in out]); r["building"] = {"id": b.id, "name": b.name}; r["points_detail"] = out
+        r["note"] = "Staleness is measured against the last stored sample; a point is stale after 3 missed poll intervals. A gateway that has not been tested against your devices proves nothing about them."
+        return r
     class LimitIn(BaseModel): kind: str; min_value: float | None = None; max_value: float | None = None; basis: str | None = None
     @app.put("/buildings/{bid}/ieq-limits")
     def set_limit(bid: int, i: LimitIn, u=Depends(user), s=Depends(db)):
@@ -2541,6 +2589,7 @@ def create_app(db_url=None):
         return Response(FE.pdf(inv_json(x), b.name, o), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{x.number}.pdf"'})
     # ---- climate risk score and adaptation planning ----
     from . import resilience as RS
+    from . import bms as BMS
     from . import riskmodel as RM
     class ActionIn(BaseModel): hazard: str; action: str; owner: str | None = None; due: str | None = None; cost: float | None = None; status: str = "planned"; note: str | None = None; reduction_steps: int | None = None
     def act_json(x): return {"id": x.id, "hazard": x.hazard, "action": x.action, "owner": x.owner, "due": x.due, "cost": x.cost, "status": x.status, "note": x.note, "reduction_steps": x.reduction_steps}

@@ -57,3 +57,13 @@
 - Tests: `test_climate_data_connectors`, `test_climate_risk_matrix` (validation, scoring, controls only when done, tenant isolation).
 - Results on commit 0d7dee5: PostgreSQL (restricted role, RLS) 133 passed; SQLite 131 passed, 2 skipped. Migrations 0044/0045 upgrade-downgrade-upgrade and `alembic check` clean on a fresh PostgreSQL database. Later full PostgreSQL run on ecb76b8 (IGBC additions): 134 passed.
 - Still open: live verification of the connector parsers; no hazard-specific consequence guidance; the consequence rating is subjective and not benchmarked; adaptation reduction steps are declared, not evidenced.
+
+## Phase 6: connected buildings (BMS point mapping and gateway)
+- What already existed: per-building ingest keys, `POST /ingest/samples` (meters) and `POST /ingest/ieq` (sensors), `scripts/mqtt_bridge.py`, the schematic live twin (`app/twin.py`) and IFC quantity import (`app/ifc.py`).
+- New: **point mapping** (`app/bms.py`, migration 0046 `bms_points` with RLS, `POST /buildings/{id}/bms-points`, `DELETE /bms-points/{id}`): a BACnet object (device instance, object type, instance, device address), Modbus register or MQTT topic is mapped to a meter or sensor with a source unit (converted to the platform unit: Wh/MWh to kWh, W to kW, L/m3 to kL, F/K to C), a poll interval and a plausible range. Validation covers the BACnet instance range, object types, known units and duplicate BACnet objects.
+- New: **gateway** `scripts/bacnet_gateway.py` (reads `GET /ingest/config` with the ingest key, polls via BAC0, applies conversion and the plausible range, posts to the existing ingest endpoints; a timing-out device or nonsense value is reported and dropped without stopping other points). The polling and conversion logic (`bms.collect`, `gateway.cycle`) is tested with a fake reader.
+- New: **connectivity health** `GET /buildings/{id}/connectivity` (per point: ok, stale after 3 missed polls, no data, out of range, disabled; overall healthy / degraded / offline) and a **Connected building** page.
+- Tests: `test_bms_points_gateway_and_connectivity`; browser test `tests/ui/connected_building.js` (8 checks pass: map a point, refused unknown unit, gateway config, ingest, healthy state, retire).
+- Bug avoided: my first alias `BM` collided with the benchmark module in `create_app`; renamed `BMS` (same closure-alias hazard as `PF` in Phase 4).
+- **Not verified:** the gateway has never been run against a real BACnet device or the BAC0 library on a real network; BACnet COV subscriptions, writes, schedules and alarms are not implemented; Modbus has a mapping record but no reader.
+- Still open for Phase 6: BIM/IFC geometry viewer (the twin stays schematic), automatic device discovery, per-point alarm rules.
