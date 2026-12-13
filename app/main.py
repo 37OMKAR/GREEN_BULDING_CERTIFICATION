@@ -300,7 +300,7 @@ def create_app(db_url=None):
     # ---- frameworks (FWK) ----
     from .frameworks import state as FW_state, validate as FW_validate
     def ver_meta(v): return {"building_types": v.building_types, "levels": v.levels, "validity_years": v.validity_years}
-    def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]
+    def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points, "condition": c.condition, "paths": c.paths} for c in v.credits]
     class FwIn(BaseModel):
         code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None; requires_technical_review: bool = False
     @app.post("/frameworks")
@@ -310,8 +310,10 @@ def create_app(db_url=None):
         s.add(fw); s.flush()
         v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years, requires_technical_review=f.requires_technical_review)
         s.add(v); s.flush()
-        for c in f.credits: s.add(Credit(version_id=v.id, code=c["code"], category=c["category"], name=c["name"],
-                                          mandatory=c["mandatory"], max_points=c["max_points"]))
+        for c in f.credits:
+            bad = FW.check_rules(c.get("condition"), c.get("paths"), c["max_points"])
+            if bad: raise HTTPException(422, f"credit {c['code']}: {bad[0]}")
+            s.add(Credit(version_id=v.id, code=c["code"], category=c["category"], name=c["name"], mandatory=c["mandatory"], max_points=c["max_points"], condition=c.get("condition"), paths=c.get("paths")))
         log(s, u.email, "framework.draft", f"version:{v.id}"); s.commit(); return {"version_id": v.id}
     @app.post("/framework-versions/{vid}/publish")
     def publish(vid: int, u=Depends(user), s=Depends(db)):
@@ -320,7 +322,9 @@ def create_app(db_url=None):
         bad = [x["message"] for x in FW_validate(ver_meta(v), v_content(v)) [0] if x["level"] == "error"]
         if bad: raise HTTPException(422, "fix these before publishing: " + "; ".join(bad))
         v.published = True; log(s, u.email, "framework.publish", f"version:{vid}"); s.commit(); return {"published": True}
-    class CreditEdit(BaseModel): name: str | None = None; mandatory: bool | None = None; max_points: float | None = None; code: str | None = None; category: str | None = None
+    class CreditEdit(BaseModel):
+        name: str | None = None; mandatory: bool | None = None; max_points: float | None = None; code: str | None = None; category: str | None = None
+        condition: dict | None = None; paths: list[dict] | None = None; clear_condition: bool = False; clear_paths: bool = False
     @app.put("/framework-versions/{vid}/credits/{cid}")
     def edit_credit(vid: int, cid: int, e: CreditEdit, u=Depends(user), s=Depends(db)):
         need(u, "admin"); v = s.get(FrameworkVersion, vid)
@@ -330,8 +334,14 @@ def create_app(db_url=None):
         if not c or c.version_id != vid: raise HTTPException(404)
         if e.code is not None and e.code.strip() != c.code and any(x.code == e.code.strip() for x in v.credits): raise HTTPException(409, "another credit already has that code")
         if e.max_points is not None and e.max_points < 0: raise HTTPException(422, "max points must be 0 or more")
-        for k, val in e.model_dump(exclude_none=True).items(): setattr(c, k, val.strip() if isinstance(val, str) else val)
-        log(s, u.email, "framework.credit.edit", f"credit:{cid}", e.model_dump(exclude_none=True)); s.commit(); return {"ok": True}
+        d = e.model_dump(exclude_none=True); clr = (d.pop("clear_condition", False), d.pop("clear_paths", False))
+        cond = None if clr[0] else d.get("condition", c.condition); pth = None if clr[1] else d.get("paths", c.paths)
+        mp = d.get("max_points", c.max_points); bad = FW.check_rules(cond or None, pth or None, mp)
+        if bad: raise HTTPException(422, bad[0])
+        for k, val in d.items(): setattr(c, k, val.strip() if isinstance(val, str) else val)
+        if clr[0]: c.condition = None
+        if clr[1]: c.paths = None
+        log(s, u.email, "framework.credit.edit", f"credit:{cid}", d); s.commit(); return {"ok": True}
     # ---- visual credit editor (drafts only) ----
     def draft_of(s, vid):
         v = s.get(FrameworkVersion, vid)
@@ -342,7 +352,7 @@ def create_app(db_url=None):
         s.expire(v, ["credits"])
         probs, summ = FW_validate(ver_meta(v), v_content(v)); fw = s.get(Framework, v.framework_id)
         return {"id": v.id, "framework": {"id": fw.id, "code": fw.code, "name": fw.name}, "version": v.version, "published": v.published, "state": FW_state(v), "editable": not v.published, "building_types": v.building_types, "levels": v.levels,
-                "validity_years": v.validity_years, "requires_technical_review": v.requires_technical_review, "credits": [{"id": c.id, "code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits],
+                "validity_years": v.validity_years, "requires_technical_review": v.requires_technical_review, "credits": [{"id": c.id, "code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points, "condition": c.condition, "paths": c.paths} for c in v.credits],
                 "problems": probs, "summary": summ, "can_publish": not any(p["level"] == "error" for p in probs) and not v.published}
     @app.get("/framework-versions/{vid}/editor")
     def fw_editor(vid: int, u=Depends(user), s=Depends(db)):
@@ -391,7 +401,7 @@ def create_app(db_url=None):
         if s.query(FrameworkVersion).filter_by(framework_id=v.framework_id, version=nv).count(): raise HTTPException(409, "that version label is already used")
         n = FrameworkVersion(framework_id=v.framework_id, version=nv, building_types=list(v.building_types or []), levels=[dict(l) for l in v.levels or []], validity_years=v.validity_years, requires_technical_review=v.requires_technical_review)
         s.add(n); s.flush()
-        for c in v.credits: s.add(Credit(version_id=n.id, code=c.code, category=c.category, name=c.name, mandatory=c.mandatory, max_points=c.max_points))
+        for c in v.credits: s.add(Credit(version_id=n.id, code=c.code, category=c.category, name=c.name, mandatory=c.mandatory, max_points=c.max_points, condition=c.condition, paths=c.paths))
         log(s, u.email, "framework.clone", f"version:{n.id}", {"from": vid}); s.commit(); return {"version_id": n.id}
     @app.delete("/framework-versions/{vid}")
     def fw_discard(vid: int, u=Depends(user), s=Depends(db)):
@@ -535,7 +545,7 @@ def create_app(db_url=None):
         s.flush(); s.expire(a, ["assessments"]); new_id = {}; capped = 0
         for c in tv.credits:
             cl = claims.get(c.code, 0); cp = min(cl, c.max_points); capped += int(cp < cl); new_id[c.code] = c.id
-            s.add(Assessment(application_id=aid, credit_id=c.id, claimed_points=cp, decision="Pending"))
+            s.add(new_assessment(aid, c, b, cp))
         dropped = 0
         for e in s.query(Evidence).filter_by(application_id=aid):
             ids = [new_id[old_code[i]] for i in (e.credit_ids or []) if old_code.get(i) in new_id]; dropped += int(bool(e.credit_ids) and not ids); e.credit_ids = ids
@@ -570,6 +580,10 @@ def create_app(db_url=None):
     def mk_b(b: BIn, force: bool = False, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); x = create_building(s, u, b.model_dump(), force); s.commit()
         pct, missing = PR.completeness(b_dict(x)); return {"id": x.id, "code": x.code, "profile_completeness": pct}
+    def new_assessment(aid, c, b, claim=0):
+        """Assessment for a credit; credits whose condition the building does not meet start as Not applicable."""
+        ap, why = FW.applies(c.condition, b)
+        return Assessment(application_id=aid, credit_id=c.id, claimed_points=0 if (not ap or c.paths) else claim, decision="Pending" if ap else "Not applicable", comment=None if ap else why)
     def get_b(s, u, bid):
         b = s.get(Building, bid)
         if not b: raise HTTPException(404)
@@ -813,9 +827,9 @@ def create_app(db_url=None):
         if FW_state(v) != "in_force": raise HTTPException(422, f"this framework version is {FW_state(v).replace('_', ' ')}" + (f" (effective {v.effective_from})" if v.effective_from and FW_state(v) == "scheduled" else "") + "; use a version that is in force (see /framework-versions/available)")
         if b.category not in v.building_types: raise HTTPException(422, "framework not applicable to building category")
         a = Application(building_id=b.id, version_id=v.id, applicant_id=u.id); s.add(a); s.flush()
-        for c in v.credits: s.add(Assessment(application_id=a.id, credit_id=c.id, claimed_points=0, decision="Pending"))
+        for c in v.credits: s.add(new_assessment(a.id, c, b))
         log(s, u.email, "application.create", f"app:{a.id}"); s.commit(); return {"id": a.id, "status": a.status}
-    class ClaimIn(BaseModel): credit_id: int; points: float
+    class ClaimIn(BaseModel): credit_id: int; points: float; path: str | None = None
     @app.post("/applications/{aid}/claims")
     def claim(aid: int, c: ClaimIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); a = get_app(s, aid, u)
@@ -823,7 +837,15 @@ def create_app(db_url=None):
         x = next((x for x in a.assessments if x.credit_id == c.credit_id), None)
         cr = s.get(Credit, c.credit_id)
         if not x: raise HTTPException(404, "credit not in application")
-        if c.points < 0 or c.points > cr.max_points: raise HTTPException(422, "points outside 0..max")
+        if x.decision == "Not applicable": raise HTTPException(409, f"credit {cr.code} does not apply to this building: {x.comment or ''}")
+        cap = cr.max_points
+        if cr.paths:
+            if c.path is None and x.path is None: raise HTTPException(422, "choose a compliance path: " + ", ".join(p["code"] for p in cr.paths))
+            pc = c.path if c.path is not None else x.path; pp = next((p for p in cr.paths if p["code"] == pc), None)
+            if not pp: raise HTTPException(422, "path must be one of " + ", ".join(p["code"] for p in cr.paths))
+            cap = min(cap, pp.get("max_points", cap)); x.path = pc
+        elif c.path: raise HTTPException(422, "this credit has no alternative paths")
+        if c.points < 0 or c.points > cap: raise HTTPException(422, f"points outside 0..{cap:g}")
         x.claimed_points = c.points; x.decision = "Pending" if x.decision in ("Rejected", "Ineligible") else x.decision
         log(s, u.email, "claim", f"app:{aid}", c.model_dump()); s.commit(); return {"ok": True}
     @app.get("/applications/{aid}/score")
@@ -909,6 +931,7 @@ def create_app(db_url=None):
         v = s.get(FrameworkVersion, a.version_id); out = []
         for c in v.credits:
             x = next(x for x in a.assessments if x.credit_id == c.id)
+            if x.decision == "Not applicable": continue
             if x.claimed_points > 0 or c.mandatory:
                 evs = s.query(Evidence).filter_by(application_id=a.id).all()
                 if not any(c.id in (e.credit_ids or []) for e in evs): out.append(f"{c.code}: no evidence mapped")
@@ -945,11 +968,13 @@ def create_app(db_url=None):
         if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, a.status)
         g = gaps(s, a)
         if g: raise HTTPException(422, {"gaps": g})
-        move_app(s, a, "Submitted", "submitted", u); log(s, u.email, "application.submit", f"app:{aid}"); s.commit(); return {"status": a.status}
+        move_app(s, a, "Submitted", "submitted", u); log(s, u.email, "application.submit", f"app:{aid}")
+        inv = raise_invoice(s, a, s.get(Building, a.building_id)); s.commit(); return {"status": a.status, "invoice": inv.number if inv else None}
     @app.post("/applications/{aid}/assign")
     def assign(aid: int, assessor_email: str, u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority"); a = get_app(s, aid, u)
         if a.status not in ("Submitted", "Under review", "Clarification requested"): raise HTTPException(409, f"cannot assign an assessor while application is {a.status}")
+        fee_gate(s, a)
         asr = s.query(User).filter_by(email=assessor_email, role="assessor").first()
         if not asr: raise HTTPException(404, "assessor")
         applicant = s.get(User, a.applicant_id)
@@ -1251,7 +1276,7 @@ def create_app(db_url=None):
         for cr in new_v.credits:
             prev = next((oid for oid, code in old_codes.items() if code == cr.code), None)
             claim = min(old_claims.get(prev, 0) or 0, cr.max_points) if prev else 0   # carried claims are capped by the new max
-            s.add(Assessment(application_id=a.id, credit_id=cr.id, claimed_points=claim, decision="Pending"))
+            s.add(new_assessment(a.id, cr, b, claim))
         carried, dropped = 0, []
         for ev in s.query(Evidence).filter_by(application_id=old_app.id):
             if ev.status in ("Rejected", "Superseded"): continue
@@ -1484,9 +1509,8 @@ def create_app(db_url=None):
         return Response(PF.to_xlsx(d), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="portfolio-report.xlsx"'})
     @app.get("/reports/authority")
     def rep(u=Depends(user), s=Depends(db)):
-        need(u, "authority", "admin"); out = {}
-        for a in s.query(Application).all(): out[a.status] = out.get(a.status, 0) + 1
-        return {"applications_by_status": out}
+        need(u, "authority", "admin"); from . import analytics as AN
+        return AN.build(s.query(Application).all(), s.query(AppStatusHistory).all(), s.query(Certificate).all(), as_system(s, lambda: s.query(User).filter(User.role.in_(["assessor", "reviewer"])).all()))
     @app.get("/audit")
     def audit(limit: int = 0, u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority")
@@ -1837,6 +1861,173 @@ def create_app(db_url=None):
             s.add(CalcResult(building_id=b.id, indicator=f"ieq_{k}_within_limits", value=v["within_limits_pct"], unit="%", basis="measured", period=period,
                              inputs=dict(limit=v["limit"], samples=v["samples"], sensors=v["sensors"], hours_utc=r["window"]["hours_utc"]), method="share of valid samples inside the configured band")); out[k] = v["within_limits_pct"]
         log(s, u.email, "calc.ieq", f"building:{b.id}", {"period": period, **out}); s.commit(); return {"period": period, "recorded": out}
+    # ---- occupant comfort surveys ----
+    from . import comfort as CF
+    class SurveyIn(BaseModel): title: str; zones: list[str] | None = None; min_responses: int = 10
+    def survey_of(s, u, sid, write=False):
+        x = s.get(Survey, sid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id); return x
+    def survey_json(x, n=None): return {"id": x.id, "title": x.title, "status": x.status, "zones": x.zones, "min_responses": x.min_responses, "responses": n, "link": f"/s/{x.token}", "created": str(x.created)}
+    @app.post("/buildings/{bid}/surveys")
+    def add_survey(bid: int, i: SurveyIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); get_b(s, u, bid)
+        if not i.title.strip(): raise HTTPException(422, "a title is required")
+        if not 3 <= i.min_responses <= 1000: raise HTTPException(422, "minimum responses must be between 3 and 1000")
+        zones = [z.strip() for z in (i.zones or []) if z.strip()] or None
+        if zones and (len(zones) > 50 or len(set(zones)) != len(zones)): raise HTTPException(422, "zones must be unique, at most 50")
+        x = Survey(building_id=bid, title=i.title.strip(), token=secrets.token_urlsafe(12), zones=zones, min_responses=i.min_responses, created_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "survey.create", f"building:{bid}", {"id": x.id}); s.commit(); return survey_json(x, 0)
+    @app.get("/buildings/{bid}/surveys")
+    def list_surveys(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return [survey_json(x, s.query(SurveyResponse).filter_by(survey_id=x.id).count()) for x in s.query(Survey).filter_by(building_id=bid).order_by(Survey.id.desc())]
+    class SurveyState(BaseModel): status: str
+    @app.put("/surveys/{sid}")
+    def set_survey(sid: int, i: SurveyState, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); x = survey_of(s, u, sid)
+        if i.status not in ("open", "closed"): raise HTTPException(422, "status must be open or closed")
+        x.status = i.status; log(s, u.email, "survey.status", f"building:{x.building_id}", {"id": sid, "status": i.status}); s.commit(); return survey_json(x)
+    def survey_rows(s, sid): return s.query(SurveyResponse).filter_by(survey_id=sid).order_by(SurveyResponse.id).all()
+    @app.get("/surveys/{sid}/results")
+    def survey_results(sid: int, u=Depends(user), s=Depends(db)):
+        x = survey_of(s, u, sid); rows = survey_rows(s, sid); r = CF.results(rows, x.min_responses); r["survey"] = survey_json(x, len(rows))
+        r["comments"] = [{"zone": y.zone, "comment": y.comment, "at": str(y.created)} for y in rows if y.comment] if u.role in OPS + ("assessor", "authority", "reviewer") else []
+        return r
+    @app.post("/surveys/{sid}/record")
+    def record_survey(sid: int, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); x = survey_of(s, u, sid); r = CF.results(survey_rows(s, sid), x.min_responses)
+        if not r["valid"]: raise HTTPException(409, f"only {r['responses']} of the {x.min_responses} responses needed so far")
+        b = s.get(Building, x.building_id); per = f"survey {x.id}: {x.title}"
+        s.add(CalcResult(building_id=b.id, indicator="occupant_satisfaction", value=r["satisfaction_pct"], unit="%", basis="measured", period=per,
+                         inputs={"responses": r["responses"], "question": "overall", "satisfied_from": CF.SATISFIED_FROM}, method="share of occupants scoring overall satisfaction 5-7 on a 7-point scale"))
+        log(s, u.email, "calc.survey", f"building:{b.id}", {"survey": sid, "pct": r["satisfaction_pct"]}); s.commit(); return {"recorded": {"occupant_satisfaction": r["satisfaction_pct"]}, "period": per}
+    # public, no sign-in: occupants answer through the survey link
+    def public_survey(s, token):
+        set_ctx(s, "system"); x = s.query(Survey).filter_by(token=token).first()
+        if not x: raise HTTPException(404, "survey not found")
+        return x
+    @app.get("/s/{token}/info")
+    def survey_info(token: str, s=Depends(db)):
+        x = public_survey(s, token); b = s.get(Building, x.building_id)
+        return {"title": x.title, "building": b.name, "open": x.status == "open", "zones": x.zones, "questions": CF.QUESTIONS, "scale": {"min": CF.SCALE[0], "max": CF.SCALE[1], "low": "very dissatisfied", "high": "very satisfied"}}
+    class RespIn(BaseModel): scores: dict[str, int]; zone: str | None = None; comment: str | None = None
+    @app.post("/s/{token}/responses")
+    def survey_answer(token: str, i: RespIn, request: Request, s=Depends(db)):
+        x = public_survey(s, token)
+        if x.status != "open": raise HTTPException(409, "this survey is closed")
+        try: CF.validate_response(i.scores, i.comment, i.zone, x.zones)
+        except ValueError as e: raise HTTPException(422, str(e))
+        ch = hashlib.sha256(f"{x.id}|{client_ip(request)}".encode()).hexdigest()[:24]
+        recent = s.query(SurveyResponse).filter(SurveyResponse.survey_id == x.id, SurveyResponse.client == ch, SurveyResponse.created > dt.datetime.utcnow() - dt.timedelta(hours=1)).count()
+        if recent >= int(os.environ.get("SURVEY_MAX_PER_HOUR", "10")): raise HTTPException(429, "too many responses from this connection; try again later")
+        s.add(SurveyResponse(survey_id=x.id, zone=i.zone, scores=i.scores, comment=(i.comment or "").strip() or None, client=ch)); s.commit(); return {"ok": True, "thanks": "Your answers were recorded anonymously."}
+    @app.get("/s/{token}", response_class=HTMLResponse)
+    def survey_page(token: str):
+        return (pathlib.Path(__file__).parent / "survey.html").read_text().replace("__TOKEN__", re.sub(r"[^A-Za-z0-9_-]", "", token))
+    # ---- recommendations ----
+    from . import recommend as RC
+    class MeasureIn(BaseModel):
+        name: str; indicator: str; saving_pct: float; capex_per_m2: float | None = None; applies_categories: list[str] | None = None; source: str
+    def measure_json(m): return {"id": m.id, "name": m.name, "indicator": m.indicator, "saving_pct": m.saving_pct, "capex_per_m2": m.capex_per_m2, "applies_categories": m.applies_categories, "source": m.source, "active": m.active}
+    @app.post("/measures")
+    def add_measure(i: MeasureIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        try: RC.validate_measure(i.model_dump())
+        except RC.MeasureError as e: raise HTTPException(422, str(e))
+        m = Measure(name=i.name.strip(), indicator=i.indicator, saving_pct=i.saving_pct, capex_per_m2=i.capex_per_m2, applies_categories=i.applies_categories or None, source=i.source.strip(), created_by=u.email)
+        s.add(m); s.flush(); log(s, u.email, "measure.add", f"measure:{m.id}", {"name": m.name}); s.commit(); return {"id": m.id}
+    @app.get("/measures")
+    def list_measures(u=Depends(user), s=Depends(db)): return [measure_json(m) for m in s.query(Measure).order_by(Measure.id)]
+    @app.put("/measures/{mid}/active")
+    def measure_active(mid: int, active: bool, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); m = s.get(Measure, mid)
+        if not m: raise HTTPException(404, "not found")
+        m.active = active; log(s, u.email, "measure.active", f"measure:{mid}", {"active": active}); s.commit(); return measure_json(m)
+    @app.get("/buildings/{bid}/recommendations")
+    def recommendations(bid: int, rate: float | None = None, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid)
+        if rate is not None and rate <= 0: raise HTTPException(422, "rate must be above zero")
+        latest = {}
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): latest[r.indicator] = (r.value, r.unit, r.basis)
+        rate_src = "supplied" if rate is not None else None
+        if rate is None:
+            for tf in s.query(Tariff).filter_by(building_id=bid, kind="electricity").order_by(Tariff.effective_from.desc()).limit(1):
+                if tf.slabs and not tf.tou_periods: rate = tf.slabs[-1].get("rate"); rate_src = f"tariff {tf.name} (top slab)"
+        app_ = s.query(Application).filter_by(building_id=bid).order_by(Application.id.desc()).first(); gaps = None; nxt = None
+        if app_:
+            rep = AR.build(s, app_); gaps = RC.credit_gaps(rep["credits"]); sc = rep["score"]; nxt = sc["next_level_awarded"] if app_.status != "Draft" else sc["next_level_indicative"]
+        return {"building": {"id": b.id, "name": b.name}, "application_id": app_.id if app_ else None, "next_level": nxt, "credit_opportunities": gaps or [],
+                "measures": RC.measures_for(s.query(Measure).filter_by(active=True).all(), b, latest, rate), "energy_rate": rate, "energy_rate_source": rate_src,
+                "notes": ["Measures come from the catalogue maintained by your administrator; each cites its source.", "Payback is simple (no discounting, maintenance or degradation)."] + ([] if rate else ["No energy price known: supply ?rate= or add an electricity tariff to see payback."])}
+    # ---- fees and invoices (ADM-006) ----
+    from . import fees as FE
+    class FeeIn(BaseModel):
+        name: str; framework_id: int | None = None; building_category: str | None = None; currency: str = "INR"; base_amount: float = 0; per_m2: float = 0; tax_pct: float = 0
+    def fee_json(f): return {"id": f.id, "name": f.name, "framework_id": f.framework_id, "building_category": f.building_category, "currency": f.currency, "base_amount": f.base_amount, "per_m2": f.per_m2, "tax_pct": f.tax_pct, "active": f.active}
+    @app.post("/fee-schedules")
+    def add_fee(i: FeeIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        try: FE.validate_schedule(i.model_dump())
+        except FE.FeeError as e: raise HTTPException(422, str(e))
+        if i.framework_id and not s.get(Framework, i.framework_id): raise HTTPException(422, "unknown framework")
+        f = FeeSchedule(name=i.name.strip(), framework_id=i.framework_id, building_category=i.building_category, currency=i.currency.strip().upper(), base_amount=i.base_amount, per_m2=i.per_m2, tax_pct=i.tax_pct, created_by=u.email)
+        s.add(f); s.flush(); log(s, u.email, "fee.schedule.add", f"fee:{f.id}", {"name": f.name}); s.commit(); return {"id": f.id}
+    @app.get("/fee-schedules")
+    def list_fees(u=Depends(user), s=Depends(db)): return [fee_json(f) for f in s.query(FeeSchedule).order_by(FeeSchedule.id)]
+    @app.put("/fee-schedules/{fid}/active")
+    def fee_active(fid: int, active: bool, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); f = s.get(FeeSchedule, fid)
+        if not f: raise HTTPException(404, "not found")
+        f.active = active; log(s, u.email, "fee.schedule.active", f"fee:{fid}", {"active": active}); s.commit(); return fee_json(f)
+    def inv_json(x): return {"id": x.id, "number": x.number, "application_id": x.application_id, "lines": x.lines, "subtotal": x.subtotal, "tax": x.tax, "total": x.total, "currency": x.currency, "status": x.status,
+                             "issued": str(x.issued), "paid_at": str(x.paid_at) if x.paid_at else None, "payment_ref": x.payment_ref, "void_reason": x.void_reason}
+    def raise_invoice(s, a, b):
+        """Called on first submission: one invoice per application, from the most specific active schedule (none means no fee)."""
+        def go():
+            if s.query(Invoice).filter(Invoice.application_id == a.id, Invoice.status != "void").first(): return None
+            v = s.get(FrameworkVersion, a.version_id); sch = FE.pick(s.query(FeeSchedule).all(), v.framework_id, b.category)
+            if not sch: return None
+            calc = FE.compute(sch, b.built_up_area or 0)
+            if not calc["lines"]: return None
+            x = Invoice(number="tmp", application_id=a.id, schedule_id=sch.id, status="issued", **calc); s.add(x); s.flush(); x.number = FE.number(x.id); s.flush(); return x
+        x = as_system(s, go)
+        if x: notify(s, a.applicant_id, "invoice", f"Invoice {x.number} for {x.currency} {x.total:,.2f} was issued for application #{a.id}.", f"invoice:{x.id}", f"invoice:{x.id}")
+        return x
+    def fee_gate(s, a):
+        if os.environ.get("REQUIRE_FEE_BEFORE_REVIEW", "0") == "1":
+            x = s.query(Invoice).filter(Invoice.application_id == a.id, Invoice.status == "issued").first()
+            if x: raise HTTPException(402, f"invoice {x.number} is unpaid; review cannot start until the fee is recorded as paid")
+    def inv_of(s, u, iid):
+        x = s.get(Invoice, iid)
+        if not x: raise HTTPException(404, "not found")
+        get_app(s, x.application_id, u); return x
+    @app.get("/applications/{aid}/invoices")
+    def app_invoices(aid: int, u=Depends(user), s=Depends(db)):
+        get_app(s, aid, u); return [inv_json(x) for x in s.query(Invoice).filter_by(application_id=aid).order_by(Invoice.id)]
+    @app.get("/invoices")
+    def all_invoices(status: str | None = None, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "authority"); q = s.query(Invoice).order_by(Invoice.id.desc())
+        if status: q = q.filter(Invoice.status == status)
+        rows = q.limit(500).all(); return {"invoices": [inv_json(x) for x in rows], "outstanding": round(sum(x.total for x in rows if x.status == "issued"), 2), "paid": round(sum(x.total for x in rows if x.status == "paid"), 2)}
+    class PayIn(BaseModel): reference: str
+    @app.post("/invoices/{iid}/pay")
+    def pay_invoice(iid: int, i: PayIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "authority"); x = inv_of(s, u, iid)
+        if x.status != "issued": raise HTTPException(409, f"invoice is {x.status}")
+        if len(i.reference.strip()) < 3: raise HTTPException(422, "a payment reference is required")
+        x.status, x.paid_at, x.payment_ref, x.recorded_by = "paid", dt.datetime.utcnow(), i.reference.strip(), u.email
+        a = s.get(Application, x.application_id); log(s, u.email, "invoice.paid", f"app:{x.application_id}", {"invoice": x.number, "ref": x.payment_ref})
+        notify(s, a.applicant_id, "invoice", f"Payment recorded for invoice {x.number}. Thank you.", f"invoice:{x.id}", f"invoice-paid:{x.id}"); s.commit(); return inv_json(x)
+    @app.post("/invoices/{iid}/void")
+    def void_invoice(iid: int, i: ReasonIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = inv_of(s, u, iid)
+        if x.status == "paid": raise HTTPException(409, "a paid invoice cannot be voided")
+        if x.status == "void": raise HTTPException(409, "already void")
+        x.status, x.void_reason = "void", need_reason(i); log(s, u.email, "invoice.void", f"app:{x.application_id}", {"invoice": x.number, "reason": x.void_reason}); s.commit(); return inv_json(x)
+    @app.get("/invoices/{iid}/pdf")
+    def invoice_pdf(iid: int, u=Depends(user), s=Depends(db)):
+        x = inv_of(s, u, iid); a = s.get(Application, x.application_id); b = s.get(Building, a.building_id); o = as_system(s, lambda: s.get(Org, b.org_id).name)
+        return Response(FE.pdf(inv_json(x), b.name, o), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{x.number}.pdf"'})
     # ---- utility bills and tariffs ----
     from . import tariffs as TF, storage as ST2
     class BillIn(BaseModel):
@@ -2506,7 +2697,7 @@ def create_app(db_url=None):
         return {"id": a.id, "status": a.status, "credits": [
             {"credit_id": x.credit_id, "code": cr[x.credit_id].code, "name": cr[x.credit_id].name,
              "mandatory": cr[x.credit_id].mandatory, "max": cr[x.credit_id].max_points,
-             "claimed": x.claimed_points, "awarded": x.awarded_points, "decision": x.decision} for x in a.assessments],
+             "claimed": x.claimed_points, "awarded": x.awarded_points, "decision": x.decision, "path": x.path, "paths": cr[x.credit_id].paths, "note": x.comment if x.decision == "Not applicable" else None} for x in a.assessments],
             "observations": [{"id": o.id, "issue": o.issue, "status": o.status} for o in s.query(Observation).filter_by(application_id=aid)]}
     # ---- e-mail delivery, invite / reset links, scheduler ----
     from . import mailer

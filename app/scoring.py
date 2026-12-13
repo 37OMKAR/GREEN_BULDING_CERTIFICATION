@@ -1,20 +1,37 @@
-"""Scoring engine: rules are data (credits + levels). Prerequisites evaluated separately."""
+"""Scoring engine: rules are data (credits + levels). Prerequisites evaluated separately.
+Credits whose assessment is "Not applicable" (condition not met by the building) are left out of both prerequisites and points.
+A credit with alternative compliance paths is capped by the chosen path's maximum."""
+NA = "Not applicable"
+
+
+def cap_for(c, a):
+    cap = c.max_points
+    paths = getattr(c, "paths", None)
+    if paths and a is not None and getattr(a, "path", None):
+        p = next((p for p in paths if p.get("code") == a.path), None)
+        if p is not None: cap = min(cap, p.get("max_points", cap))
+    return cap
+
+
 def score(credits, assessments, levels, final):
     by = {a.credit_id: a for a in assessments}
     pts = lambda a: (a.awarded_points if final else a.claimed_points) or 0
     ok = lambda a: a is not None and (a.decision == "Accepted" if final else a.claimed_points >= 0)
-    prereq, total, per = [], 0.0, []
+    prereq, total, per, na = [], 0.0, [], []
     for c in credits:
         a = by.get(c.id)
+        if a is not None and a.decision == NA: na.append(c.code); continue
         if c.mandatory:
-            prereq.append({"credit": c.code, "met": bool(a and (a.decision == "Accepted" if final else a.decision != "Ineligible"))})
+            met = bool(a and (a.decision == "Accepted" if final else a.decision != "Ineligible"))
+            if met and getattr(c, "paths", None) and not getattr(a, "path", None): met = False      # a path must be chosen
+            prereq.append({"credit": c.code, "met": met})
         else:
-            p = min(pts(a), c.max_points) if a and ok(a) else 0
-            total += p; per.append({"credit": c.code, "points": p, "max": c.max_points})
+            p = min(pts(a), cap_for(c, a)) if a and ok(a) else 0
+            total += p; per.append({"credit": c.code, "points": p, "max": cap_for(c, a)})
     all_met = all(p["met"] for p in prereq)
     rating = None
     if all_met:
         for lv in sorted(levels, key=lambda l: l["min_points"]):
             if total >= lv["min_points"]: rating = lv["name"]
-    return {"prerequisites": prereq, "prerequisites_met": all_met, "points": per,
+    return {"prerequisites": prereq, "prerequisites_met": all_met, "points": per, "not_applicable": na,
             "total_points": total, "rating": rating, "basis": "final" if final else "indicative"}

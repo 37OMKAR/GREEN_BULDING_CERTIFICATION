@@ -97,6 +97,8 @@ class Credit(Base):
     id = Column(Integer, primary_key=True); version_id = Column(Integer, ForeignKey("framework_versions.id"))
     code = Column(String); category = Column(String); name = Column(String)
     mandatory = Column(Boolean); max_points = Column(Float)
+    condition = Column(JSON, nullable=True)   # when the credit applies: {categories, min_area, max_area, min_floors, max_floors, stages}
+    paths = Column(JSON, nullable=True)       # alternative compliance paths: [{code, name, max_points}]
 
 class Application(Base):
     __tablename__ = "applications"
@@ -113,7 +115,7 @@ class Assessment(Base):  # per-credit claim + assessor decision
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
     credit_id = Column(Integer, ForeignKey("credits.id")); claimed_points = Column(Float, default=0)
     awarded_points = Column(Float, nullable=True); decision = Column(String, default="Pending")
-    comment = Column(Text)
+    comment = Column(Text); path = Column(String, nullable=True)
 
 class Evidence(Base):
     __tablename__ = "evidence"
@@ -517,3 +519,38 @@ class InspectionSchedule(Base):
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
     title = Column(String); due = Column(String); assignee = Column(String, nullable=True); status = Column(String, default="scheduled")  # scheduled, done, cancelled
     inspection_id = Column(Integer, ForeignKey("inspections.id"), nullable=True); created_by = Column(String); created = Column(DateTime, default=now)
+
+
+class Survey(Base):
+    __tablename__ = "surveys"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    title = Column(String); token = Column(String, unique=True, index=True); status = Column(String, default="open")   # open | closed
+    zones = Column(JSON, nullable=True); min_responses = Column(Integer, default=10); created_by = Column(String); created = Column(DateTime, default=now)
+
+class SurveyResponse(Base):
+    __tablename__ = "survey_responses"
+    id = Column(Integer, primary_key=True); survey_id = Column(Integer, ForeignKey("surveys.id"), index=True)
+    zone = Column(String, nullable=True); scores = Column(JSON); comment = Column(String, nullable=True)
+    client = Column(String, nullable=True, index=True)   # hash of the client address, only used to limit repeat submissions
+    created = Column(DateTime, default=now)
+
+
+class Measure(Base):
+    """Catalogue of improvement measures (admin-managed; every entry names its source). Drives recommendations."""
+    __tablename__ = "measures"
+    id = Column(Integer, primary_key=True); name = Column(String); indicator = Column(String); saving_pct = Column(Float); capex_per_m2 = Column(Float, nullable=True)
+    applies_categories = Column(JSON, nullable=True); source = Column(String); active = Column(Boolean, default=True, nullable=False, server_default="1"); created_by = Column(String); created = Column(DateTime, default=now)
+
+
+class FeeSchedule(Base):
+    __tablename__ = "fee_schedules"
+    id = Column(Integer, primary_key=True); name = Column(String); framework_id = Column(Integer, ForeignKey("frameworks.id"), nullable=True); building_category = Column(String, nullable=True)
+    currency = Column(String, default="INR"); base_amount = Column(Float, default=0); per_m2 = Column(Float, default=0); tax_pct = Column(Float, default=0)
+    active = Column(Boolean, default=True, nullable=False, server_default="1"); created_by = Column(String); created = Column(DateTime, default=now)
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    id = Column(Integer, primary_key=True); number = Column(String, unique=True); application_id = Column(Integer, ForeignKey("applications.id"), index=True)
+    schedule_id = Column(Integer, ForeignKey("fee_schedules.id"), nullable=True); lines = Column(JSON); subtotal = Column(Float); tax = Column(Float); total = Column(Float); currency = Column(String)
+    status = Column(String, default="issued")   # issued | paid | void
+    issued = Column(DateTime, default=now); paid_at = Column(DateTime, nullable=True); payment_ref = Column(String, nullable=True); recorded_by = Column(String, nullable=True); void_reason = Column(String, nullable=True)

@@ -106,10 +106,10 @@ ssoInit();
 async function logout(){try{await fetch('/logout',{method:'POST',headers:{'Authorization':'Bearer '+(window.tok||'')}})}catch(e){}window.tok=null;window.role=null;document.body.classList.remove('authed');$('pw').value='';$('out').innerHTML=''}
 function gate(){document.querySelectorAll('[data-r]').forEach(e=>e.classList.toggle('hide',!e.dataset.r.split(',').includes(window.role)))}
 new MutationObserver(gate).observe(document.getElementById('out'),{childList:true,subtree:true});
-const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['map','Map'],['met','Meters'],['ww','Water &amp; waste'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['calc','Calculators'],['con','Construction'],['insp','Inspections']]],['Account',[['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
+const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['map','Map'],['met','Meters'],['ww','Water &amp; waste'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['calc','Calculators'],['con','Construction'],['rec','Improve'],['insp','Inspections']]],['Account',[['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
 function go(t){tab=t;const nv=NAV();$('nav').innerHTML=nv.map(([g,items])=>`<div class=grp>${g}</div>`+items.map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')).join('');
  $('crumb').innerHTML=Object.fromEntries(nv.flatMap(x=>x[1]))[t]||'';
- ({dash,map:mapv,calc,con,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
+ ({dash,map:mapv,calc,con,rec,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -182,8 +182,8 @@ async function open_(id){const a=await api('/applications/'+id);if(!a)return;con
  ${gp?gp.gaps.filter(g=>g.severity!='info').slice(0,6).map(g=>`<div><small><b>${esc(g.credit)}</b> ${esc(g.message)}</small></div>`).join(''):''}</div>
  <div class=cols2><section>
  <div class=card flush><div class=cardhead style="padding:16px 22px 8px"><h4 style="margin:0">Credits</h4><small>${claimed} / ${maxp} points claimed</small></div><div class=tbl>`
- +a.credits.map(c=>`<div class=trow><div class=tcode>${esc(c.code)}</div><div class=tname><b>${esc(c.name)}</b>${c.mandatory?' <span class=tag>prerequisite</span>':''}</div><div class=tclaim>${c.mandatory?'<small>no points</small>':`<b>${c.claimed}</b> <small>/ ${c.max}</small>${pbar(c.claimed,c.max)}`}</div><div class=tdec>${chip(c.decision)}${c.awarded!=null&&!c.mandatory?`<small>awarded ${c.awarded}</small>`:''}</div>
- <div class=tact><button data-r="owner,consultant" onclick="claim(${a.id},${c.credit_id})">Claim</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div></div>`).join('')
+ +a.credits.map(c=>`<div class=trow><div class=tcode>${esc(c.code)}</div><div class=tname><b>${esc(c.name)}</b>${c.mandatory?' <span class=tag>prerequisite</span>':''}${c.path?` <span class=tag>path ${esc(c.path)}</span>`:''}${c.decision=='Not applicable'?`<small>${esc(c.note||'')}</small>`:''}</div><div class=tclaim>${c.mandatory?'<small>no points</small>':`<b>${c.claimed}</b> <small>/ ${c.max}</small>${pbar(c.claimed,c.max)}`}</div><div class=tdec>${chip(c.decision)}${c.awarded!=null&&!c.mandatory?`<small>awarded ${c.awarded}</small>`:''}</div>
+ <div class=tact><button data-r="owner,consultant" onclick='claim(${a.id},${c.credit_id},${JSON.stringify(c.paths||null).replace(/'/g,"&#39;")})'>Claim</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div></div>`).join('')
  +`</div></div>
  <div class=cardhead><h4>Observations</h4><button data-r="assessor" onclick="newObs(${a.id})">Raise observation</button></div>`
  +(obsl.length?obsl.map(o=>`<div class="card ${o.overdue?'high':''}"><b>${esc(o.code)}</b> ${esc(o.issue)} ${chip(o.status)} ${o.due?`<small>due ${esc(o.due)}${o.overdue?' · OVERDUE':''}</small>`:''}<br><button onclick="thread(${o.id},${a.id})">Open thread</button></div>`).join(''):'<div class=card><small>No observations raised.</small></div>')
@@ -194,7 +194,7 @@ async function open_(id){const a=await api('/applications/'+id);if(!a)return;con
  <label>Folder</label><select id=evd>${FOLDERS.map(f=>`<option>${f}</option>`).join('')}</select><label>Expiry date (optional)</label><input id=eve type=date>
  <label>Supports credits</label>${a.credits.map(c=>`<label style="font-weight:400"><input type=checkbox class=evc value=${c.credit_id}> ${esc(c.code)}</label>`).join('')}
  <label>Revising existing evidence? (id, optional)</label><input id=evr type=number><br><button onclick="evup(${a.id})">Upload</button></details>
- <div class=cardhead><h4>Status history</h4></div><div class=card>${hist.map(h=>`<div class=tl><i></i><div><b>${esc(h.to)}</b><small>${esc(h.from?h.from+' → ':'')}${esc(h.by)}${h.reason?' · '+esc(h.reason):''}</small></div></div>`).join('')||'<small>No history.</small>'}</div></aside></div>`}
+ <div id=invbox></div><div class=cardhead><h4>Status history</h4></div><div class=card>${hist.map(h=>`<div class=tl><i></i><div><b>${esc(h.to)}</b><small>${esc(h.from?h.from+' → ':'')}${esc(h.by)}${h.reason?' · '+esc(h.reason):''}</small></div></div>`).join('')||'<small>No history.</small>'}</div></aside></div>`;loadInv(id)}
 async function newObs(a){const issue=prompt('Observation (what must the applicant fix or explain?)');if(!issue)return;const due=prompt('Due date YYYY-MM-DD (optional)')||null;
  const r=await api(`/applications/${a}/observations`,'POST',{issue,due});if(r){alert(r.code+' raised');open_(a)}}
 async function thread(o,a){const t=await api('/observations/'+o);if(!t)return;
@@ -211,10 +211,14 @@ async function teamDel(id,u){if(confirm('Remove this person from the project?')&
 async function coiDecl(a,conflict){let note='';if(conflict){note=prompt('Describe the conflict of interest (at least 10 characters). You will be removed from this application.');if(!note)return}
  const r=await api(`/applications/${a}/conflict-declaration`,'POST',{conflict,note});if(r){alert(r.declared);open_(a)}}
 async function appeal(a){const reason=prompt('Grounds for appeal (at least 20 characters)');if(!reason)return;const r=await api(`/applications/${a}/appeal`,'POST',{reason});if(r){alert('Appeal filed');open_(a)}}
-async function wf(){const [sl,ap]=await Promise.all([api('/sla'),['authority','admin'].includes(window.role)?api('/appeals'):[]]);if(!sl)return;
+async function wf(){const priv=['authority','admin'].includes(window.role);const [sl,ap,an]=await Promise.all([api('/sla'),priv?api('/appeals'):[],priv?qapi('/reports/authority'):null]);if(!sl)return;
  const od=sl.filter(x=>x.overdue),cols=[['Submitted','Waiting for an assessor'],['Under review','Being assessed'],['Clarification requested','Waiting for the applicant'],['Technical review','Technical review'],['Ready for approval','Ready for approval']];
  const card=x=>`<div class="kcard ${x.overdue?'late':''}" onclick="open_(${x.application_id})"><b>#${x.application_id}</b><small>waiting on ${esc(x.waiting_on)}</small><div class=pbarwrap>${pbar(Math.min(x.days_in_status,x.sla_days),x.sla_days)}</div><small>day ${x.days_in_status} of ${x.sla_days}${x.overdue?` · <b style="color:#B3261E">${x.days_overdue} over</b>`:' · due '+esc(x.due)}</small></div>`;
  $('out').innerHTML=`<div class=pagehead><div><h3>Workflow</h3><div class=sub>${sl.length} open · ${od.length?`<b style="color:#B3261E">${od.length} overdue</b>`:'none overdue'}</div></div></div>
+ ${an?`<div class=kpis><div class=kpi><small style="display:block">Avg days to certificate</small><b style="display:block;font-size:28px;margin:6px 0">${an.days_submission_to_certificate.mean??'–'}</b><small>${an.days_submission_to_certificate.n} issued</small></div>
+ <div class=kpi><small style="display:block">Approval rate</small><b style="display:block;font-size:28px;margin:6px 0">${an.approval_rate_pct==null?'–':an.approval_rate_pct+'%'}</b><small>${an.outcomes.issued} issued · ${an.outcomes.rejected} rejected</small></div>
+ <div class=kpi><small style="display:block">Unassigned</small><b style="display:block;font-size:28px;margin:6px 0">${an.unassigned_open}</b><small>${an.open_applications} open in total</small></div>
+ <div class=kpi><small style="display:block">Assessor workload</small>${Object.entries(an.assessor_workload).map(([k,v])=>`<div><small>${esc(k)}</small> <b>${v}</b></div>`).join('')||'<small>none assigned</small>'}</div></div>`:''}
  <div class=board>${cols.map(([k,l])=>{const items=sl.filter(x=>x.status==k);return `<div class=bcol><div class=bhead><b>${l}</b><span class=count>${items.length}</span></div>${items.map(card).join('')||'<small class=empty>Nothing here</small>'}</div>`}).join('')}</div>`
  +((ap||[]).length?`<h4>Appeals to decide</h4>`+ap.map(x=>`<div class=card><b>Application #${x.application_id}</b> filed by ${esc(x.filed_by)}<br><small>${esc(x.reason)}</small><br><button onclick="decAppeal(${x.id},'uphold')">Uphold rejection</button> <button onclick="decAppeal(${x.id},'reassess')">Grant reassessment</button></div>`).join(''):'')}
 async function decAppeal(id,outcome){const note=prompt('Reasons for your decision (at least 10 characters)');if(!note)return;if(await api(`/appeals/${id}/decide`,'POST',{outcome,note}))wf()}
@@ -228,7 +232,13 @@ async function evup(a){const f=$('evf').files[0];if(!f)return alert('Choose a fi
  const r=await api(`/applications/${a}/evidence`,'POST',body);if(r)open_(a)}
 async function evstat(a,e,s){await api(`/evidence/${e}/status?status=${encodeURIComponent(s)}`,'POST');open_(a)}
 async function evfile(e){const r=await fetch('/evidence/'+e+'/file',{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('File unavailable');window.open(URL.createObjectURL(await r.blob()),'_blank')}
-async function claim(a,c){const p=parseFloat(prompt('Points'));if(isNaN(p))return;await api(`/applications/${a}/claims`,'POST',{credit_id:c,points:p});open_(a)}
+async function loadInv(a){const xs=await qapi(`/applications/${a}/invoices`);const el=$('invbox');if(!el||!xs||!xs.length)return;const staff=['admin','authority'].includes(window.role);
+ el.innerHTML='<div class=cardhead><h4>Fees</h4></div>'+xs.map(x=>`<div class=card><b>${esc(x.number)}</b> ${chip(x.status=='paid'?'Active':x.status=='void'?'Withdrawn':'Submitted')} <small>${esc(x.status)}</small><br>${x.lines.map(l=>`<small style="display:block">${esc(l.description)}: ${l.amount.toLocaleString()}</small>`).join('')}
+  <small>Tax ${x.tax.toLocaleString()}</small><br><b>${esc(x.currency)} ${x.total.toLocaleString()}</b>${x.payment_ref?`<br><small>paid · ref ${esc(x.payment_ref)}</small>`:''}<br>
+  <button onclick="openPdf('/invoices/${x.id}/pdf')">PDF</button>${staff&&x.status=='issued'?` <button onclick="invPay(${x.id},${a})">Record payment</button>`:''}</div>`).join('')}
+async function invPay(id,a){const r=prompt('Payment reference (bank / UTR / receipt number)');if(!r)return;if(await api(`/invoices/${id}/pay`,'POST',{reference:r}))open_(a)}
+async function claim(a,c,paths){let path;if(paths&&paths.length){path=prompt('Compliance path: '+paths.map(p=>p.code+' ('+p.name+', up to '+p.max_points+')').join(' / '));if(!path)return}
+ const p=parseFloat(prompt('Points'));if(isNaN(p))return;await api(`/applications/${a}/claims`,'POST',{credit_id:c,points:p,path});open_(a)}
 async function dec(a,c,d,p){await api(`/applications/${a}/decisions`,'POST',{credit_id:c,decision:d,awarded_points:p});open_(a)}
 async function act(a,x){const r=await api(`/applications/${a}/${x}`,'POST');if(r&&r.verify_url)alert('Certificate '+r.certificate+' '+r.rating+' '+r.verify_url);open_(a)}
 // ---- calculators ----
@@ -279,6 +289,16 @@ function mapPick(id){const p=MAPD.points.find(x=>x.id==id);if(!p)return;bid=id;
  $('mapinfo').innerHTML=`<b>${esc(p.name)}</b><br><small>${esc(p.code)} · ${esc(p.category)} · ${esc(p.stage)}${p.city?' · '+esc(p.city):''}</small>
  <p>${p.certificate?`<span class=chip style="background:#E3F3EA;color:#14492F">${esc(p.certificate.rating)} · ${esc(p.certificate.status)}</span>`:'<small>No certificate</small>'} ${p.application_status?chip(p.application_status):''}</p>
  <p><small>EUI: ${p.eui??'n/a'} · open NCs: ${p.open_non_conformances}${p.highest_hazard?' · top hazard: '+esc(p.highest_hazard.hazard)+' ('+esc(p.highest_hazard.level)+')':''}</small></p><button onclick="mapv()">Show site</button>`}
+// ---- recommendations ----
+async function rec(){const pick=await buildingPicker();const rate=window.recRate||'';const d=await api(`/buildings/${bid}/recommendations${rate?'?rate='+rate:''}`);if(!d)return;
+ $('out').innerHTML=pick+`<div class=pagehead><div><h2>How to improve</h2><small>${esc(d.building.name)}${d.next_level?' · next level: '+esc(d.next_level.name||JSON.stringify(d.next_level)):''}</small></div></div>
+ <div class=cols><section><div class=cardhead><h4>Credits that could add points</h4></div><div class="card" flush>${d.credit_opportunities.map(c=>`<div class=erow style="padding:12px 18px;border-top:1px solid #EFEBE0;justify-content:space-between"><div><b>${esc(c.credit)}</b> ${esc(c.name)}<br><small>${esc(c.category)} · evidence ${esc(c.evidence_state)}</small></div><div style="text-align:right"><b>+${c.points_available}</b><br><small>${esc(c.effort)} effort</small></div></div>`).join('')||'<div style="padding:18px"><small>No open credits (or no application yet).</small></div>'}</div></section>
+ <section><div class=cardhead><h4>Measures from the catalogue</h4><small>Energy price <input style="width:70px" id=rrate value="${d.energy_rate??''}" onchange="window.recRate=this.value;rec()">${d.energy_rate_source?' ('+esc(d.energy_rate_source)+')':''}</small></div>
+ ${d.measures.map(m=>`<div class=card><b>${esc(m.name)}</b> <span class=chip style="background:#E3F3EA;color:#14492F">${esc(m.domain)}</span><br><small>${esc(m.indicator)} now ${m.current} ${esc(m.unit)} (${esc(m.current_basis)}) → ${esc(m.expected_change)}</small>
+  <p>${m.capex_estimate!=null?'Cost about <b>'+m.capex_estimate.toLocaleString()+'</b>':''} ${m.annual_saving_money!=null?' · saves <b>'+m.annual_saving_money.toLocaleString()+'</b>/yr':''} ${m.simple_payback_years!=null?' · payback <b>'+m.simple_payback_years+' yr</b>':''}</p><small>Source: ${esc(m.source)}</small></div>`).join('')||'<div class=card><small>No matching measures. Measures need recorded results (Calculators/Meters) and a catalogue entry from an administrator.</small></div>'}
+ ${window.role=='admin'?`<details class=card><summary><b>Add catalogue measure</b></summary><label>Name</label><input id=mn><label>Indicator</label><select id=mi><option>eui<option>water_intensity<option>operational_carbon<option>waste_diversion</select><label>Typical saving %</label><input id=ms type=number><label>Cost per m² (optional)</label><input id=mc type=number><label>Source (required)</label><input id=mso><br><button onclick="mAdd()">Add</button></details>`:''}</section></div>
+ ${d.notes.map(n=>`<small style="display:block">${esc(n)}</small>`).join('')}`}
+async function mAdd(){if(await api('/measures','POST',{name:$('mn').value,indicator:$('mi').value,saving_pct:+$('ms').value,capex_per_m2:$('mc').value?+$('mc').value:null,source:$('mso').value}))rec()}
 // ---- construction ----
 const CSTATE={planned:'#ECE9DF|#4A5A51',"in progress":'#DDEAF8|#12406E',delayed:'#FDECEA|#8A1C12',done:'#E3F3EA|#14492F',"done late":'#FFF0D4|#7A4B00',overdue:'#FDECEA|#8A1C12',scheduled:'#ECE9DF|#4A5A51'};
 const cchip=k=>{const [bg,fg]=(CSTATE[k]||CSTATE.planned).split('|');return `<span class=chip style="background:${bg};color:${fg}">${esc(k)}</span>`};
@@ -372,6 +392,7 @@ async function moveVer(id,to,ver){const p=await api(`/applications/${id}/version
  if(p.new_mandatory_credits.length)lines.push('New prerequisites needing evidence: '+p.new_mandatory_credits.join(', '));if(p.evidence_left_without_credit.length)lines.push('Evidence left without a credit: '+p.evidence_left_without_credit.join(', '));
  if(!confirm(lines.join('\n')+'\n\nMove this application?'))return;const r=await api(`/applications/${id}/move-version`,'POST',{version_id:to,confirm:true});if(r){alert('Moved to v'+r.version);open_(id)}}
 async function repdl(id,ext){const r=await fetch(`/applications/${id}/assessment-report.${ext}`,{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('Download failed');const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=`assessment-report-${id}.${ext}`;a.click()}
+async function openPdf(path){const r=await fetch(path,{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('Download failed');window.open(URL.createObjectURL(await r.blob()),'_blank')}
 async function pdf(n){const r=await fetch('/certificates/'+encodeURIComponent(n)+'/pdf',{headers:{'Authorization':'Bearer '+window.tok}});
  if(!r.ok)return alert('Download failed');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank')}
 async function note(){const ns=await api('/notifications')||[];
@@ -396,9 +417,16 @@ async function chpw(){const r=await api('/password','POST',{current:$('pw0').val
 async function endSess(id){await api('/sessions/'+id,'DELETE');sec()}
 async function logoutAll(){await api('/logout-all','POST');window.tok='';$('out').innerHTML='Signed out everywhere.'}
 const ROLES=['admin','owner','consultant','assessor','reviewer','authority','contractor','facility_manager','regulator','investor'];
+async function feesAdm(){const [fs,iv]=await Promise.all([qapi('/fee-schedules'),qapi('/invoices')]);if(!fs)return '';
+ return `<h3>Fees and invoices</h3><div class=card>${fs.map(f=>`<div class=todo><span><b>${esc(f.name)}</b> <small>${f.base_amount} + ${f.per_m2}/m² + ${f.tax_pct}% tax · ${esc(f.currency)}${f.building_category?' · '+esc(f.building_category):''}</small> ${f.active?'':'(off)'}</span> <button onclick="feeOn(${f.id},${!f.active})">${f.active?'Turn off':'Turn on'}</button></div>`).join('')||'<small>No fee schedules: applications are not invoiced.</small>'}
+  <details><summary>Add fee schedule</summary><label>Name</label><input id=fn><label>Base amount</label><input id=fb type=number value=0><label>Per m²</label><input id=fm type=number value=0><label>Tax %</label><input id=ft type=number value=0><label>Currency</label><input id=fc value=INR size=4><label>Building category (optional)</label><input id=fcat><br><button onclick="feeAdd()">Add</button></details>
+  ${iv?`<p><small>Outstanding ${iv.outstanding.toLocaleString()} · paid ${iv.paid.toLocaleString()} · ${iv.invoices.length} invoice(s)</small></p>`:''}</div>`}
+async function feeAdd(){if(await api('/fee-schedules','POST',{name:$('fn').value,base_amount:+$('fb').value,per_m2:+$('fm').value,tax_pct:+$('ft').value,currency:$('fc').value,building_category:$('fcat').value||null}))adm()}
+async function feeOn(id,v){await api(`/fee-schedules/${id}/active?active=${v}`,'PUT');adm()}
 async function adm(){const [os,us,fs,au,ob,sc,sso,rt,sg,sto]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30'),api('/admin/outbox?limit=15'),api('/admin/scheduler'),api('/admin/sso-providers'),api('/admin/retention'),api('/admin/signing'),api('/admin/storage')]);if(!os)return;
  const ro=r=>ROLES.map(x=>`<option ${x==r?'selected':''}>${x}</option>`).join(''),oo=v=>os.map(o=>`<option value=${o.id} ${o.id==v?'selected':''}>${esc(o.name)}</option>`).join('');
- $('out').innerHTML=`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}
+ const feeBox=await feesAdm();
+ $('out').innerHTML=feeBox+`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}
  <div class=card><input id=on placeholder="new organisation name"><select id=ot><option>developer</option><option>consultancy</option><option>authority</option></select><button onclick="addOrg()">Add organisation</button></div>
  <h3>Users</h3>${us.map(x=>`<div class=card ${x.active?'':'style="opacity:.55"'}><b>${esc(x.email)}</b> ${x.mfa?'<span class=tag>MFA</span>':''}${x.active?'':' <span class=tag>disabled</span>'}<br>
   <select id=r${x.id}>${ro(x.role)}</select><select id=o${x.id}>${oo(x.org_id)}</select><button onclick="saveUser(${x.id})">Save</button>
@@ -458,7 +486,7 @@ async function fwEd(vid){const e=await api('/framework-versions/'+vid+'/editor')
  <div class=card><b>Points</b>${fwPanel(e)}</div>
  ${cats.map(k=>`<div class=card><b>${esc(k)}</b>${e.credits.filter(c=>c.category==k).map(c=>`<div><input ${ro} value="${esc(c.code)}" style="width:90px" onchange="fwCr(${c.id},'code',this.value)"> <input ${ro} value="${esc(c.name)}" style="width:280px" onchange="fwCr(${c.id},'name',this.value)">
    <input ${ro} value="${esc(c.category)}" style="width:110px" onchange="fwCr(${c.id},'category',this.value)"> <label><input type=checkbox ${ro} ${c.mandatory?'checked':''} onchange="fwCr(${c.id},'mandatory',this.checked)">prerequisite</label>
-   <input ${ro} type=number min=0 step=0.5 value="${c.max_points}" style="width:70px" onchange="fwCr(${c.id},'max_points',+this.value)"> pts ${e.editable?`<button onclick="fwCrDel(${c.id})">Remove</button>`:''}</div>`).join('')}</div>`).join('')}
+   <input ${ro} type=number min=0 step=0.5 value="${c.max_points}" style="width:70px" onchange="fwCr(${c.id},'max_points',+this.value)"> pts ${c.condition?'<span class=tag>conditional</span>':''}${c.paths?'<span class=tag>'+c.paths.length+' paths</span>':''} ${e.editable?`<button onclick='fwRules(${c.id},${JSON.stringify({condition:c.condition||undefined,paths:c.paths||undefined}).replace(/'/g,"&#39;")})'>Rules</button> <button onclick="fwCrDel(${c.id})">Remove</button>`:''}</div>`).join('')}</div>`).join('')}
  ${e.editable?`<div class=card><b>Add a credit</b><br><input id=nc_code placeholder="code" style="width:90px"><input id=nc_name placeholder="name" style="width:280px"><input id=nc_cat placeholder="category" list=catl style="width:110px"><datalist id=catl>${cats.map(k=>`<option>${esc(k)}</option>`).join('')}</datalist>
    <label><input type=checkbox id=nc_man>prerequisite</label><input id=nc_pts type=number min=0 step=0.5 value=1 style="width:70px"> pts <button onclick="fwCrAdd()">Add</button></div>
   <div class=card><button onclick="fwPub()">Publish this version</button> <button onclick="fwDiscard()">Discard draft</button> <small>Publishing is refused while errors remain.</small></div>`:''}`}
@@ -467,6 +495,9 @@ async function fwMeta(b){const r=await api('/framework-versions/'+edv+'/meta','P
 async function fwLevel(i,k,v){const e=await api('/framework-versions/'+edv+'/editor');if(!e)return;const lv=e.levels.map(l=>({...l}));lv[i][k]=v;fwMeta({levels:lv})}
 async function fwLevelDel(i){const e=await api('/framework-versions/'+edv+'/editor');if(!e)return;fwMeta({levels:e.levels.filter((_,j)=>j!=i)})}
 async function fwLevelAdd(){const e=await api('/framework-versions/'+edv+'/editor');if(!e)return;fwMeta({levels:[...e.levels,{name:'New level',min_points:(Math.max(0,...e.levels.map(l=>l.min_points))||0)+10}]})}
+async function fwRules(id,cur){const s=prompt('Rules as JSON. condition: {"categories":[],"min_area":0,"max_area":0,"min_floors":0,"max_floors":0,"stages":[]}  paths: [{"code":"A","name":"..","max_points":0},...]. Empty clears.',JSON.stringify(cur||{}));if(s===null)return;
+ let o={};if(s.trim()&&s.trim()!='{}'){try{o=JSON.parse(s)}catch(e){return alert('Not valid JSON')}}
+ const b={clear_condition:!o.condition,clear_paths:!o.paths};if(o.condition)b.condition=o.condition;if(o.paths)b.paths=o.paths;const r=await api('/framework-versions/'+edv+'/credits/'+id,'PUT',b);if(r)fwRefresh()}
 async function fwCr(id,k,v){const r=await api('/framework-versions/'+edv+'/credits/'+id,'PUT',{[k]:v});fwRefresh()}
 async function fwCrDel(id){if(await api('/framework-versions/'+edv+'/credits/'+id,'DELETE'))fwRefresh()}
 async function fwCrAdd(){if(await api('/framework-versions/'+edv+'/credits','POST',{code:$('nc_code').value,name:$('nc_name').value,category:$('nc_cat').value,mandatory:$('nc_man').checked,max_points:+$('nc_pts').value||0}))fwRefresh()}
@@ -607,12 +638,23 @@ async function ieq(){const pick=await buildingPicker();if(!bid){$('out').innerHT
   ${x.active?`<br><button onclick="sensCsv(${x.id})">Paste CSV</button> <button onclick="sensOff(${x.id})">Retire</button>`:' (retired)'}</div>`).join('')||'<div class=card>No sensors yet.</div>'}
  <div class=card><input id=sn placeholder="sensor name"><select id=sk>${KS.map(k=>`<option>${k}</option>`).join('')}</select><input id=sz placeholder="zone (optional)"><button onclick="addSens()">Add sensor</button></div>
  <div class=card><b>Limits</b> <small>(override a default with the value your standard requires)</small>${KS.map(k=>`<div><small>${esc(k)}: ${esc(lim[k].min??'–')} to ${esc(lim[k].max??'–')} ${esc(lim[k].unit)} ${lim[k].custom?'<b>custom</b>':''} <button onclick="setLim('${k}')">Change</button></small></div>`).join('')}</div>
- <small>Gateways post to /ingest/ieq with the same X-Ingest-Key as meter feeds (create keys on the Meters tab).</small>`}
+ <small>Gateways post to /ingest/ieq with the same X-Ingest-Key as meter feeds (create keys on the Meters tab).</small>`+await svyBox()}
 async function addSens(){if(await api(`/buildings/${bid}/sensors`,'POST',{name:$('sn').value,kind:$('sk').value,zone:$('sz').value||null}))ieq()}
 async function sensOff(id){if(confirm('Retire this sensor?')&&await api(`/sensors/${id}/retire`,'POST'))ieq()}
 async function sensCsv(id){const csv=prompt('Paste CSV with columns ts,value (ISO 8601 timestamps)');if(csv){const r=await api(`/sensors/${id}/samples/csv`,'POST',{csv});if(r){alert(r.accepted+' samples stored');ieq()}}}
 async function setLim(k){const mn=prompt('Minimum (blank for none)'),mx=prompt('Maximum (blank for none)'),basis=prompt('Source of this limit (standard / spec)')||null;if(mn===null||mx===null)return;
  if(await api(`/buildings/${bid}/ieq-limits`,'PUT',{kind:k,min_value:mn===''?null:+mn,max_value:mx===''?null:+mx,basis}))ieq()}
+async function svyBox(){const w=['owner','consultant','admin','facility_manager'].includes(window.role);const ls=await qapi(`/buildings/${bid}/surveys`)||[];
+ const rs=await Promise.all(ls.map(x=>qapi(`/surveys/${x.id}/results`)));
+ return `<h3>Occupant comfort surveys</h3>${ls.map((x,i)=>{const r=rs[i];return `<div class=card><b>${esc(x.title)}</b> ${chip(x.status=='open'?'Active':'Withdrawn')} <small>${x.responses} responses${r&&r.valid?' · '+r.satisfaction_pct+'% satisfied overall':' · needs '+x.min_responses}</small><br>
+  <small>Share this link with occupants: <a href="${esc(x.link)}" target=_blank>${location.origin}${esc(x.link)}</a></small>
+  ${r&&r.responses?Object.values(r.questions).map(q=>`<div style="margin-top:6px">${esc(q.label)}: <b>${q.mean}</b>/7 · ${q.satisfied_pct}% satisfied${pbar(q.satisfied_pct,100)}</div>`).join(''):''}
+  ${r&&r.flags.map(f=>`<small style="display:block;color:#7A4B00">${esc(f)}</small>`).join('')||''}
+  ${w?`<div style="margin-top:8px"><button onclick="svyRec(${x.id})">Save as measured result</button> <button onclick="svyState(${x.id},'${x.status=='open'?'closed':'open'}')">${x.status=='open'?'Close':'Reopen'}</button></div>`:''}</div>`}).join('')||'<div class=card><small>No surveys yet.</small></div>'}
+ ${w?`<details class=card><summary><b>New survey</b></summary><label>Title</label><input id=svt><label>Zones (comma separated, optional)</label><input id=svz><label>Responses needed</label><input id=svm type=number value=10><br><button onclick="svyAdd()">Create survey</button></details>`:''}`}
+async function svyAdd(){const z=$('svz').value.split(',').map(x=>x.trim()).filter(Boolean);if(await api(`/buildings/${bid}/surveys`,'POST',{title:$('svt').value,zones:z.length?z:null,min_responses:+$('svm').value||10}))ieq()}
+async function svyState(id,s){await api('/surveys/'+id,'PUT',{status:s});ieq()}
+async function svyRec(id){const r=await api(`/surveys/${id}/record`,'POST');if(r)alert('Saved: '+JSON.stringify(r.recorded))}
 async function ieqRec(){const r=await api(`/buildings/${bid}/ieq/record?days=${window.ieqDays||30}`,'POST');if(r)alert('Saved: '+JSON.stringify(r.recorded))}
 async function resAlert(id){await api(`/alerts/${id}/resolve`,'POST');met()}
 async function addRule(){if(await api(`/buildings/${bid}/alert-rules`,'POST',{kind:$('rk').value,threshold:+$('rt').value}))met()}

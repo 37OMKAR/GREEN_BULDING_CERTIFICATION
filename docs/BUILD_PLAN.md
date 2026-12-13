@@ -175,3 +175,12 @@ Migration 0024; `app/construction.py`; milestones, stage checklists, inspection 
 
 ## Map views (done)
 `/portfolio/map`, `/buildings/{id}/map`, `/map/config`; Map tab (SVG, optional tile basemap via MAP_TILE_URL); test `test_map_views`.
+
+## Conditional credits and alternative paths (done)
+Migration 0025; `Credit.condition/paths`, `Assessment.path`; scoring skips Not applicable; claims need a path where defined; credit editor Rules button; test `test_conditional_credits_and_paths`.
+
+## Comfort surveys, authority analytics, recommendations (done)
+Migrations 0026 (surveys), 0027 (measures); `app/comfort.py`, `app/analytics.py`, `app/recommend.py`, `app/survey.html`; tests `test_comfort_surveys`, `test_authority_analytics`, `test_recommendations`; UI: surveys card on Air & comfort, analytics tiles on Workflow, Improve tab.
+
+## Fees and invoices (done)
+Migration 0028; `app/fees.py`; fee schedules, invoice on submission, payment recording, PDF, optional review gate; admin card + application Fees card; test `test_fees_and_invoices`.

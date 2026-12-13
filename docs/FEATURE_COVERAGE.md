@@ -44,7 +44,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | MFA (ORG-006) | DONE | TOTP + recovery codes, optional enforcement per role |
 | SSO (ORG-007) | DONE | See users and roles above |
 | In-app notifications (ORG-008) | DONE | Notices for assignment, observations, review, rejection, withdrawal, appeals, SLA, certificates, alerts, reports; e-mail copies with retry, per-user opt-out and muting. No unread badge, no SMS/push |
-| Subscription management | NOT STARTED | |
+| Subscription management | NOT STARTED | Needs a commercial model from the client; per-application fees exist (see Fees) |
 | Token revocation, rate limiting | DONE | Server-side sessions, logout/refresh, lockout (DB-backed), per-process request limiter |
 
 ### 02 Building registry and passport
@@ -87,7 +87,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Prerequisites separate from credits | DONE | |
 | Points, caps, rating levels | DONE | |
 | Reproducible score versions, indicative vs final | DONE | |
-| Conditional criteria, alternative paths (SCR-001) | NOT STARTED | |
+| Conditional criteria, alternative paths (SCR-001) | DONE | A credit can carry a condition (building categories, built-up area range, floors range, lifecycle stages): when the building does not meet it, the credit (or prerequisite) becomes "Not applicable" at application time, is left out of scoring, claims are refused and the reason is shown. A credit can offer alternative compliance paths with their own point caps; the applicant must choose a path, and scoring caps by it. Edited in the credit editor (Rules button, JSON) and validated before publishing. Claims on path-based credits restart when an application moves to a new version. Rating thresholds are not rescaled for not-applicable credits; no assessor override of applicability yet |
 | Assessor adjustments with reason (SCR-005) | PARTIAL | Assessor sets awarded points with a comment; no separate adjustment record |
 | Site/IEQ/materials assessment forms | NOT STARTED | |
 
@@ -124,7 +124,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Feature | Status | Note |
 |---|---|---|
 | Sensor data (temperature, humidity, CO2, PM2.5, TVOC, light, noise), thresholds, compliance, exceedance events | DONE | Manual, CSV and gateway feed; default bands are generic and overridable per building |
-| Occupant comfort surveys | NOT STARTED | |
+| Occupant comfort surveys | DONE | Anonymous public survey link per building (optional zones): six 7-point questions plus comment; results per question (mean, % satisfied 5-7 against an 80% target), zones with fewer than 5 answers are hidden, minimum responses before a result counts, repeat-submission limit per connection, open/close, saved as the `occupant_satisfaction` measured indicator. No respondent identity, so no de-duplication beyond the rate limit; no seasonal comparison |
 | Daylight/glare simulation, ventilation design checks | NOT STARTED | |
 
 ### 12 GIS and climate intelligence
@@ -170,13 +170,13 @@ Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interva
 ### 16 Reporting and analytics
 | Feature | Status | Note |
 |---|---|---|
-| Authority summary (counts by status) | PARTIAL | Missing processing time, workload, distributions |
+| Authority analytics | DONE | `/reports/authority`: counts by status, days from submission to certificate and time in each status, approval rate, assessor workload and unassigned files, ratings and certificate status, submissions and certificates by month; shown on the Workflow screen for authority/admin. No export of the analytics themselves, no per-framework split |
 | Owner dashboard (RPT-001) | DONE | Portfolio tab: totals, EUI, ratings, expiring certificates, per-building indicators, open obligations
 | Assessment and evidence-gap reports as PDF/Excel (RPT-003/004) | DONE | `/applications/{id}/evidence-gaps`, `/assessment-report` (+ `.pdf`, `.xlsx`): per-credit evidence state, blocking/warning/info gaps, claimed vs awarded score, next-level distance, observations; shown on the application screen |
 | Portfolio dashboard, GIS portfolio, benchmarking | PARTIAL | Portfolio dashboard done (org-scoped; authority sees all); no map view or benchmarking |
 
 ### 17 Recommendations, optimisation and AI
-Document extraction, evidence mapping, gap analysis AI, chatbot, prediction, image inspection, recommendations with payback. **NOT STARTED**.
+Recommendations with payback are **DONE** as a rules engine, not machine learning: credits that could still add points ranked by evidence readiness, and measures from an admin-maintained catalogue (each entry must name a source; nothing is shipped) matched to the building's latest results with simple payback (energy price supplied or taken from the electricity tariff). Document extraction, evidence mapping by AI, chatbot, prediction, image inspection: **NOT STARTED**.
 
 ### 18 Administration, audit and integration
 | Feature | Status | Note |
@@ -185,7 +185,7 @@ Document extraction, evidence mapping, gap analysis AI, chatbot, prediction, ima
 | No silent edits to approved scores/certificates | DONE | |
 | PostgreSQL, Alembic migrations | DONE | |
 | Admin screens (users, orgs, frameworks, templates) | PARTIAL | users, orgs, frameworks, audit done; templates (notification/report) not started |
-| Fees and billing (ADM-006) | NOT STARTED | Open question for client |
+| Fees and billing (ADM-006) | PARTIAL | Admin fee schedules (base + rate per m² + tax, optionally per framework and building category; most specific active schedule wins); an invoice is raised on first submission (numbered, line items, PDF, notification); staff record payment with a reference; admin can void unpaid invoices with a reason; optional `REQUIRE_FEE_BEFORE_REVIEW=1` stops assignment until paid. Not built: online payment gateway, credit notes, recurring/subscription billing, per-organisation discounts, tax registration details on the invoice (needs the client's legal details) |
 | Retention policy, data export | DONE | Organisation export (ZIP of JSON-lines tables + manifest with SHA-256 of every member, optional stored files; admin or the organisation's owner), personal data export (`/me/export`), admin-set retention for read notifications, resolved alerts and raw meter/sensor samples (off by default, minimum periods, dry-run preview, daily `retention` job), legal holds per organisation that suspend purging and erasure, identity erasure for a person (records kept, e-mail/credentials/sessions/notifications removed). Never purged: audit log, certificates, applications, evidence records, score history. The append-only audit log keeps the old address of an erased person. Open: organisation deletion, per-class legal basis text, export of very large datasets as a background job |
 | Integrations (BIM, BMS, ERP, finance, email, weather) | PARTIAL | BMS/IoT HTTP ingest and SMTP e-mail done; BIM, ERP, finance, weather, MQTT/BACnet not started |
 | Conflict-of-interest declarations, security monitoring | NOT STARTED | |

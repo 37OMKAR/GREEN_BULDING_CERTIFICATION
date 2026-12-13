@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 from .scoring import score
 
 OPS = ("edit_credit", "add_credit", "remove_credit", "set_levels", "set_validity")
-EDITABLE = ("name", "mandatory", "max_points", "category")
+EDITABLE = ("name", "mandatory", "max_points", "category", "condition", "paths")
 
 
 def state(v, today=None):
@@ -43,7 +43,7 @@ def apply_changes(credits, levels, validity, changes):
             if miss: raise ValueError(f"{at}: credit is missing {miss}")
             if c["code"] in cr: raise ValueError(f"{at}: credit {c['code']} already exists")
             if not isinstance(c["max_points"], (int, float)) or c["max_points"] < 0: raise ValueError(f"{at}: max_points must be a number >= 0")
-            cr[c["code"]] = {k: c[k] for k in ("code", "category", "name", "mandatory", "max_points")}; order.append(c["code"])
+            cr[c["code"]] = {k: c[k] for k in ("code", "category", "name", "mandatory", "max_points", "condition", "paths") if k in c}; order.append(c["code"])
         elif op == "remove_credit":
             code = ch.get("code")
             if code not in cr: raise ValueError(f"{at}: credit {code} does not exist in this version")
@@ -74,7 +74,7 @@ def diff(old, new, old_levels, new_levels, old_validity, new_validity):
     return out
 
 
-def _cobj(c, i): return NS(id=i, code=c["code"], mandatory=c["mandatory"], max_points=c["max_points"])
+def _cobj(c, i): return NS(id=i, code=c["code"], mandatory=c["mandatory"], max_points=c["max_points"], paths=c.get("paths"), condition=c.get("condition"))
 
 
 def preview_application(old_credits_db, old_levels, assessments, new_credits, new_levels):
@@ -119,6 +119,7 @@ def validate(meta, credits):
         if not isinstance(mp, (int, float)) or isinstance(mp, bool) or mp < 0: err("max points must be a number of 0 or more", code); continue
         if c.get("mandatory") and mp != 0: warn("a prerequisite does not earn points; its max points are ignored in scoring", code)
         if not c.get("mandatory") and mp == 0: warn("this credit can never earn points", code)
+        for m in check_rules(c.get("condition"), c.get("paths"), mp): err(m, code)
     avail = sum(c["max_points"] for c in credits if not c.get("mandatory") and isinstance(c.get("max_points"), (int, float)) and c["max_points"] > 0)
     if credits and not any(c.get("mandatory") for c in credits): warn("no prerequisites (mandatory credits) are defined")
     if not meta.get("building_types"): err("choose at least one building type")
@@ -144,3 +145,47 @@ def validate(meta, credits):
     summary = {"credits": len(credits), "prerequisites": sum(1 for c in credits if c.get("mandatory")), "points_available": avail, "by_category": cats,
                "levels": [{"name": l.get("name"), "min_points": l.get("min_points"), "percent_of_available": round(100 * l["min_points"] / avail, 1) if avail and isinstance(l.get("min_points"), (int, float)) else None} for l in sorted(lv, key=lambda l: l.get("min_points") if isinstance(l.get("min_points"), (int, float)) else 0)]}
     return P, summary
+
+
+# ---- conditional credits and alternative compliance paths (SCR-001) ----
+COND_KEYS = ("categories", "min_area", "max_area", "min_floors", "max_floors", "stages")
+
+
+def check_rules(condition, paths, max_points=0):
+    """Return a list of problems with a credit's condition and paths (empty when fine)."""
+    P = []
+    if condition is not None:
+        if not isinstance(condition, dict): return ["condition must be an object"]
+        bad = [k for k in condition if k not in COND_KEYS]
+        if bad: P.append(f"unknown condition keys {bad} (allowed: {list(COND_KEYS)})")
+        for k in ("categories", "stages"):
+            if k in condition and (not isinstance(condition[k], list) or not condition[k] or any(not isinstance(x, str) for x in condition[k])): P.append(f"{k} must be a non-empty list of text values")
+        for k in ("min_area", "max_area", "min_floors", "max_floors"):
+            if k in condition and (isinstance(condition[k], bool) or not isinstance(condition[k], (int, float)) or condition[k] < 0): P.append(f"{k} must be a number of 0 or more")
+        for lo, hi in (("min_area", "max_area"), ("min_floors", "max_floors")):
+            if isinstance(condition.get(lo), (int, float)) and isinstance(condition.get(hi), (int, float)) and condition[lo] > condition[hi]: P.append(f"{lo} is above {hi}, so the credit would never apply")
+    if paths is not None:
+        if not isinstance(paths, list) or len(paths) < 2: return P + ["alternative paths need at least two options"]
+        seen = set()
+        for p in paths:
+            if not isinstance(p, dict) or not str(p.get("code", "")).strip() or not str(p.get("name", "")).strip(): P.append("every path needs a code and a name"); continue
+            if p["code"] in seen: P.append(f"path code {p['code']} is used twice")
+            seen.add(p["code"])
+            mp = p.get("max_points", max_points)
+            if isinstance(mp, bool) or not isinstance(mp, (int, float)) or mp < 0 or mp > max_points: P.append(f"path {p['code']}: max_points must be between 0 and the credit's {max_points:g}")
+    return P
+
+
+def applies(condition, b):
+    """(applicable, reason). b needs category, built_up_area, floors, stage."""
+    if not condition: return True, None
+    cats = condition.get("categories")
+    if cats and b.category not in cats: return False, f"applies to {', '.join(cats)} buildings only"
+    st = condition.get("stages")
+    if st and (b.stage or "design") not in st: return False, f"applies at stage {', '.join(st)} only"
+    a = b.built_up_area or 0; f = b.floors or 0
+    if condition.get("min_area") is not None and a < condition["min_area"]: return False, f"applies from {condition['min_area']:g} m² built-up area"
+    if condition.get("max_area") is not None and a > condition["max_area"]: return False, f"applies up to {condition['max_area']:g} m² built-up area"
+    if condition.get("min_floors") is not None and f < condition["min_floors"]: return False, f"applies from {condition['min_floors']:g} floors"
+    if condition.get("max_floors") is not None and f > condition["max_floors"]: return False, f"applies up to {condition['max_floors']:g} floors"
+    return True, None

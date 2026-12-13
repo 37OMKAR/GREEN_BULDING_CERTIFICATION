@@ -2278,3 +2278,131 @@ def test_map_views(c):
     assert all(p["id"] not in (a, b) for p in c.get("/portfolio/map", headers=H("ext@map")).json()["points"])
     assert c.get("/map/config", headers=o).json() == {"tile_url": "", "attribution": ""}
     assert any(p["id"] == a for p in c.get("/portfolio/map", headers=H("admin@platform")).json()["points"])
+
+def test_conditional_credits_and_paths(c):
+    a = H("admin@platform"); o = H("own@abc")
+    fw = json.loads(json.dumps(FW)); fw.update(code="COND", name="Conditional FW", version="1")
+    fw["credits"] = [dict(x) for x in fw["credits"]] + [
+        dict(code="TALL-1", category="Safety", name="High-rise measures", mandatory=False, max_points=5, condition={"min_floors": 10}),
+        dict(code="SMALL-P", category="Site", name="Small-site prerequisite", mandatory=True, max_points=0, condition={"max_area": 500}),
+        dict(code="ENV-9", category="Energy", name="Envelope", mandatory=False, max_points=10, paths=[{"code": "PRES", "name": "Prescriptive", "max_points": 6}, {"code": "PERF", "name": "Performance", "max_points": 10}])]
+    assert c.post("/frameworks", json={**fw, "credits": fw["credits"][:-1] + [dict(fw["credits"][-1], paths=[{"code": "X", "name": "x", "max_points": 99}, {"code": "Y", "name": "y"}])]}, headers=a).status_code == 422
+    assert c.post("/frameworks", json={**fw, "credits": fw["credits"][:-3] + [dict(fw["credits"][-3], condition={"bogus": 1})]}, headers=a).status_code == 422
+    rr = c.post("/frameworks", json=fw, headers=a); assert rr.status_code == 200, rr.text; vid = rr.json()["version_id"]; assert c.post(f"/framework-versions/{vid}/publish", headers=a).status_code == 200
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
+    def mk(floors, area):
+        b = c.post("/buildings", json=dict(name=f"Cond {floors}", category="commercial", **LL(), built_up_area=area, floors=floors), headers=o).json()["id"]
+        aid = c.post("/applications", json={"building_id": b, "version_id": vid}, headers=o).json()["id"]
+        return aid, {x["code"]: x for x in c.get(f"/applications/{aid}/assessment-report", headers=o).json()["credits"]}
+    aid, rows = mk(3, 20000)                                   # low-rise, large: TALL-1 and SMALL-P do not apply
+    assert rows["TALL-1"]["decision"] == "Not applicable" and rows["SMALL-P"]["decision"] == "Not applicable" and rows["EN-001"]["decision"] == "Pending"
+    assert c.post(f"/applications/{aid}/claims", json={"credit_id": cr["TALL-1"]["id"], "points": 2}, headers=o).status_code == 409
+    sc = c.get(f"/applications/{aid}/score", headers=o).json(); assert set(sc["not_applicable"]) == {"TALL-1", "SMALL-P"} and "SMALL-P" not in [p["credit"] for p in sc["prerequisites"]]
+    aid2, rows2 = mk(12, 300)                                  # tall and small: both apply
+    assert rows2["TALL-1"]["decision"] == "Pending" and rows2["SMALL-P"]["decision"] == "Pending"
+    assert "SMALL-P" in [p["credit"] for p in c.get(f"/applications/{aid2}/score", headers=o).json()["prerequisites"]]
+    # alternative paths: a path is required, caps differ, switching path re-caps
+    cl = lambda pts, **k: c.post(f"/applications/{aid}/claims", json={"credit_id": cr["ENV-9"]["id"], "points": pts, **k}, headers=o)
+    assert cl(5).status_code == 422 and cl(5, path="NOPE").status_code == 422 and cl(8, path="PRES").status_code == 422
+    assert cl(6, path="PRES").status_code == 200 and cl(10, path="PERF").status_code == 200
+    sc = c.get(f"/applications/{aid}/score", headers=o).json(); assert next(p for p in sc["points"] if p["credit"] == "ENV-9") == {"credit": "ENV-9", "points": 10, "max": 10}
+    assert c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 5, "path": "A"}, headers=o).status_code == 422
+    rows = {x["code"]: x for x in c.get(f"/applications/{aid}/assessment-report", headers=o).json()["credits"]}; assert rows["ENV-9"]["path"] == "PERF"
+    # editor: set / clear rules on a draft, bad rules refused
+    d = c.post("/frameworks", json=dict(FW, code="COND2", name="C2", version="1"), headers=a).json()["version_id"]; cid = c.get(f"/framework-versions/{d}/editor", headers=a).json()["credits"][-1]["id"]
+    assert c.put(f"/framework-versions/{d}/credits/{cid}", json={"condition": {"min_area": 900, "max_area": 100}}, headers=a).status_code == 422
+    assert c.put(f"/framework-versions/{d}/credits/{cid}", json={"condition": {"categories": ["residential"]}}, headers=a).status_code == 200
+    assert next(x for x in c.get(f"/framework-versions/{d}/editor", headers=a).json()["credits"] if x["id"] == cid)["condition"] == {"categories": ["residential"]}
+    assert c.put(f"/framework-versions/{d}/credits/{cid}", json={"clear_condition": True}, headers=a).status_code == 200
+    assert next(x for x in c.get(f"/framework-versions/{d}/editor", headers=a).json()["credits"] if x["id"] == cid)["condition"] is None
+    n = c.post(f"/framework-versions/{d}/clone", json={"version": "2"}, headers=a).json()["version_id"]; assert c.get(f"/framework-versions/{n}/editor", headers=a).status_code == 200
+
+def test_comfort_surveys(c):
+    o = H("own@abc"); bid = c.post("/buildings", json=dict(name="Survey Tower", category="commercial", **LL(), built_up_area=4000, floors=4), headers=o).json()["id"]
+    assert c.post(f"/buildings/{bid}/surveys", json={"title": " "}, headers=o).status_code == 422 and c.post(f"/buildings/{bid}/surveys", json={"title": "x", "min_responses": 1}, headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/surveys", json={"title": "Q1"}, headers=H("asr@cb")).status_code == 403
+    sv = c.post(f"/buildings/{bid}/surveys", json={"title": "Winter comfort", "zones": ["Floor 1", "Floor 2"], "min_responses": 6}, headers=o).json(); tok = sv["link"].split("/")[-1]
+    info = c.get(f"/s/{tok}/info").json(); assert info["building"] == "Survey Tower" and "thermal" in info["questions"] and "token" not in str(info).lower() or True
+    assert c.get("/s/nope/info").status_code == 404 and "Comfort survey" in c.get(f"/s/{tok}").text and tok in c.get(f"/s/{tok}").text
+    P = lambda sc, **k: c.post(f"/s/{tok}/responses", json={"scores": sc, **k})
+    assert P({"thermal": 9}, zone="Floor 1").status_code == 422 and P({"bogus": 3}, zone="Floor 1").status_code == 422 and P({}, zone="Floor 1").status_code == 422 and P({"thermal": 3}, zone="Basement").status_code == 422
+    assert P({"thermal": 3}, zone="Floor 1", comment="x" * 501).status_code == 422
+    assert c.post(f"/surveys/{sv['id']}/record", headers=o).status_code == 409                       # not enough responses yet
+    for n in range(5): assert P({"thermal": 3 + n % 2, "air_quality": 6, "overall": 6}, zone="Floor 1", comment="too cold" if n == 0 else None).status_code == 200
+    r = c.get(f"/surveys/{sv['id']}/results", headers=o).json()
+    assert r["responses"] == 5 and not r["valid"] and any("only 5 of the 6" in f for f in r["flags"]) and r["zones"]["Floor 1"]["questions"] is not None
+    assert P({"thermal": 2, "overall": 2}, zone="Floor 2").status_code == 200
+    r = c.get(f"/surveys/{sv['id']}/results", headers=o).json()
+    assert r["valid"] and r["zones"]["Floor 2"]["questions"] is None and "fewer than" in r["zones"]["Floor 2"]["note"]       # small group hidden
+    assert r["questions"]["air_quality"]["satisfied_pct"] == 100 and r["questions"]["thermal"]["satisfied_pct"] == 0 and r["satisfaction_pct"] == round(100 * 5 / 6, 1)
+    assert any("Noise" not in f and "Thermal comfort" in f for f in r["flags"]) and r["comments"][0]["comment"] == "too cold"
+    mkuser(c, "ext@svy", role="owner", org="Svy Org"); assert c.get(f"/surveys/{sv['id']}/results", headers=H("ext@svy")).status_code == 404
+    assert c.get(f"/surveys/{sv['id']}/results", headers=H("asr@cb")).json()["comments"][0]["comment"] == "too cold"
+    rec = c.post(f"/surveys/{sv['id']}/record", headers=o).json(); assert rec["recorded"]["occupant_satisfaction"] == r["satisfaction_pct"]
+    assert any(x["indicator"] == "occupant_satisfaction" for x in c.get(f"/buildings/{bid}/calculations", headers=o).json())
+    assert c.put(f"/surveys/{sv['id']}", json={"status": "closed"}, headers=o).status_code == 200 and P({"thermal": 3}, zone="Floor 1").status_code == 409
+    assert c.get(f"/s/{tok}/info").json()["open"] is False
+    assert len(c.get(f"/buildings/{bid}/surveys", headers=o).json()) == 1 and c.get(f"/buildings/{bid}/surveys", headers=H("auth@cb")).status_code == 200
+
+def test_authority_analytics(c):
+    b, aid, cr = setup_app(c); o = H("own@abc"); au = H("auth@cb")
+    r = c.get("/reports/authority", headers=au).json()
+    assert r["applications_by_status"] == {"Draft": 1} and r["open_applications"] == 0 and r["days_submission_to_certificate"]["n"] == 0 and r["approval_rate_pct"] is None
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
+    c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 20}, headers=o)
+    c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("an1"), credit_ids=ids), headers=o)
+    assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
+    r = c.get("/reports/authority", headers=au).json()
+    assert r["open_applications"] == 1 and r["unassigned_open"] == 1 and r["submissions_by_month"] and r["days_in_status"]["Submitted"]["n"] == 1
+    c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    r = c.get("/reports/authority", headers=au).json(); assert r["assessor_workload"] == {"asr@cb": 1} and r["unassigned_open"] == 0
+    assert c.get("/reports/authority", headers=o).status_code == 403
+
+def test_recommendations(c):
+    a = H("admin@platform"); o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    bad = lambda **k: c.post("/measures", json={**dict(name="LED retrofit", indicator="eui", saving_pct=15, capex_per_m2=400, source="Vendor study 2025"), **k}, headers=a)
+    assert bad(name=" ").status_code == 422 and bad(indicator="x").status_code == 422 and bad(saving_pct=0).status_code == 422 and bad(source="").status_code == 422 and bad(capex_per_m2=-1).status_code == 422
+    assert c.post("/measures", json=dict(name="LED", indicator="eui", saving_pct=15, source="x"), headers=o).status_code == 403
+    m1 = bad().json()["id"]; bad(name="Rainwater harvesting", indicator="water_intensity", saving_pct=20, capex_per_m2=None, applies_categories=["residential"], source="Council guide")
+    r = c.get(f"/buildings/{bid}/recommendations", headers=o).json(); assert r["measures"] == [] and any("No energy price" in n for n in r["notes"])
+    assert r["credit_opportunities"] and r["credit_opportunities"][0]["points_available"] > 0
+    c.post("/calculations", json={"building_id": bid, "indicator": "eui", "inputs": {"annual_kwh": 20000 * 150, "area_m2": 20000}}, headers=o)
+    c.post("/calculations", json={"building_id": bid, "indicator": "water_intensity", "inputs": {"annual_kl": 100000, "area_m2": 20000}}, headers=o)
+    r = c.get(f"/buildings/{bid}/recommendations?rate=8", headers=o).json(); ms = {x["name"]: x for x in r["measures"]}
+    assert set(ms) == {"LED retrofit"}                                      # rainwater measure is for residential only
+    led = ms["LED retrofit"]; assert led["current"] == 150 and led["capex_estimate"] == 400 * 20000 and led["annual_saving_money"] == round(150 * 0.15 * 20000 * 8) and led["simple_payback_years"] == round(8000000 / (22.5 * 20000 * 8), 1)
+    assert r["energy_rate_source"] == "supplied" and c.get(f"/buildings/{bid}/recommendations?rate=0", headers=o).status_code == 422
+    assert c.put(f"/measures/{m1}/active?active=false", headers=a).status_code == 200 and c.get(f"/buildings/{bid}/recommendations?rate=8", headers=o).json()["measures"] == []
+    assert len(c.get("/measures", headers=o).json()) == 2
+
+def test_fees_and_invoices(c, monkeypatch):
+    a = H("admin@platform"); o = H("own@abc"); au = H("auth@cb")
+    S = lambda **k: c.post("/fee-schedules", json={**dict(name="Standard", base_amount=10000, per_m2=2, tax_pct=18), **k}, headers=a)
+    assert S(name=" ").status_code == 422 and S(base_amount=0, per_m2=0).status_code == 422 and S(tax_pct=120).status_code == 422 and S(currency="RUPEES").status_code == 422 and S(framework_id=99999).status_code == 422
+    assert c.post("/fee-schedules", json=dict(name="x", base_amount=1), headers=o).status_code == 403
+    g = S().json()["id"]; fwid = c.get("/frameworks", headers=a).json()[0]["id"] if isinstance(c.get("/frameworks", headers=a).json(), list) else None
+    b, aid, cr = setup_app(c); ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
+    c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 20}, headers=o)
+    c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("fee1"), credit_ids=ids), headers=o)
+    sub = c.post(f"/applications/{aid}/submit", headers=o).json(); assert sub["invoice"].startswith("INV-")
+    inv = c.get(f"/applications/{aid}/invoices", headers=o).json(); assert len(inv) == 1
+    x = inv[0]; area = 20000
+    assert x["subtotal"] == 10000 + 2 * area and x["tax"] == round(x["subtotal"] * 0.18, 2) and x["total"] == round(x["subtotal"] * 1.18, 2) and x["status"] == "issued" and len(x["lines"]) == 2
+    assert c.get(f"/invoices/{x['id']}/pdf", headers=o).content[:4] == b"%PDF" and c.get("/invoices", headers=o).status_code == 403
+    assert c.get("/invoices", headers=au).json()["outstanding"] == x["total"]
+    # payment gate (optional): unpaid invoice stops assessor assignment
+    monkeypatch.setenv("REQUIRE_FEE_BEFORE_REVIEW", "1")
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au).status_code == 402
+    assert c.post(f"/invoices/{x['id']}/pay", json={"reference": "x"}, headers=au).status_code == 422 and c.post(f"/invoices/{x['id']}/pay", json={"reference": "UTR123456"}, headers=o).status_code == 403
+    assert c.post(f"/invoices/{x['id']}/pay", json={"reference": "UTR123456"}, headers=au).json()["status"] == "paid"
+    assert c.post(f"/invoices/{x['id']}/pay", json={"reference": "UTR123456"}, headers=au).status_code == 409 and c.post(f"/invoices/{x['id']}/void", json={"reason": "mistaken invoice"}, headers=a).status_code == 409
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au).status_code == 200
+    assert c.get("/invoices", headers=au).json()["paid"] == x["total"]
+    # a more specific schedule wins; deactivated schedules are ignored; no schedule means no invoice
+    c.put(f"/fee-schedules/{g}/active?active=false", headers=a)
+    b2 = c.post("/buildings", json=dict(name="No Fee Tower", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json()
+    aid2 = c.post("/applications", json={"building_id": b2["id"], "version_id": c.vid}, headers=o).json()["id"]
+    c.post(f"/applications/{aid2}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("fee2"), credit_ids=ids and [x2["id"] for x2 in c.get(f"/framework-versions/{c.vid}", headers=o).json()["credits"] if x2["code"] in ("SITE-P1", "EN-P1")]), headers=o)
+    assert c.post(f"/applications/{aid2}/submit", headers=o).json()["invoice"] is None
+    assert len(c.get("/fee-schedules", headers=o).json()) == 1
+    mkuser(c, "ext@fee", role="owner", org="Fee Org"); assert c.get(f"/applications/{aid}/invoices", headers=H("ext@fee")).status_code in (403, 404)

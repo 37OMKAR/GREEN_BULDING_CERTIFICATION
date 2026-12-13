@@ -36,7 +36,7 @@ def build(s, a, today=None):
     def gap(code, sev, kind, msg): gaps.append({"credit": code, "severity": sev, "type": kind, "message": msg})
     for c in v.credits:
         x = asm.get(c.id); claimed = (x.claimed_points if x else 0) or 0
-        active = claimed > 0 or c.mandatory
+        active = (claimed > 0 or c.mandatory) and not (x and x.decision == "Not applicable")
         ev = [e for e in by_credit.get(c.id, []) if e.status != "Superseded"]
         st = [_ev_status(e, today) for e in ev]
         if not ev: state = "none"
@@ -58,7 +58,7 @@ def build(s, a, today=None):
             if x and x.decision == "Accepted" and x.awarded_points is not None and x.awarded_points < claimed: gap(c.code, "info", "points_reduced", f"Awarded {x.awarded_points:g} of {claimed:g} claimed points.")
             if ev and all(e.basis == "design_estimate" for e in ev) and a.status not in ("Draft",): gap(c.code, "info", "design_basis_only", "Evidence is a design estimate only; no measured or calculated basis.")
         rows.append({"code": c.code, "category": c.category, "name": c.name, "mandatory": bool(c.mandatory), "max": c.max_points, "claimed": claimed,
-                     "awarded": x.awarded_points if x else None, "decision": x.decision if x else None, "comment": x.comment if x else None, "evidence_state": state if active else ("n/a" if not ev else state),
+                     "path": x.path if x else None, "awarded": x.awarded_points if x else None, "decision": x.decision if x else None, "comment": x.comment if x else None, "evidence_state": state if active else ("n/a" if not ev else state),
                      "claimed_or_required": active, "evidence": [{"id": e.id, "title": e.title, "folder": e.folder, "status": _ev_status(e, today), "basis": e.basis, "expires_on": e.expires_on, "versions": len(e.versions)} for e in ev]})
     gaps.sort(key=lambda g: (SEV_ORDER[g["severity"]], g["credit"], g["type"]))
     ind = score(v.credits, a.assessments, v.levels, final=False); fin = score(v.credits, a.assessments, v.levels, final=True)
