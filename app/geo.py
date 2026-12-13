@@ -39,3 +39,53 @@ def self_intersects(ring):
             a, b = segs[i]; c, d = segs[j]
             if ccw(a, c, d) != ccw(b, c, d) and ccw(a, b, c) != ccw(a, b, d): return True
     return False
+
+
+def parse_feature_collection(fc, levels, max_features=2000, max_points=200000):
+    """GeoJSON FeatureCollection of Polygon / MultiPolygon features, each with properties.level in `levels`.
+    Only outer rings are used; the number of polygons that had holes is returned so the caller can say so."""
+    if not isinstance(fc, dict) or fc.get("type") != "FeatureCollection" or not isinstance(fc.get("features"), list): raise GeoError("expected a GeoJSON FeatureCollection")
+    feats = fc["features"]
+    if not feats: raise GeoError("the layer has no features")
+    if len(feats) > max_features: raise GeoError(f"at most {max_features} features per layer")
+    out = []; holes = 0; pts = 0
+    for i, f in enumerate(feats):
+        g = (f or {}).get("geometry") or {}; lvl = ((f or {}).get("properties") or {}).get("level")
+        if lvl not in levels: raise GeoError(f"feature {i}: properties.level must be one of {list(levels)}")
+        polys = [g.get("coordinates")] if g.get("type") == "Polygon" else g.get("coordinates") if g.get("type") == "MultiPolygon" else None
+        if not polys: raise GeoError(f"feature {i}: geometry must be a Polygon or MultiPolygon")
+        for poly in polys:
+            if not isinstance(poly, list) or not poly: raise GeoError(f"feature {i}: empty polygon")
+            holes += len(poly) - 1; ring = parse_ring(poly[0]); pts += len(ring)
+            if pts > max_points: raise GeoError("layer is too large")
+            out.append({"ring": ring, "level": lvl, "name": str(((f or {}).get("properties") or {}).get("name", ""))[:100]})
+    return out, holes
+
+
+def bbox(ring):
+    xs = [p[0] for p in ring]; ys = [p[1] for p in ring]; return min(xs), min(ys), max(xs), max(ys)
+
+
+def screen_site(site_ring, lon, lat, features, levels, grid=24):
+    """Hazard level at a point and across the site footprint. Returns {point_level, share_by_level (fraction of the footprint), highest_level, method}.
+    The footprint share is a regular-grid sample (grid x grid) of the site polygon, so it is an estimate of area share, not an exact overlay."""
+    rank = {l: i for i, l in enumerate(levels)}
+    def at(x, y):
+        hits = [f["level"] for f in features if point_in_ring(x, y, f["ring"])]
+        return max(hits, key=rank.get) if hits else None
+    res = {"point_level": at(lon, lat), "share_by_level": None, "covered_share": None, "highest_level": None, "method": "point-in-polygon at the registered coordinates"}
+    hits = []
+    if site_ring:
+        x0, y0, x1, y1 = bbox(site_ring); n = 0; cnt = {}
+        for i in range(grid):
+            for j in range(grid):
+                x = x0 + (i + .5) * (x1 - x0) / grid; y = y0 + (j + .5) * (y1 - y0) / grid
+                if not point_in_ring(x, y, site_ring): continue
+                n += 1; l = at(x, y)
+                if l: cnt[l] = cnt.get(l, 0) + 1
+        if n:
+            res["share_by_level"] = {l: round(c / n, 3) for l, c in cnt.items()}; res["covered_share"] = round(sum(cnt.values()) / n, 3); hits = list(cnt)
+            res["method"] += f"; footprint share from a {grid}x{grid} grid sample of the site boundary ({n} points inside)"
+    if res["point_level"]: hits.append(res["point_level"])
+    res["highest_level"] = max(hits, key=rank.get) if hits else None
+    return res
