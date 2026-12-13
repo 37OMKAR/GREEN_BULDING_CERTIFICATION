@@ -2930,3 +2930,43 @@ def test_score_records_methodology_and_suspension_blocks_approval(c):
     assert c.put(f"/framework-versions/{vid}/lifecycle", json={"lifecycle": "suspended", "note": "under review"}, headers=a).status_code == 200
     assert c.get(f"/applications/{aid}/score", headers=o).json()["methodology"]["lifecycle"] == "suspended"
     assert c.put(f"/framework-versions/{vid}/lifecycle", json={"lifecycle": "validated", "note": "restored after check"}, headers=a).status_code in (200, 422)
+
+
+def test_org_registration_profile_and_feasibility(c):
+    a = H("admin@platform"); o = H("own@abc")
+    me = [x for x in c.get("/users", headers=a).json() if x["email"] == "own@abc"][0]["org_id"]
+    r = c.get(f"/orgs/{me}/profile", headers=o).json(); assert r["verification_status"] == "unverified" and "legal_name" in r["missing"]
+    assert c.post(f"/orgs/{me}/verify", json={"status": "verified"}, headers=a).status_code == 422                                  # incomplete details
+    assert c.post(f"/orgs/{me}/verify", json={"status": "verified"}, headers=o).status_code == 403
+    assert c.put(f"/orgs/{me}/profile", json={"profile": {"hack": "x"}}, headers=o).status_code == 422
+    assert c.put(f"/orgs/{me}/profile", json={"profile": {"contact_email": "nope"}}, headers=o).status_code == 422
+    full = {"legal_name": "ABC Limited", "registration_number": "U12345", "address": "1 Road", "country": "India", "state": "MH", "postal_code": "400001", "contact_email": "c@abc.in", "authorised_admin_email": "own@abc"}
+    assert c.put(f"/orgs/{me}/profile", json={"profile": full}, headers=o).json()["missing"] == []
+    v = c.post(f"/orgs/{me}/verify", json={"status": "verified", "note": "documents seen"}, headers=a).json(); assert v["verification_status"] == "verified" and v["verified_by"] == "admin@platform"
+    assert c.put(f"/orgs/{me}/profile", json={"profile": {"district": "Mumbai"}}, headers=o).json()["verification_status"] == "pending"      # edits need re-verification
+    # feasibility
+    import json, pathlib
+    fw = json.loads((pathlib.Path(__file__).parent.parent / "data" / "frameworks" / "igbc_homes.json").read_text()); body = {k: v for k, v in fw.items() if not k.startswith("_")}
+    vid = c.post("/frameworks", json=body, headers=a).json()["version_id"]; c.post(f"/framework-versions/{vid}/publish", headers=a)
+    f = c.post("/feasibility", json={"category": "residential", "expected_share": 65, "lat": 19.0, "lon": 72.8, "built_up_area": 9000, "floors": 8}, headers=o).json()
+    assert f["indicative"] and not f["official_certification"] and f["data_completeness"] == 0.83
+    h = next(x for x in f["frameworks"] if x["code"] == "IGBC-HOMES"); assert h["potential"]["indicative_points"] == 65 and h["potential"]["level"] == "Silver" and h["prerequisites"] == 10
+    assert "climate_hazards" in f["not_assessed"]
+    assert c.post("/feasibility", json={"category": "residential", "expected_share": 150}, headers=o).status_code == 422
+
+
+def test_evidence_consistency_checks(c):
+    import io, base64
+    from reportlab.pdfgen import canvas
+    o = H("own@abc"); b, aid, cr = setup_app(c)
+    other = c.post("/buildings", json=dict(name="Other Tower", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json()
+    def pdf(lines):
+        buf = io.BytesIO(); p = canvas.Canvas(buf)
+        for i, l in enumerate(lines): p.drawString(60, 780 - 20 * i, l)
+        p.save(); return base64.b64encode(buf.getvalue()).decode()
+    c.post(f"/applications/{aid}/evidence", json=dict(title="Wrong building drawing", filename="a.pdf", content_base64=pdf([f"Site plan for project {other['code']}"]), credit_ids=[cr["EN-001"]["id"]]), headers=o)
+    r = c.get(f"/applications/{aid}/evidence-checks", headers=o); assert r.status_code == 200, r.text
+    j = r.json(); kinds = {(i["title"], f["check"]) for i in j["items"] for f in i["findings"]}
+    assert ("Wrong building drawing", "building_mismatch") in kinds and ("Wrong building drawing", "wrong_credit") in kinds
+    assert j["summary"]["with_errors"] >= 1 and "OCR" in j["note"]
+    assert c.get(f"/applications/{aid}/evidence-checks", headers=H("pf@x")).status_code in (401, 403, 404)

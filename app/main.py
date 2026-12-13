@@ -350,6 +350,68 @@ def create_app(db_url=None):
             x.password_hash = hash_pw(e.password); x.password_changed_at = now(); ch["password"] = "reset"
         if ch: s.query(AuthSession).filter_by(user_id=x.id, revoked=False).update({"revoked": True})   # privileges changed: sign in again
         log(s, u.email, "user.edit", f"user:{x.id}", ch); s.commit(); return {"ok": True}
+    ORG_FIELDS = ("legal_name", "registration_number", "address", "country", "state", "district", "postal_code", "contact_name", "contact_email", "contact_phone",
+                  "authorised_admin_email", "billing_email", "billing_address", "tax_registration")
+    class OrgProfileIn(BaseModel):
+        type: str | None = None; profile: dict
+    def org_profile_out(o): return {"id": o.id, "name": o.name, "type": o.type, "profile": o.profile or {}, "verification_status": o.verification_status, "verified_by": o.verified_by, "verified_at": o.verified_at.isoformat() if o.verified_at else None,
+                                    "missing": [k for k in ("legal_name", "registration_number", "address", "country", "state", "postal_code", "contact_email", "authorised_admin_email") if not (o.profile or {}).get(k)]}
+    @app.get("/orgs/{oid}/profile")
+    def org_get(oid: int, u=Depends(user), s=Depends(db)):
+        o = s.get(Org, oid)
+        if not o or (u.role != "admin" and u.org_id != oid): raise HTTPException(404, "organisation not found")
+        return org_profile_out(o)
+    @app.put("/orgs/{oid}/profile")
+    def org_put(oid: int, i: OrgProfileIn, u=Depends(user), s=Depends(db)):
+        """An organisation's owner or consultant (or an admin) edits the registration details. Any change after verification returns the organisation to 'pending' for re-verification."""
+        o = s.get(Org, oid)
+        if not o or (u.role != "admin" and u.org_id != oid): raise HTTPException(404, "organisation not found")
+        if u.role not in ("admin", "owner", "consultant"): raise HTTPException(403, "role not allowed")
+        bad = [k for k in i.profile if k not in ORG_FIELDS]
+        if bad: raise HTTPException(422, f"unknown profile fields {bad}")
+        if any(not isinstance(v, str) or len(v) > 300 for v in i.profile.values()): raise HTTPException(422, "profile values must be text of at most 300 characters")
+        for k in ("contact_email", "authorised_admin_email", "billing_email"):
+            if i.profile.get(k) and "@" not in i.profile[k]: raise HTTPException(422, f"{k} is not an e-mail address")
+        o.profile = {**(o.profile or {}), **{k: v.strip() for k, v in i.profile.items()}}
+        if i.type is not None: o.type = i.type
+        if o.verification_status in ("verified", "rejected"): o.verification_status, o.verified_by, o.verified_at = "pending", None, None
+        log(s, u.email, "org.profile", f"org:{oid}", {"fields": sorted(i.profile)}); s.commit(); return org_profile_out(o)
+    class OrgVerifyIn(BaseModel): status: str; note: str = ""
+    @app.post("/orgs/{oid}/verify")
+    def org_verify(oid: int, i: OrgVerifyIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); o = s.get(Org, oid)
+        if not o: raise HTTPException(404, "organisation not found")
+        if i.status not in ("pending", "verified", "rejected"): raise HTTPException(422, "status must be pending, verified or rejected")
+        o_out = org_profile_out(o)
+        if i.status == "verified" and o_out["missing"]: raise HTTPException(422, f"registration details are incomplete: {o_out['missing']}")
+        o.verification_status = i.status; o.verified_by = u.email if i.status == "verified" else None; o.verified_at = now() if i.status == "verified" else None
+        log(s, u.email, "org.verify", f"org:{oid}", {"status": i.status, "note": i.note[:200]}); s.commit(); return org_profile_out(o)
+    class FeasIn(BaseModel):
+        category: str; lat: float | None = None; lon: float | None = None; built_up_area: float | None = None; floors: int | None = None; stage: str | None = None
+        expected_share: float | None = None   # share of the available points (0-100) the team expects to achieve; optional
+    @app.post("/feasibility")
+    def feasibility(i: FeasIn, u=Depends(user), s=Depends(db)):
+        """Pre-design screening. INDICATIVE ONLY: it lists the frameworks a project of this category could register under and what each requires. It never produces a rating or certificate."""
+        need(u, "owner", "consultant", "admin")
+        if i.expected_share is not None and not 0 <= i.expected_share <= 100: raise HTTPException(422, "expected_share must be between 0 and 100")
+        given = [x for x in (i.lat, i.lon, i.built_up_area, i.floors, i.stage, i.expected_share) if x is not None]; completeness = round(len(given) / 6, 2)
+        out = []
+        for v in s.query(FrameworkVersion).filter_by(published=True).order_by(FrameworkVersion.id):
+            if i.category not in (v.building_types or []) or FW.state(v) != "in_force": continue
+            fw = s.get(Framework, v.framework_id); pre = sum(1 for c in v.credits if c.mandatory); avail = sum(c.max_points for c in v.credits if not c.mandatory)
+            pct = any(l.get("unit") == "percent" for l in v.levels or [])
+            row = {"version_id": v.id, "code": fw.code, "name": fw.name, "version": v.version, "lifecycle": v.lifecycle, "applications_enabled": FW.enabled(v), "prerequisites": pre, "available_points": avail,
+                   "levels": v.levels, "validity_years": v.validity_years, "requires_technical_review": v.requires_technical_review, "potential": None}
+            if i.expected_share is not None and avail:
+                share = i.expected_share; value = share if pct else round(avail * share / 100, 1)
+                reached = [l["name"] for l in sorted(v.levels or [], key=lambda l: l["min_points"]) if value >= l["min_points"]]
+                row["potential"] = {"indicative_points": value, "unit": "percent" if pct else "points", "level": reached[-1] if reached else None, "note": "Arithmetic on the share you entered; it is not an assessment. Prerequisites must also be met."}
+            if not FW.enabled(v): row["caveat"] = "This framework version is not validated; it can be explored but not registered for certification yet."
+            out.append(row)
+        return {"indicative": True, "official_certification": False, "frameworks": out, "data_completeness": completeness,
+                "confidence": "low" if completeness < 0.5 else "moderate" if completeness < 1 else "moderate (inputs complete; still unassessed below)",
+                "not_assessed": {"climate_hazards": "no hazard data source is configured; use the building's climate profile after registration", "renewable_potential": "needs site irradiance data, which is not available in the platform",
+                                 "site_constraints": "not assessed", "water_and_materials_opportunities": "not assessed"}}
     @app.post("/orgs")
     def mk_org(o: OrgIn, u=Depends(user), s=Depends(db)):
         need(u, "admin"); org = Org(name=o.name, type=o.type); s.add(org); s.flush()
@@ -1100,6 +1162,44 @@ def create_app(db_url=None):
         sug = AI.suggest_credits(ev.title + " " + r["text"][:4000], vv.filename or "", [c for c in v.credits if c.id not in na])
         return {"words": r["words"], "excerpt": r["text"][:600], "figures": r["figures"], "expiry_candidates": r["expiry_candidates"], "suggested_credits": sug,
                 "scanned_hint": r["scanned_hint"], "note": "Rule-based reading of the file text. Scanned images need OCR, which is not available. Figures are candidates for you to confirm; nothing was recorded."}
+    @app.get("/applications/{aid}/evidence-checks")
+    def ev_checks(aid: int, u=Depends(user), s=Depends(db)):
+        """Consistency checks over every evidence item: unreadable or corrupt files, another building's code in the text, expired or inconsistent dates, missing metadata, credits with no evidence. Findings are advisory; a person decides."""
+        import re
+        from . import storage as ST, extract as EX
+        a = get_app(s, aid, u); b = s.get(Building, a.building_id); own(s, u, b); today = dt.date.today().isoformat()
+        codes = {x.code for x in s.query(Building).filter(Building.id != b.id) if x.code}
+        v = s.get(FrameworkVersion, a.version_id); cred_by_id = {c.id: c for c in v.credits}; items = []; covered = set()
+        for ev in s.query(Evidence).filter_by(application_id=aid).order_by(Evidence.id):
+            f = []; vv = ev.versions[-1] if ev.versions else None
+            for cid in ev.credit_ids or []: covered.add(cid)
+            if ev_status_now(ev) == "Expired": f.append({"check": "expired", "level": "error", "message": f"expired on {ev.expires_on}"})
+            if not ev.credit_ids: f.append({"check": "no_credit", "level": "warning", "message": "not mapped to any credit"})
+            if not vv: f.append({"check": "no_file", "level": "error", "message": "no file has been uploaded"})
+            else:
+                if not (vv.filename and vv.mime): f.append({"check": "metadata", "level": "warning", "message": "file name or type is missing"})
+                try:
+                    data = get_file(s, vv.sha256)
+                    import hashlib
+                    if hashlib.sha256(data).hexdigest() != vv.sha256: f.append({"check": "corrupt", "level": "error", "message": "stored file does not match its recorded hash"})
+                    else:
+                        try:
+                            text = EX.text_of(data, vv.mime, vv.filename)
+                            if not text.strip(): f.append({"check": "no_text", "level": "info", "message": "no readable text (a scan or image; OCR is not available)"})
+                            else:
+                                if b.code and b.code not in text and (found := [c for c in codes if c in text]): f.append({"check": "building_mismatch", "level": "error", "message": f"the text names another building ({found[0]}) and not {b.code}"})
+                                ds = EX.dates(text)
+                                if ev.expires_on and ds and max(str(x) for x in ds) > ev.expires_on: f.append({"check": "date_inconsistent", "level": "warning", "message": "the file mentions a date after the recorded expiry"})
+                                sug = {x["credit"] for x in AI.suggest_credits(ev.title + " " + text[:4000], vv.filename or "", list(cred_by_id.values()))} if ev.credit_ids else set()
+                                mapped = {cred_by_id[i].code for i in ev.credit_ids if i in cred_by_id}
+                                if sug and mapped and not (sug & mapped): f.append({"check": "wrong_credit", "level": "warning", "message": f"the content looks more related to {sorted(sug)[:3]} than to {sorted(mapped)[:3]}"})
+                        except EX.ExtractError as e: f.append({"check": "unreadable", "level": "error", "message": str(e)})
+                except ST.StorageError: f.append({"check": "missing_file", "level": "error", "message": "the stored file is missing"})
+            items.append({"evidence_id": ev.id, "title": ev.title, "status": ev_status_now(ev), "findings": f})
+        scored = [c for c in v.credits if not c.mandatory or True]; gaps = [c.code for c in scored if c.id not in covered and any(x.credit_id == c.id and (x.claimed_points or 0) > 0 or (c.mandatory and x.credit_id == c.id) for x in a.assessments)]
+        errs = sum(1 for i in items for x in i["findings"] if x["level"] == "error")
+        return {"items": items, "credits_claimed_without_evidence": gaps, "summary": {"evidence": len(items), "with_errors": sum(1 for i in items if any(x["level"] == "error" for x in i["findings"])), "errors": errs,
+                "credits_without_evidence": len(gaps)}, "note": "Advisory checks; OCR is not available, so scanned files cannot be compared."}
     @app.post("/evidence/{eid}/status")
     def ev_status(eid: int, status: str, u=Depends(user), s=Depends(db)):
         need(u, "assessor")

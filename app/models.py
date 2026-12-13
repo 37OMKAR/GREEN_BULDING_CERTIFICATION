@@ -9,6 +9,9 @@ def now(): return dt.datetime.now(dt.timezone.utc)
 class Org(Base):
     __tablename__ = "orgs"
     id = Column(Integer, primary_key=True); name = Column(String, unique=True); type = Column(String)
+    profile = Column(JSON, nullable=True)                     # legal name, registration number, address, country/state/district/postcode, contacts, authorised administrator, billing and tax details
+    verification_status = Column(String, nullable=False, default="unverified", server_default="unverified")   # unverified | pending | verified | rejected
+    verified_by = Column(String, nullable=True); verified_at = Column(DateTime, nullable=True)
 
 class User(Base):
     __tablename__ = "users"
