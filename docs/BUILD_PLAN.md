@@ -213,3 +213,8 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 
 ## Admin e-mail templates (gap 2)
 - Migration 0033 `mail_templates` (admin-only RLS). `/admin/mail-templates` list/PUT/DELETE; per-kind or `*` default; placeholders `{message} {link} {kind} {kind_label}`; body must contain `{message}`; unknown placeholders rejected. Used by `queue_mail`. Admin screen card. Test `test_admin_mail_templates`; PG round trip + `alembic check` clean.
+
+## Custom roles (gap 3)
+- Migration 0034: `custom_roles` + `users.custom_role_id`. Restrict-only design: user keeps base role (so all existing checks, isolation and RLS apply) and the profile removes capabilities (`read_only, submit, claims, evidence, buildings, team, data_feeds, finance, appeals, exports`), enforced centrally in the `user` dependency.
+- `/admin/capabilities`, `/admin/custom-roles` CRUD, `PUT /users/{id}` accepts `custom_role_id` / `clear_custom_role`; admin "Role profiles" card. Test `test_custom_roles_restrict_only`; SQLite 104 passed; PG round trip, check and targeted tests pass.
+- Deliberately not built: profiles that grant extra permissions (would need every one of ~160 role checks refactored).

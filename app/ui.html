@@ -478,6 +478,15 @@ function mailTplKind(){return $('mtk').value.replace(' (custom)','')}
 function mailTplPick(){const d=mailTplData(),x=d.by[mailTplKind()]||d.def;$('mts').value=x.subject;$('mtb').value=x.body}
 async function mailTplSave(){const r=await api('/admin/mail-templates/'+encodeURIComponent(mailTplKind()),'PUT',{subject:$('mts').value,body:$('mtb').value});if(r){alert('Saved');adm()}}
 async function mailTplReset(){if(!confirm('Reset this template to the built-in wording?'))return;const r=await api('/admin/mail-templates/'+encodeURIComponent(mailTplKind()),'DELETE');if(r)adm()}
+async function roleAdm(){const [rs,caps,us]=await Promise.all([api('/admin/custom-roles'),api('/admin/capabilities'),api('/users')]);if(!rs)return'';
+ return `<h3>Role profiles</h3><div class=card><small>A profile takes a role's access <b>away</b>, never adds to it. Pick a base role, tick what to deny, then assign it to a user below.</small>
+ ${rs.map(r=>`<div><b>${esc(r.name)}</b> <span class=tag>${esc(r.base_role)}</span> <small>${r.users} user(s) · denies: ${r.denied.map(d=>esc((caps.find(c=>c.key==d)||{label:d}).label)).join('; ')||'nothing'}</small> <button onclick="roleDel(${r.id})">Delete</button></div>`).join('')}
+ <hr><input id=rpn placeholder="profile name"><select id=rpb>${ROLES.filter(x=>x!='admin').map(x=>`<option>${x}</option>`).join('')}</select>
+ <div>${caps.map(c=>`<label style="display:inline-block;margin-right:10px"><input type=checkbox class=rpc value=${c.key}> ${esc(c.label)}</label>`).join('')}</div><button onclick="roleAdd()">Create profile</button>
+ <hr>Assign to user: <select id=rpu>${us.filter(x=>x.role!='admin').map(x=>`<option value=${x.id}>${esc(x.email)} (${x.role})</option>`).join('')}</select><select id=rpr><option value="">(no profile)</option>${rs.map(r=>`<option value=${r.id}>${esc(r.name)}</option>`).join('')}</select><button onclick="roleAssign()">Assign</button></div>`}
+async function roleAdd(){const r=await api('/admin/custom-roles','POST',{name:$('rpn').value,base_role:$('rpb').value,denied:[...document.querySelectorAll('.rpc:checked')].map(x=>x.value)});if(r)adm()}
+async function roleDel(id){if(confirm('Delete this profile?')&&await api('/admin/custom-roles/'+id,'DELETE'))adm()}
+async function roleAssign(){const v=$('rpr').value;const r=await api('/users/'+$('rpu').value,'PUT',v?{custom_role_id:+v}:{clear_custom_role:true});if(r)adm()}
 async function feesAdm(){const [fs,iv]=await Promise.all([qapi('/fee-schedules'),qapi('/invoices')]);if(!fs)return '';
  return `<h3>Fees and invoices</h3><div class=card>${fs.map(f=>`<div class=todo><span><b>${esc(f.name)}</b> <small>${f.base_amount} + ${f.per_m2}/m² + ${f.tax_pct}% tax · ${esc(f.currency)}${f.building_category?' · '+esc(f.building_category):''}</small> ${f.active?'':'(off)'}</span> <button onclick="feeOn(${f.id},${!f.active})">${f.active?'Turn off':'Turn on'}</button></div>`).join('')||'<small>No fee schedules: applications are not invoiced.</small>'}
   <details><summary>Add fee schedule</summary><label>Name</label><input id=fn><label>Base amount</label><input id=fb type=number value=0><label>Per m²</label><input id=fm type=number value=0><label>Tax %</label><input id=ft type=number value=0><label>Currency</label><input id=fc value=INR size=4><label>Building category (optional)</label><input id=fcat><br><button onclick="feeAdd()">Add</button></details>
@@ -486,7 +495,7 @@ async function feeAdd(){if(await api('/fee-schedules','POST',{name:$('fn').value
 async function feeOn(id,v){await api(`/fee-schedules/${id}/active?active=${v}`,'PUT');adm()}
 async function adm(){const [os,us,fs,au,ob,sc,sso,rt,sg,sto]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30'),api('/admin/outbox?limit=15'),api('/admin/scheduler'),api('/admin/sso-providers'),api('/admin/retention'),api('/admin/signing'),api('/admin/storage')]);if(!os)return;
  const ro=r=>ROLES.map(x=>`<option ${x==r?'selected':''}>${x}</option>`).join(''),oo=v=>os.map(o=>`<option value=${o.id} ${o.id==v?'selected':''}>${esc(o.name)}</option>`).join('');
- const feeBox=await feesAdm()+await mailTplAdm();
+ const feeBox=await feesAdm()+await mailTplAdm()+await roleAdm();
  $('out').innerHTML=feeBox+`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}
  <div class=card><input id=on placeholder="new organisation name"><select id=ot><option>developer</option><option>consultancy</option><option>authority</option></select><button onclick="addOrg()">Add organisation</button></div>
  <h3>Users</h3>${us.map(x=>`<div class=card ${x.active?'':'style="opacity:.55"'}><b>${esc(x.email)}</b> ${x.mfa?'<span class=tag>MFA</span>':''}${x.active?'':' <span class=tag>disabled</span>'}<br>

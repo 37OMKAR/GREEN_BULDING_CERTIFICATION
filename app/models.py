@@ -23,6 +23,7 @@ class User(Base):
     mfa_last_step = Column(Integer, default=0)          # last accepted TOTP step (replay protection)
     recovery_hashes = Column(JSON, nullable=True)       # SHA-256 of unused recovery codes
     password_changed_at = Column(DateTime, nullable=True)
+    custom_role_id = Column(Integer, ForeignKey("custom_roles.id"), nullable=True)   # optional restriction profile on top of `role`
     sessions_valid_after = Column(Integer, default=0)   # tokens issued before this unix time are void
     email_notifications = Column(Boolean, default=True, nullable=False, server_default="1")   # master switch for notification e-mails
     email_muted = Column(JSON, nullable=True)           # notification kinds this user does not want by e-mail
@@ -596,3 +597,9 @@ class MailTemplate(Base):   # admin-editable subject/body for the e-mail copy of
     __tablename__ = "mail_templates"
     id = Column(Integer, primary_key=True); kind = Column(String, nullable=False); subject = Column(String); body = Column(Text); updated_by = Column(String); updated = Column(DateTime, default=now)
     __table_args__ = (UniqueConstraint("kind", name="uq_mail_templates_kind"),)
+
+class CustomRole(Base):   # restrict-only profile: the user keeps their base role's access minus the denied capabilities
+    __tablename__ = "custom_roles"
+    id = Column(Integer, primary_key=True); name = Column(String, nullable=False); base_role = Column(String, nullable=False); denied = Column(JSON, nullable=True)
+    description = Column(Text); created_by = Column(String); created = Column(DateTime, default=now)
+    __table_args__ = (UniqueConstraint("name", name="uq_custom_roles_name"),)

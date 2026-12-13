@@ -2568,3 +2568,32 @@ def test_admin_mail_templates(c, mail):
     assert lst["templates"][0]["kind"] == "assigned" and "assigned" in lst["known_kinds"]
     assert c.delete("/admin/mail-templates/assigned", headers=a).status_code == 200
     assert c.delete("/admin/mail-templates/assigned", headers=a).status_code == 404
+
+def test_custom_roles_restrict_only(c):
+    a = H("admin@platform"); o = H("own@abc")
+    assert c.get("/admin/custom-roles", headers=o).status_code == 403
+    assert c.post("/admin/custom-roles", json={"name": "x", "base_role": "admin", "denied": []}, headers=a).status_code == 422
+    assert c.post("/admin/custom-roles", json={"name": "x", "base_role": "owner", "denied": ["fly"]}, headers=a).status_code == 422
+    r = c.post("/admin/custom-roles", json={"name": "Owner (no submit)", "base_role": "owner", "denied": ["submit", "appeals"]}, headers=a).json()
+    ro = c.post("/admin/custom-roles", json={"name": "Viewer", "base_role": "owner", "denied": ["read_only"]}, headers=a).json()
+    assert c.post("/admin/custom-roles", json={"name": "Viewer", "base_role": "owner", "denied": []}, headers=a).status_code == 409
+    uid = mkuser(c, "lim@abc", role="owner", org="ABC Developers")
+    assert c.put(f"/users/{uid}", json={"custom_role_id": r["id"]}, headers=a).status_code == 200
+    h = H("lim@abc")
+    b = c.post("/buildings", json=dict(name="Lim Tower", category="commercial", **LL(), built_up_area=1000, floors=2), headers=h)
+    assert b.status_code == 200                                  # still an owner: may register buildings
+    aid = c.post("/applications", json={"building_id": b.json()["id"], "version_id": c.vid}, headers=h).json()["id"]
+    s = c.post(f"/applications/{aid}/submit", headers=h)
+    assert s.status_code == 403 and "does not allow" in s.json()["detail"]   # denied capability
+    assert c.get("/buildings", headers=h).status_code == 200
+    # profile is for the owner role only
+    assert c.put(f"/users/{uid}", json={"custom_role_id": c.post("/admin/custom-roles", json={"name": "Asr", "base_role": "assessor", "denied": []}, headers=a).json()["id"]}, headers=a).status_code == 422
+    # read-only profile blocks every write, not reads
+    c.put(f"/users/{uid}", json={"custom_role_id": ro["id"]}, headers=a)
+    assert c.post("/buildings", json=dict(name="Nope", category="commercial", **LL(), built_up_area=1000, floors=2), headers=h).status_code == 403
+    assert c.get("/buildings", headers=h).status_code == 200
+    assert c.delete(f"/admin/custom-roles/{ro['id']}", headers=a).status_code == 409   # in use
+    c.put(f"/users/{uid}", json={"clear_custom_role": True}, headers=a)
+    assert c.post("/buildings", json=dict(name="Free", category="commercial", **LL(), built_up_area=1000, floors=2), headers=h).status_code == 200
+    assert c.delete(f"/admin/custom-roles/{ro['id']}", headers=a).status_code == 200
+    assert len(c.get("/admin/capabilities", headers=a).json()) >= 8

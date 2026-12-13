@@ -94,8 +94,33 @@ def create_app(db_url=None):
             if (now() - utc(sess.last_seen)).total_seconds() > 300: sess.last_seen = now(); s.commit()
         return u
 
+    # Capabilities a custom role can take away. A custom role never adds access: the base role's checks, tenant isolation and row-level security all still apply.
+    CAPABILITIES = {
+        "read_only": ("Any change at all", None, None),
+        "submit": ("Submit, resubmit or withdraw applications", ("POST",), r"^/applications/\d+/(submit|withdraw|resubmit)$"),
+        "claims": ("Claim or change credits", ("POST", "PUT", "DELETE", "PATCH"), r"^/applications/\d+/claims"),
+        "evidence": ("Upload or remove evidence", ("POST", "PUT", "DELETE", "PATCH"), r"^/(applications/\d+/evidence|evidence/)"),
+        "buildings": ("Register or edit buildings", ("POST", "PUT", "PATCH", "DELETE"), r"^/(buildings$|buildings/\d+$|buildings/import|campuses)"),
+        "team": ("Manage project teams", ("POST", "PUT", "DELETE"), r"^/buildings/\d+/team"),
+        "data_feeds": ("Meters, readings, bills and feeds", ("POST", "PUT", "DELETE", "PATCH"), r"^/(buildings/\d+/(meters|readings|utility|bills|feeds)|meters|readings|utility)"),
+        "finance": ("Invoices, listings and enquiries", ("POST", "PUT", "DELETE"), r"^/(invoices|listings)"),
+        "appeals": ("File appeals", ("POST",), r"^/applications/\d+/appeal"),
+        "exports": ("Download exports", ("GET",), r"^/(me/export|admin/export|buildings/\d+/export|reports/.*\.(pdf|xlsx|csv)$)"),
+    }
+    def enforce_custom_role(s, u, request):
+        import re as _re
+        r = as_system(s, lambda: (lambda x: None if not x else list(x.denied or []))(s.get(CustomRole, u.custom_role_id)))
+        if not r: return
+        path = request.url.path; method = request.method
+        for cap in r:
+            label, methods, pat = CAPABILITIES.get(cap, (None, None, None))
+            if not label: continue
+            if cap == "read_only": hit = method not in ("GET", "HEAD", "OPTIONS") and not path.startswith(("/logout", "/me/", "/mfa", "/password", "/notifications"))
+            else: hit = method in methods and bool(_re.search(pat, path))
+            if hit: raise HTTPException(403, f"your role profile does not allow: {label}")
     def user(request: Request, authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
         u = resolve(authorization, x_user, s); u._write = request.method not in ("GET", "HEAD", "OPTIONS")
+        if u.custom_role_id: enforce_custom_role(s, u, request)
         need_mfa = [r.strip() for r in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if r.strip()]
         if u.role in need_mfa and not u.mfa_enabled and getattr(u, "_session", None) is not None:
             raise HTTPException(403, "mfa enrolment required: use /mfa/setup")
@@ -266,8 +291,41 @@ def create_app(db_url=None):
     @app.get("/users")
     def list_users(u=Depends(user), s=Depends(db)):
         need(u, "admin")
-        return [dict(id=x.id, email=x.email, role=x.role, org_id=x.org_id, active=x.is_active, mfa=x.mfa_enabled, has_password=bool(x.password_hash)) for x in s.query(User).order_by(User.id)]
-    class UserEdit(BaseModel): role: str | None = None; org_id: int | None = None; password: str | None = None
+        return [dict(id=x.id, email=x.email, role=x.role, org_id=x.org_id, active=x.is_active, mfa=x.mfa_enabled, has_password=bool(x.password_hash), custom_role_id=x.custom_role_id) for x in s.query(User).order_by(User.id)]
+    class CustomRoleIn(BaseModel): name: str; base_role: str; denied: list[str] = []; description: str | None = None
+    def crole_json(x, n=0): return dict(id=x.id, name=x.name, base_role=x.base_role, denied=list(x.denied or []), description=x.description, users=n)
+    @app.get("/admin/capabilities")
+    def capability_list(u=Depends(user)):
+        need(u, "admin"); return [dict(key=k, label=v[0]) for k, v in CAPABILITIES.items()]
+    @app.get("/admin/custom-roles")
+    def croles(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); return [crole_json(x, s.query(User).filter_by(custom_role_id=x.id).count()) for x in s.query(CustomRole).order_by(CustomRole.name)]
+    @app.post("/admin/custom-roles")
+    def crole_add(i: CustomRoleIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        if not i.name.strip(): raise HTTPException(422, "name required")
+        if i.base_role not in ROLES or i.base_role == "admin": raise HTTPException(422, "base role must be a non-admin role")
+        bad = [d for d in i.denied if d not in CAPABILITIES]
+        if bad: raise HTTPException(422, f"unknown capabilities: {bad}")
+        if s.query(CustomRole).filter_by(name=i.name.strip()).first(): raise HTTPException(409, "a custom role with that name exists")
+        x = CustomRole(name=i.name.strip(), base_role=i.base_role, denied=sorted(set(i.denied)), description=i.description, created_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "customrole.add", f"customrole:{x.id}", {"name": x.name}); s.commit(); return crole_json(x)
+    @app.put("/admin/custom-roles/{rid}")
+    def crole_put(rid: int, i: CustomRoleIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(CustomRole, rid)
+        if not x: raise HTTPException(404)
+        bad = [d for d in i.denied if d not in CAPABILITIES]
+        if bad: raise HTTPException(422, f"unknown capabilities: {bad}")
+        if i.base_role != x.base_role and s.query(User).filter_by(custom_role_id=rid).count(): raise HTTPException(409, "the base role cannot change while users have this profile")
+        x.name = i.name.strip() or x.name; x.denied = sorted(set(i.denied)); x.description = i.description
+        log(s, u.email, "customrole.edit", f"customrole:{rid}", {}); s.commit(); return crole_json(x)
+    @app.delete("/admin/custom-roles/{rid}")
+    def crole_del(rid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(CustomRole, rid)
+        if not x: raise HTTPException(404)
+        if s.query(User).filter_by(custom_role_id=rid).count(): raise HTTPException(409, "users still have this profile; reassign them first")
+        s.delete(x); log(s, u.email, "customrole.delete", f"customrole:{rid}", {}); s.commit(); return {"ok": True}
+    class UserEdit(BaseModel): role: str | None = None; org_id: int | None = None; password: str | None = None; custom_role_id: int | None = None; clear_custom_role: bool = False
     @app.put("/users/{uid}")
     def edit_user(uid: int, e: UserEdit, u=Depends(user), s=Depends(db)):
         need(u, "admin"); x = s.get(User, uid)
@@ -277,6 +335,13 @@ def create_app(db_url=None):
             if e.role not in ROLES: raise HTTPException(422, "unknown role")
             if x.id == u.id and e.role != "admin": raise HTTPException(400, "you cannot remove your own admin role")
             x.role = e.role; ch["role"] = e.role
+            if x.custom_role_id and (s.get(CustomRole, x.custom_role_id) or CustomRole(base_role="")).base_role != e.role: x.custom_role_id = None
+        if e.clear_custom_role: x.custom_role_id = None; ch["custom_role"] = None
+        if e.custom_role_id is not None:
+            cr_ = s.get(CustomRole, e.custom_role_id)
+            if not cr_: raise HTTPException(422, "unknown custom role")
+            if cr_.base_role != x.role: raise HTTPException(422, f"this profile is for the {cr_.base_role} role; the user is a {x.role}")
+            x.custom_role_id = cr_.id; ch["custom_role"] = cr_.name
         if e.org_id is not None:
             if not s.get(Org, e.org_id): raise HTTPException(422, "unknown organisation")
             x.org_id = e.org_id; ch["org_id"] = e.org_id
