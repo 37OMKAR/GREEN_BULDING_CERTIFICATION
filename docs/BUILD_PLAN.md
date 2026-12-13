@@ -199,3 +199,6 @@ Migration 0031; `app/carbonplan.py`; Carbon tab chart; test `test_carbon_target_
 
 ## Assistant and evidence suggestions (done)
 `app/assistant.py`; test `test_assistant_and_evidence_suggestions`.
+
+## Green finance readiness and marketplace (done)
+Migration 0032; `app/finance.py`, `app/marketplace.py`; Green finance and Marketplace tabs; test `test_finance_readiness_and_marketplace`.

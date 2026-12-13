@@ -191,7 +191,10 @@ Recommendations with payback are **DONE** as a rules engine, not machine learnin
 | Conflict-of-interest declarations, security monitoring | NOT STARTED | |
 
 ### Commercial and ecosystem extras (blueprint module 18 A-E and section 9)
-Consultant marketplace, green materials marketplace, tenant portal, green finance, digital twin, occupant engagement: **NOT STARTED** (Phase 4, by design).
+- **Green finance: DONE (readiness).** Admin-defined programmes (lender name + criteria: acceptable certificate ratings, indicator thresholds with a minimum evidence basis, maximum climate hazard level); each building sees which criteria it meets and what is missing. Nothing shipped; no application submission to lenders, no loan tracking.
+- **Consultant and green-materials marketplace: DONE (directory).** Organisations list consultancy, products or services; search by type, text, tag, region; enquiries notify the listing organisation (rate-limited); owners hide/show listings. No payments, ratings, reviews, quotes or ordering; listings are not vetted by the platform.
+- **Occupant engagement: PARTIAL.** Anonymous comfort surveys (see module 11) and public certificate verification. No dedicated tenant login or tenant portal, no gamification.
+- **Digital twin: NOT STARTED.** Needs BIM/3D models and live data models beyond this build.
 
 ## Priority order to close the gaps
 1. ~~Evidence file storage, folders, expiry~~ (done).

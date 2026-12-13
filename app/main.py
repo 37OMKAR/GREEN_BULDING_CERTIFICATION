@@ -2140,6 +2140,79 @@ def create_app(db_url=None):
         need(u, "owner", "consultant", "contractor"); a = get_app(s, aid, u); v = s.get(FrameworkVersion, a.version_id)
         na = {x.credit_id for x in a.assessments if x.decision == "Not applicable"}
         return {"suggestions": AI.suggest_credits(i.title, i.filename, [c for c in v.credits if c.id not in na]), "method": "word overlap between the title / file name and credit names; a suggestion, not a decision"}
+    # ---- green finance readiness ----
+    from . import finance as FN, marketplace as MK
+    class ProgIn(BaseModel): name: str; provider: str; criteria: list[dict]
+    def prog_json(x): return {"id": x.id, "name": x.name, "provider": x.provider, "criteria": x.criteria, "active": x.active}
+    @app.post("/finance-programmes")
+    def add_prog(i: ProgIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        try: FN.validate_programme(i.model_dump())
+        except FN.FinanceError as e: raise HTTPException(422, str(e))
+        x = FinanceProgramme(name=i.name.strip(), provider=i.provider.strip(), criteria=i.criteria, created_by=u.email); s.add(x); s.flush(); log(s, u.email, "finance.programme.add", f"programme:{x.id}", {"name": x.name}); s.commit(); return {"id": x.id}
+    @app.get("/finance-programmes")
+    def list_progs(u=Depends(user), s=Depends(db)): return [prog_json(x) for x in s.query(FinanceProgramme).order_by(FinanceProgramme.id)]
+    @app.put("/finance-programmes/{xid}/active")
+    def prog_active(xid: int, active: bool, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(FinanceProgramme, xid)
+        if not x: raise HTTPException(404, "not found")
+        x.active = active; log(s, u.email, "finance.programme.active", f"programme:{xid}", {"active": active}); s.commit(); return prog_json(x)
+    @app.get("/buildings/{bid}/finance-readiness")
+    def finance_readiness(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); res = {}
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): res[r.indicator] = (r.value, r.unit, r.basis)
+        cert = None; today = dt.date.today().isoformat()
+        for c in s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.building_id == bid).order_by(Certificate.id):
+            st = "Expired" if c.status == "Active" and c.valid_until and today > c.valid_until else c.status
+            if cert is None or (st == "Active" and cert["status"] != "Active") or (st == cert["status"]): cert = {"rating": c.rating, "status": st, "number": c.number, "valid_until": c.valid_until}
+        hi = highest_levels(s, bid); progs = [FN.evaluate(prog_json(p), cert, res, hi) for p in s.query(FinanceProgramme).filter_by(active=True).order_by(FinanceProgramme.id)]
+        return {"building": {"id": b.id, "name": b.name}, "certificate": cert, "programmes": progs, "note": "Readiness against criteria entered by an administrator; a lender makes its own decision."}
+    # ---- marketplace directory ----
+    class ListingIn(BaseModel): kind: str; title: str; description: str; tags: list[str] | None = None; region: str | None = None; contact_email: str
+    def listing_json(x, org=None): return {"id": x.id, "org_id": x.org_id, "organisation": org, "kind": x.kind, "title": x.title, "description": x.description, "tags": x.tags or [], "region": x.region, "contact_email": x.contact_email, "active": x.active}
+    @app.post("/listings")
+    def add_listing(i: ListingIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin")
+        try: MK.validate_listing(i.model_dump())
+        except MK.MarketError as e: raise HTTPException(422, str(e))
+        x = Listing(org_id=u.org_id, kind=i.kind, title=i.title.strip(), description=i.description.strip(), tags=[t.strip().lower() for t in i.tags or []], region=i.region, contact_email=i.contact_email.strip(), created_by=u.email)
+        s.add(x); s.flush(); log(s, u.email, "listing.add", f"listing:{x.id}", {"kind": i.kind}); s.commit(); return {"id": x.id}
+    @app.get("/listings")
+    def search_listings(kind: str | None = None, q: str | None = None, tag: str | None = None, region: str | None = None, mine: bool = False, u=Depends(user), s=Depends(db)):
+        qs = s.query(Listing).order_by(Listing.id.desc())
+        qs = qs.filter(Listing.org_id == u.org_id) if mine else qs.filter(Listing.active == True)  # noqa: E712
+        if kind: qs = qs.filter(Listing.kind == kind)
+        if region: qs = qs.filter(Listing.region == region)
+        orgs = {o.id: o.name for o in as_system(s, lambda: s.query(Org).all())}; out = []
+        for x in qs.limit(300):
+            if q and q.lower() not in f"{x.title} {x.description}".lower(): continue
+            if tag and tag.lower() not in (x.tags or []): continue
+            out.append(listing_json(x, orgs.get(x.org_id)))
+        return out
+    @app.put("/listings/{xid}/active")
+    def listing_active(xid: int, active: bool, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); x = s.get(Listing, xid)
+        if not x or (x.org_id != u.org_id and u.role != "admin"): raise HTTPException(404, "not found")
+        x.active = active; log(s, u.email, "listing.active", f"listing:{xid}", {"active": active}); s.commit(); return listing_json(x)
+    class EnqIn(BaseModel): message: str
+    @app.post("/listings/{xid}/enquiries")
+    def enquire(xid: int, i: EnqIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); x = s.get(Listing, xid)
+        if not x or not x.active: raise HTTPException(404, "not found")
+        if x.org_id == u.org_id: raise HTTPException(409, "this is your own listing")
+        if len(i.message.strip()) < 10 or len(i.message) > 2000: raise HTTPException(422, "write a message of 10 to 2000 characters")
+        recent = s.query(Enquiry).filter(Enquiry.from_user_id == u.id, Enquiry.created > dt.datetime.utcnow() - dt.timedelta(hours=24)).count()
+        if recent >= int(os.environ.get("ENQUIRIES_PER_DAY", "20")): raise HTTPException(429, "daily enquiry limit reached")
+        s.add(Enquiry(listing_id=xid, from_user_id=u.id, from_org_id=u.org_id, message=i.message.strip())); s.flush()
+        for uid in as_system(s, lambda: [m.id for m in s.query(User).filter_by(org_id=x.org_id, is_active=True) if m.role in ("owner", "consultant")]):
+            notify(s, uid, "enquiry", f"New enquiry about your listing \"{x.title}\" from {u.email}.", f"listing:{xid}", f"enq:{xid}:{u.id}:{dt.datetime.utcnow().isoformat()}")
+        log(s, u.email, "listing.enquiry", f"listing:{xid}"); s.commit(); return {"ok": True}
+    @app.get("/listings/{xid}/enquiries")
+    def my_enquiries(xid: int, u=Depends(user), s=Depends(db)):
+        x = s.get(Listing, xid)
+        if not x or (x.org_id != u.org_id and u.role != "admin"): raise HTTPException(404, "not found")
+        emails = {m.id: m.email for m in as_system(s, lambda: s.query(User).all())}
+        return [{"id": e.id, "from": emails.get(e.from_user_id), "message": e.message, "at": str(e.created)} for e in s.query(Enquiry).filter_by(listing_id=xid).order_by(Enquiry.id.desc())]
     # ---- utility bills and tariffs ----
     from . import tariffs as TF, storage as ST2
     class BillIn(BaseModel):

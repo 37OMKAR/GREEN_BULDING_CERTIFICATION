@@ -574,3 +574,20 @@ class CarbonScenario(Base):
     __tablename__ = "carbon_scenarios"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); name = Column(String); measures = Column(JSON)
     created_by = Column(String); created = Column(DateTime, default=now)
+
+
+class FinanceProgramme(Base):
+    __tablename__ = "finance_programmes"
+    id = Column(Integer, primary_key=True); name = Column(String); provider = Column(String); criteria = Column(JSON); active = Column(Boolean, default=True, nullable=False, server_default="1")
+    created_by = Column(String); created = Column(DateTime, default=now)
+
+class Listing(Base):
+    __tablename__ = "listings"
+    id = Column(Integer, primary_key=True); org_id = Column(Integer, ForeignKey("orgs.id"), index=True); kind = Column(String); title = Column(String); description = Column(Text)
+    tags = Column(JSON, nullable=True); region = Column(String, nullable=True); contact_email = Column(String); active = Column(Boolean, default=True, nullable=False, server_default="1")
+    created_by = Column(String); created = Column(DateTime, default=now)
+
+class Enquiry(Base):
+    __tablename__ = "enquiries"
+    id = Column(Integer, primary_key=True); listing_id = Column(Integer, ForeignKey("listings.id"), index=True); from_user_id = Column(Integer, ForeignKey("users.id")); from_org_id = Column(Integer, ForeignKey("orgs.id"))
+    message = Column(Text); created = Column(DateTime, default=now)

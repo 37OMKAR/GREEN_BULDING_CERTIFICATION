@@ -2502,3 +2502,34 @@ def test_assistant_and_evidence_suggestions(c, monkeypatch):
     s1 = c.post(f"/applications/{aid}/evidence-suggestions", json={"title": "Water efficiency calculation", "filename": "water_balance.pdf"}, headers=o).json()["suggestions"]; assert s1 and s1[0]["credit"] == "WA-001"
     s2 = c.post(f"/applications/{aid}/evidence-suggestions", json={"title": "Waste management plan", "filename": "x.pdf"}, headers=o).json()["suggestions"]; assert s2[0]["credit"] == "WS-001"
     assert c.post(f"/applications/{aid}/evidence-suggestions", json={"title": "zzz", "filename": "q.pdf"}, headers=o).json()["suggestions"] == []
+
+def test_finance_readiness_and_marketplace(c):
+    a = H("admin@platform"); o = H("own@abc")
+    P = lambda **k: c.post("/finance-programmes", json={**dict(name="Green loan", provider="Example Bank", criteria=[{"kind": "certificate", "ratings": ["Gold", "Platinum"]}]), **k}, headers=a)
+    assert P(name=" ").status_code == 422 and P(provider="").status_code == 422 and P(criteria=[]).status_code == 422 and P(criteria=[{"kind": "x"}]).status_code == 422
+    assert P(criteria=[{"kind": "indicator", "indicator": "eui", "op": "~", "value": 5}]).status_code == 422 and P(criteria=[{"kind": "indicator", "indicator": "bogus", "op": "<=", "value": 5}]).status_code == 422
+    assert c.post("/finance-programmes", json=dict(name="x", provider="y", criteria=[{"kind": "certificate", "ratings": ["Gold"]}]), headers=o).status_code == 403
+    pid = P(criteria=[{"kind": "certificate", "ratings": ["Certified", "Gold", "Silver", "Platinum"]}, {"kind": "indicator", "indicator": "eui", "op": "<=", "value": 150, "min_basis": "calculated"}, {"kind": "climate", "max_level": "high"}]).json()["id"]
+    b = c.post("/buildings", json=dict(name="Fin Tower", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json()["id"]
+    r = c.get(f"/buildings/{b}/finance-readiness", headers=o).json()["programmes"][0]; assert r["eligible"] is False and r["met"] == 0 and r["criteria"][0]["actual"] == "none" and r["criteria"][1]["actual"] == "no result recorded"
+    c.post("/calculations", json={"building_id": b, "indicator": "eui", "inputs": {"annual_kwh": 120000, "area_m2": 1000}, "basis": "design_estimate"}, headers=o)
+    r = c.get(f"/buildings/{b}/finance-readiness", headers=o).json()["programmes"][0]; assert r["criteria"][1]["met"] is False                         # design estimate is below the required basis
+    c.post("/calculations", json={"building_id": b, "indicator": "eui", "inputs": {"annual_kwh": 120000, "area_m2": 1000}, "basis": "calculated"}, headers=o)
+    c.post(f"/buildings/{b}/climate", json=dict(hazard="flood", level="very_high", evidence_type="modelled", source="atlas", source_date="2026-01-01"), headers=o)
+    r = c.get(f"/buildings/{b}/finance-readiness", headers=o).json()["programmes"][0]; assert r["criteria"][1]["met"] is True and r["criteria"][2]["met"] is False and r["met"] == 1
+    assert c.put(f"/finance-programmes/{pid}/active?active=false", headers=a).status_code == 200 and c.get(f"/buildings/{b}/finance-readiness", headers=o).json()["programmes"] == []
+    mkuser(c, "ext@fin", role="owner", org="Fin Org"); assert c.get(f"/buildings/{b}/finance-readiness", headers=H("ext@fin")).status_code == 404
+    # marketplace
+    L = lambda h=o, **k: c.post("/listings", json={**dict(kind="consultant", title="Energy modelling", description="Whole-building energy models for certification submissions.", tags=["Energy", "modelling"], region="MH", contact_email="hello@abc.example"), **k}, headers=h)
+    assert L(kind="x").status_code == 422 and L(title="a").status_code == 422 and L(description="short").status_code == 422 and L(contact_email="nope").status_code == 422 and L(tags=["x"] * 11).status_code == 422
+    assert L(h=H("asr@cb")).status_code == 403
+    lid = L().json()["id"]; L(kind="product", title="Recycled-content blocks", description="Low-carbon masonry blocks with EPD, delivered across the region.", tags=["materials"])
+    mkuser(c, "buyer@mk", role="owner", org="Buyer Org")
+    r = c.get("/listings", headers=H("buyer@mk")).json(); assert len(r) == 2 and r[0]["organisation"] == "ABC Developers" and c.get("/listings?kind=product", headers=H("buyer@mk")).json()[0]["title"].startswith("Recycled")
+    assert [x["id"] for x in c.get("/listings?q=energy", headers=H("buyer@mk")).json()] == [lid] and [x["id"] for x in c.get("/listings?tag=modelling", headers=H("buyer@mk")).json()] == [lid] and c.get("/listings?region=ZZ", headers=H("buyer@mk")).json() == []
+    E = lambda h, msg="We would like a quote for a 20,000 m2 office.": c.post(f"/listings/{lid}/enquiries", json={"message": msg}, headers=h)
+    assert E(o).status_code == 409 and E(H("buyer@mk"), "hi").status_code == 422 and E(H("asr@cb")).status_code == 403 and E(H("buyer@mk")).status_code == 200
+    assert [n["message"] for n in c.get("/notifications", headers=o).json() if "enquiry" in n["message"]] and c.get(f"/listings/{lid}/enquiries", headers=o).json()[0]["from"] == "buyer@mk"
+    assert c.get(f"/listings/{lid}/enquiries", headers=H("buyer@mk")).status_code == 404
+    assert c.put(f"/listings/{lid}/active?active=false", headers=H("buyer@mk")).status_code == 404 and c.put(f"/listings/{lid}/active?active=false", headers=o).status_code == 200
+    assert all(x["id"] != lid for x in c.get("/listings", headers=H("buyer@mk")).json()) and any(x["id"] == lid for x in c.get("/listings?mine=true", headers=o).json()) and E(H("buyer@mk")).status_code == 404
