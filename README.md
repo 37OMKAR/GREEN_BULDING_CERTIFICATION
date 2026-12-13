@@ -8,7 +8,7 @@
 *Applications · Evidence · Assessment · Signed certificates · Real building performance*
 
 ![Python](https://img.shields.io/badge/Python-3.13-0f9d74?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-0b7f8f?logo=fastapi&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20RLS-2563eb?logo=postgresql&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-dev-475569?logo=sqlite&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-ready-0ea5e9?logo=docker&logoColor=white)
-![Frameworks](https://img.shields.io/badge/frameworks-37-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-27-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-45-7c3aed) ![Status](https://img.shields.io/badge/status-in%20development-ef4444)
+![Frameworks](https://img.shields.io/badge/frameworks-48-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-36-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-45-7c3aed) ![Status](https://img.shields.io/badge/status-in%20development-ef4444)
 
 [Quick start](#-quick-start) · [Features](#-features) · [Screens](#%EF%B8%8F-screens-one-by-one) · [Frameworks](#-frameworks) · [Architecture](#%EF%B8%8F-architecture) · [Security](#-security) · [Docs](#-documentation) · [Roadmap](#%EF%B8%8F-roadmap)
 
@@ -32,7 +32,7 @@ Green building certification (GRIHA, IGBC, LEED, ECBC) is slow and paper-heavy: 
 
 ## 📊 At a glance
 
-| 37 | 25 | ~350 | 45 | 6 | 29 |
+| 48 | 25 | ~350 | 45 | 6 | 29 |
 |:--:|:--:|:--:|:--:|:--:|:--:|
 | framework definitions | UI modules | API routes | DB migrations | user roles | screens captured |
 
@@ -275,18 +275,18 @@ Browse them all in one page: [`docs/screenshots/index.html`](docs/screenshots/in
 
 ## 📚 Frameworks
 
-Loaded as 37 JSON definitions in `data/frameworks/`:
+Loaded as 48 JSON definitions in `data/frameworks/`:
 
 | Family | Included |
 |---|---|
 | **GRIHA** | v2019 incl. mandatory appraisals |
-| **IGBC** | New Building v4 (owner and tenant), Homes, Existing Buildings, Interiors, Data Centres, Logistics, Landscape, Townships, Villages, Resorts, Factory, Net Zero (Energy, Water, Waste) and more |
+| **IGBC** | New Building v4 (owner and tenant), Homes, Existing Buildings (O&M), Service Buildings, Campus, Place of Worship, NEST (imported only), Interiors, Data Centres, Logistics, Landscape, Townships, Villages, Resorts, Factory, Net Zero (Energy, Water, Waste, Carbon) and more |
 | **LEED v4.1 BD+C** | New Construction, Core and Shell, Schools, Retail, Hospitality, Data Centers, Warehouses, Healthcare |
 | **ECBC** | 2017 |
 
-> **IGBC coverage is partial.** The IGBC website lists 34 rating systems; 16 of the 32 I could name are loaded and 16 are not yet (for example Existing Buildings, NEST, Hotels, Cities, Schools, Net Zero Carbon). The full table is in [`docs/IGBC_COVERAGE.md`](docs/IGBC_COVERAGE.md).
+> **IGBC coverage is still partial.** The IGBC website lists 34 rating systems; 22 of the 32 I could name are now loaded (NEST as imported only, because its public deck has no per-parameter points) and 10 are not (Health and Well-being, Hotels, Cities, Existing Cities, Hill Habitat, the transit and rail ratings, Schools) because no public guide is linked. See [`docs/IGBC_COVERAGE.md`](docs/IGBC_COVERAGE.md).
 
-Lifecycle: `imported → under_validation → validated → suspended → superseded`. Today **10 are validated and 27 are under validation**; the counts are asserted against the data by a test.
+Lifecycle: `imported → under_validation → validated → suspended → superseded`. Today **10 are validated, 36 are under validation and 2 are imported only**; the counts are asserted against the data by a test.
 
 ## 🏗️ Architecture
 

@@ -1,0 +1,300 @@
+{
+ "_source": "IGBC NESTPLUS Individual Green Homes (existing): IGBC's NESTPLUS (Individual Green Homes), public presentation, published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the public IGBC presentation (parameters and level thresholds only; per-parameter points are not published there). Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-NEST-EX",
+ "name": "IGBC NESTPLUS Individual Green Homes (existing)",
+ "version": "2024",
+ "building_types": [
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 35
+  },
+  {
+   "name": "Silver",
+   "min_points": 45
+  },
+  {
+   "name": "Gold",
+   "min_points": 60
+  }
+ ],
+ "validity_years": null,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "MR-1",
+   "category": "Mandatory Requirements",
+   "name": "Local Building Regulations",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-2",
+   "category": "Mandatory Requirements",
+   "name": "Waste Segregation of Dry & Wet Waste",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-3",
+   "category": "Mandatory Requirements",
+   "name": "Rainwater Harvesting: storage of 500 litres",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SP-1",
+   "category": "Site and Planning",
+   "name": "Passive Architecture (any two features)",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-2",
+   "category": "Site and Planning",
+   "name": "Topsoil Preservation",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-3",
+   "category": "Site and Planning",
+   "name": "Setbacks",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-4",
+   "category": "Site and Planning",
+   "name": "Basic Amenities",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-5",
+   "category": "Site and Planning",
+   "name": "Vegetation and Natural Topography",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-6",
+   "category": "Site and Planning",
+   "name": "Vegetables / Fruits, 2 varieties",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-7",
+   "category": "Site and Planning",
+   "name": "Medicinal Plants, 2 varieties",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-8",
+   "category": "Site and Planning",
+   "name": "Indoor Plants, 5 plants",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-9",
+   "category": "Site and Planning",
+   "name": "Vehicle Shading",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-10",
+   "category": "Site and Planning",
+   "name": "Bicycle for Commuting",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-11",
+   "category": "Site and Planning",
+   "name": "E-Vehicle / Renewable-fuel-based Vehicle",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-12",
+   "category": "Site and Planning",
+   "name": "Best Practices during Construction",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "SP-13",
+   "category": "Site and Planning",
+   "name": "White Finish",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "WC-1",
+   "category": "Water",
+   "name": "Enhanced Rainwater Harvesting and Reuse",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "WC-2",
+   "category": "Water",
+   "name": "Water Saving Fixtures",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "WC-3",
+   "category": "Water",
+   "name": "Water Metering, Water Level Controllers",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-1",
+   "category": "Energy",
+   "name": "Wall: AAC Blocks / Fly Ash Bricks / Equivalent Thermal Properties",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-2",
+   "category": "Energy",
+   "name": "Roof: RCC + Brickbat Coba / Filler Slabs / Insulation / Equivalent",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-3",
+   "category": "Energy",
+   "name": "Energy Saving Appliances",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-4",
+   "category": "Energy",
+   "name": "Sun-shades / Chajjas",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-5",
+   "category": "Energy",
+   "name": "Alternate Hot Water System",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-6",
+   "category": "Energy",
+   "name": "On-site Solar Power",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "EE-7",
+   "category": "Energy",
+   "name": "Electric Vehicle Charging",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "MW-1",
+   "category": "Materials and Waste",
+   "name": "Kitchen Waste Composting",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "MW-2",
+   "category": "Materials and Waste",
+   "name": "Green Procurement, Ecolabelled",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "MW-3",
+   "category": "Materials and Waste",
+   "name": "Local Materials (within 500 km)",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "HC-1",
+   "category": "Health and Comfort",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "HC-2",
+   "category": "Health and Comfort",
+   "name": "Ventilation",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "HC-3",
+   "category": "Health and Comfort",
+   "name": "Exhaust System",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "HC-4",
+   "category": "Health and Comfort",
+   "name": "Cross Ventilation",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "HC-5",
+   "category": "Health and Comfort",
+   "name": "Exterior Views",
+   "mandatory": false,
+   "max_points": 0
+  },
+  {
+   "code": "HA-1",
+   "category": "Home Automation",
+   "name": "Home Automation / BMS",
+   "mandatory": false,
+   "max_points": 0
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC's NESTPLUS (Individual Green Homes), public presentation",
+  "edition": "2024",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC%20NESTPLUS%202024.pdf",
+  "source_type": "presentation",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Slides on parameters and rating levels",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "imported",
+ "validation": {
+  "source_total": 75,
+  "calculated_total": 0,
+  "discrepancy": 75,
+  "unresolved": [
+   "The public NESTPLUS presentation lists the green-building parameters and the points available and thresholds per level, but NOT the points for each parameter. Every parameter is therefore recorded with 0 points and the framework cannot be scored until the publisher's full rating document is loaded.",
+   "Scope: individual homes under 3,000 sq ft; certification is based on photographic evidence and a checklist.",
+   "Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued."
+  ],
+  "verification": "Parameter list and level thresholds transcribed from the presentation. Not scoreable: per-parameter points are not published in the source.",
+  "validity_verified": false
+ }
+}

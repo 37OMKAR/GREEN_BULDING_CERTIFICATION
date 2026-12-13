@@ -1,0 +1,208 @@
+{
+ "_source": "IGBC Green Place of Worship (existing place of worship): IGBC Green Place of Worship Rating (Pilot Version), published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-POW-EX",
+ "name": "IGBC Green Place of Worship (existing place of worship)",
+ "version": "pilot",
+ "building_types": [
+  "institutional"
+ ],
+ "levels": [
+  {
+   "name": "IGBC Reverent",
+   "min_points": 18
+  }
+ ],
+ "validity_years": null,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SP-M1",
+   "category": "Site Preservation",
+   "name": "Local Building Regulations",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SP-C1",
+   "category": "Site Preservation",
+   "name": "Greenery within Site",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SP-C2",
+   "category": "Site Preservation",
+   "name": "Preservation of Local Bio-diversity",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SP-C4",
+   "category": "Site Preservation",
+   "name": "Universal Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SP-C5",
+   "category": "Site Preservation",
+   "name": "Access to Public Transport",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SP-C6",
+   "category": "Site Preservation",
+   "name": "Heat Island Reduction, Non-roof",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SP-C7",
+   "category": "Site Preservation",
+   "name": "Heat Island Reduction, Roof",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SP-C8",
+   "category": "Site Preservation",
+   "name": "External Light Fixtures",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SP-C9",
+   "category": "Site Preservation",
+   "name": "Signage / Display on Green Education",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Roof & Non-roof",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures to meet UPC",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Water Efficient Landscaping",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficiency",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "On-site Renewable Energy",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Off-site Renewable Energy",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HH-C1",
+   "category": "Health & Hygiene",
+   "name": "Segregation of Dry & Wet Waste",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HH-C2",
+   "category": "Health & Hygiene",
+   "name": "Hygiene Facility",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "HH-C3",
+   "category": "Health & Hygiene",
+   "name": "Exhaust Systems",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HH-C4",
+   "category": "Health & Hygiene",
+   "name": "Fresh Air Ventilation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HH-C5",
+   "category": "Health & Hygiene",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HH-C6",
+   "category": "Health & Hygiene",
+   "name": "On-site Organic Waste Treatment & Reuse",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IN-C1",
+   "category": "Innovation",
+   "name": "Innovation (1.1-1.3)",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "IN-C2",
+   "category": "Innovation",
+   "name": "Involvement of IGBC AP in Team",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green Place of Worship Rating (Pilot Version)",
+  "edition": "pilot",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC%20Green%20Place%20of%20Worship%20Rating%20%28Pilot%20Version%29.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Rating-level text and checklist (guide pages 4-5)",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 45,
+  "calculated_total": 46,
+  "discrepancy": -1,
+  "unresolved": [
+   "For existing places of worship the guide prints module totals of 10 (Energy Efficiency) and 11 (Health & Hygiene) and a grand total of 45, but its credit lines add to 12 and 10, giving 46. The one-point difference is unresolved and needs the publisher's clarification.",
+   "The guide gives one rating level, IGBC Reverent, at 40% of the total points; the minimum shown here (18) is 40% of 45 and was computed by the platform, not printed.",
+   "Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued."
+  ],
+  "verification": "Checklist transcribed; calculated total compared with the printed total and thresholds. Requirement-level wording not validated (copyright).",
+  "validity_verified": false
+ }
+}

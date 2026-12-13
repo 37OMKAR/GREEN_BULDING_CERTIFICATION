@@ -1,0 +1,281 @@
+{
+ "_source": "IGBC Green Existing Buildings (O&M): IGBC Green Existing Buildings (O&M Rating) Version 2, published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-EB",
+ "name": "IGBC Green Existing Buildings (O&M)",
+ "version": "2.0",
+ "building_types": [
+  "commercial",
+  "retail",
+  "institutional"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 50
+  },
+  {
+   "name": "Silver",
+   "min_points": 60
+  },
+  {
+   "name": "Gold",
+   "min_points": 70
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SF-M1",
+   "category": "Site & Facility Management",
+   "name": "Green Policy",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SF-M2",
+   "category": "Site & Facility Management",
+   "name": "Waste Management",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SF-C1",
+   "category": "Site & Facility Management",
+   "name": "Enhanced Waste Management",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "SF-C2",
+   "category": "Site & Facility Management",
+   "name": "Sustainable Retrofitting",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SF-C3",
+   "category": "Site & Facility Management",
+   "name": "Urban Heat Island Mitigation",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "SF-C4",
+   "category": "Site & Facility Management",
+   "name": "Eco-friendly Landscaping Practices",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SF-C5",
+   "category": "Site & Facility Management",
+   "name": "Eco-friendly Commuting Practices",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SF-C6",
+   "category": "Site & Facility Management",
+   "name": "Green Transportation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SF-C7",
+   "category": "Site & Facility Management",
+   "name": "Outdoor Light Pollution Reduction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SF-C8",
+   "category": "Site & Facility Management",
+   "name": "Building Operations & Maintenance",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SF-C9",
+   "category": "Site & Facility Management",
+   "name": "Building Performance Dashboard",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-M2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Enhanced Water Efficiency",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Enhanced Rainwater Harvesting",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Wastewater Treatment",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C4",
+   "category": "Water Conservation",
+   "name": "Alternative Water Performance",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C6",
+   "category": "Water Conservation",
+   "name": "Sustainable Landscape",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "EE-M1",
+   "category": "Energy Efficiency",
+   "name": "Eco Friendly Refrigerants & Fire Suppression Management System",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-M2",
+   "category": "Energy Efficiency",
+   "name": "Minimum Energy Performance",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Eco Friendly Refrigerants & Fire Suppression Management System",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Energy Performance",
+   "mandatory": false,
+   "max_points": 14
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Green Power",
+   "mandatory": false,
+   "max_points": 14
+  },
+  {
+   "code": "HC-M1",
+   "category": "Health & Comfort",
+   "name": "Tobacco Smoke Control",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HC-M2",
+   "category": "Health & Comfort",
+   "name": "Minimum Fresh Air Requirements",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HC-C2",
+   "category": "Health & Comfort",
+   "name": "Enhanced Indoor Environment Quality",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "HC-C3",
+   "category": "Health & Comfort",
+   "name": "Eco-friendly Housekeeping Chemicals",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "HC-C4",
+   "category": "Health & Comfort",
+   "name": "Universal Design",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HC-C5",
+   "category": "Health & Comfort",
+   "name": "Occupant Well-being Facilities",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "INN-C1",
+   "category": "Innovation & Exemplary Performance",
+   "name": "Innovation and Exemplary Performance (1.1-1.4)",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "INN-C2",
+   "category": "Innovation & Exemplary Performance",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "INN-C3",
+   "category": "Innovation & Exemplary Performance",
+   "name": "Green Education",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green Existing Buildings (O&M Rating) Version 2",
+  "edition": "2.0",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC%20Green%20Existing%20Building%20%28O%26M%29%20-%20Version%202.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Checklist and certification-level pages (guide pages 5-9); credit list cross-checked with the separate checklist PDF",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 100,
+  "calculated_total": 100,
+  "discrepancy": 0,
+  "unresolved": [],
+  "verification": "Checklist transcribed; module totals 24/20/30/20/6 recomputed and equal the printed 100; thresholds and 3-year validity as printed. The guide's checklist has no WC Credit 5 or HC Credit 1; numbering is kept as printed. Requirement-level wording not validated (copyright).",
+  "validity_verified": true
+ }
+}

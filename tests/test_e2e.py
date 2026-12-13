@@ -2813,7 +2813,7 @@ def test_real_framework_files_load_and_score(c):
         fw = json.loads(f.read_text()); assert fw["_source"].startswith(("GRIHA", "IGBC", "Energy Conservation", "LEED")) and "_note" in fw
         body = {k: v for k, v in fw.items() if not k.startswith("_")}
         r = c.post("/frameworks", json=body, headers=a); assert r.status_code == 200, (f.name, r.text)
-        assert c.post(f"/framework-versions/{r.json()['version_id']}/publish", headers=a).status_code == 200
+        assert c.post(f"/framework-versions/{r.json()['version_id']}/publish", headers=a).status_code == (422 if fw["lifecycle"] == "imported" else 200), f.name   # imported (not scoreable) versions cannot be published
         loaded[fw["code"]] = (r.json()["version_id"], fw)
     # totals taken from the official tables
     pts = lambda fw: sum(x["max_points"] for x in fw["credits"] if x["category"] != "Innovation")
@@ -3220,3 +3220,16 @@ def test_climate_risk_matrix(c):
     mkuser(c, "riskother@corp.example", org="Risk Other Org")
     assert c.get(f"/buildings/{bid}/climate-risk", headers=H("riskother@corp.example")).status_code in (403, 404)
     assert c.put(f"/buildings/{bid}/risk-inputs/heat", json={"consequence": 2, "rationale": "a long enough reason"}, headers=H("riskother@corp.example")).status_code in (403, 404)
+
+
+def test_igbc_additional_ratings_totals_match_guides():
+    import json, pathlib
+    d = pathlib.Path("data/frameworks")
+    exp = {"igbc_eb": 100, "igbc_sb_new": 60, "igbc_sb_ex": 50, "igbc_campus_new": 100, "igbc_campus_ex": 100, "igbc_pow_new": 50, "igbc_nzc_dc": 100, "igbc_nzc_op": 100}
+    for n, tot in exp.items():
+        f = json.loads((d / f"{n}.json").read_text()); assert sum(x["max_points"] for x in f["credits"]) == tot == f["validation"]["calculated_total"], n
+        assert f["lifecycle"] == "under_validation" and f["provenance"]["source_url"].startswith("https://d1owjfc1d3lv0e.cloudfront.net/")
+    pe = json.loads((d / "igbc_pow_ex.json").read_text())   # the guide's own figures disagree: recorded, not hidden
+    assert pe["validation"]["discrepancy"] == -1 and pe["validation"]["unresolved"]
+    nest = json.loads((d / "igbc_nest_new.json").read_text())
+    assert nest["lifecycle"] == "imported" and all(x["max_points"] == 0 for x in nest["credits"]) and nest["validation"]["source_total"] == 85

@@ -1,0 +1,295 @@
+{
+ "_source": "IGBC Green Campus (existing campus): IGBC Green Campus Rating System Version 1.0 with Second Addendum, January 2026, published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-CAMPUS-EX",
+ "name": "IGBC Green Campus (existing campus)",
+ "version": "1.0",
+ "building_types": [
+  "institutional",
+  "commercial",
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 50
+  },
+  {
+   "name": "Silver",
+   "min_points": 60
+  },
+  {
+   "name": "Gold",
+   "min_points": 70
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SPM-M1",
+   "category": "Site Planning and Management",
+   "name": "Green Features in the Campus Buildings",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SPM-M2",
+   "category": "Site Planning and Management",
+   "name": "Soil Erosion Control",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SPM-C1",
+   "category": "Site Planning and Management",
+   "name": "Enhanced Green Features in the Campus Buildings",
+   "mandatory": false,
+   "max_points": 12
+  },
+  {
+   "code": "SPM-C2",
+   "category": "Site Planning and Management",
+   "name": "Basic Amenities",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SPM-C4",
+   "category": "Site Planning and Management",
+   "name": "Green Cover",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "SPM-C5",
+   "category": "Site Planning and Management",
+   "name": "Heat Island Reduction, Roof & Non-roof",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "SPM-C6",
+   "category": "Site Planning and Management",
+   "name": "Outdoor Light Pollution Reduction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SPM-C7",
+   "category": "Site Planning and Management",
+   "name": "Universal Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ST-C1",
+   "category": "Sustainable Transportation",
+   "name": "Pedestrian Network",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "ST-C2",
+   "category": "Sustainable Transportation",
+   "name": "Bicycle Network",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "ST-C3",
+   "category": "Sustainable Transportation",
+   "name": "Access to Sustainable Transportation",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Enhanced Rainwater Harvesting",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Sustainable Landscape",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Management of Irrigation Systems",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C4",
+   "category": "Water Conservation",
+   "name": "Wastewater Treatment and Reuse",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "WC-C6",
+   "category": "Water Conservation",
+   "name": "Water Performance Monitoring",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Eco-friendly Refrigerants",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Energy Efficiency",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Green Power",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "EE-C4",
+   "category": "Energy Efficiency",
+   "name": "Energy Performance Monitoring",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "MRM-M1",
+   "category": "Material and Resource Management",
+   "name": "Segregation of Waste, Post-occupancy",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MRM-C2",
+   "category": "Material and Resource Management",
+   "name": "Use of Green Products & Equipment",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "MRM-C4",
+   "category": "Material and Resource Management",
+   "name": "Dry Waste Management, Post-occupancy",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "MRM-C5",
+   "category": "Material and Resource Management",
+   "name": "Organic Waste Management, Post-occupancy",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "HWB-M1",
+   "category": "Health & Well-being",
+   "name": "Tobacco Smoke Control",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HWB-C1",
+   "category": "Health & Well-being",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "HWB-C2",
+   "category": "Health & Well-being",
+   "name": "Control Indoor and Outdoor Pollutants",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HWB-C4",
+   "category": "Health & Well-being",
+   "name": "Health & Well-being Facilities",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SOM-C1",
+   "category": "Sustainable Operation & Maintenance",
+   "name": "Green Audit",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SOM-C2",
+   "category": "Sustainable Operation & Maintenance",
+   "name": "Green Education",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1",
+   "category": "Innovation in Design",
+   "name": "Innovation in Design Process",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation in Design",
+   "name": "GHG Inventorization and Mitigation Measures",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "ID-C3",
+   "category": "Innovation in Design",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green Campus Rating System Version 1.0 with Second Addendum, January 2026",
+  "edition": "1.0 (second addendum, January 2026)",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC_Green_Campus_Rating_Version_1.0_with_Second_%20Addendum_January-2026.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Checklist and certification-level pages (guide pages 14-15)",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 100,
+  "calculated_total": 100,
+  "discrepancy": 0,
+  "unresolved": [],
+  "verification": "Checklist transcribed; calculated total compared with the printed total and thresholds. Requirement-level wording not validated (copyright).",
+  "validity_verified": true
+ }
+}

@@ -1,0 +1,114 @@
+{
+ "_source": "IGBC Net Zero Carbon (design & construction phase): IGBC Net Zero Carbon Rating System (Pilot Version), published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-NZC-DC",
+ "name": "IGBC Net Zero Carbon (design & construction phase)",
+ "version": "pilot",
+ "building_types": [
+  "commercial",
+  "institutional",
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Near Net Zero Carbon",
+   "min_points": 40
+  },
+  {
+   "name": "Net Zero Carbon",
+   "min_points": 60
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "MR-1",
+   "category": "Whole Building Life Cycle",
+   "name": "Whole Building Life Cycle Analysis",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EC-C1",
+   "category": "Embodied Carbon",
+   "name": "Green Procurement",
+   "mandatory": false,
+   "max_points": 20
+  },
+  {
+   "code": "EC-C2",
+   "category": "Embodied Carbon",
+   "name": "Reduction in Embodied Carbon",
+   "mandatory": false,
+   "max_points": 40
+  },
+  {
+   "code": "OC-M1",
+   "category": "Operational Carbon",
+   "name": "Integrated Approach to Net Zero",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "OC-C1",
+   "category": "Operational Carbon",
+   "name": "Passive Architecture",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "OC-C2",
+   "category": "Operational Carbon",
+   "name": "Energy Efficiency",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "OC-C3",
+   "category": "Operational Carbon",
+   "name": "Water Use Performance",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "OC-C4",
+   "category": "Operational Carbon",
+   "name": "Net Zero Waste to Landfill",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "OC-C5",
+   "category": "Operational Carbon",
+   "name": "Offset Operational Carbon",
+   "mandatory": false,
+   "max_points": 15
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Net Zero Carbon Rating System (Pilot Version)",
+  "edition": "pilot",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC%20Net%20Zero%20Carbon%20Rating%20System%20%28Pilot%20Version%29.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Design & construction phase checklist",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 100,
+  "calculated_total": 100,
+  "discrepancy": 0,
+  "unresolved": [
+   "Each level also needs embodied carbon at or below 700 kg CO2e/m2 and an operational-carbon offset of at least 75% (Near Net Zero Carbon) or 90% (Net Zero Carbon). The platform records the point thresholds only; these conditions must be checked by the reviewer."
+  ],
+  "verification": "Checklist transcribed; calculated total compared with the printed total and thresholds. Requirement-level wording not validated (copyright).",
+  "validity_verified": true
+ }
+}

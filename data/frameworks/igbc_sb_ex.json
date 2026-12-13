@@ -1,0 +1,252 @@
+{
+ "_source": "IGBC Green Service Buildings (existing buildings): IGBC Green Service Buildings Rating System (Pilot Version), Abridged Reference Guide, May 2020, published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Credits with several performance levels use their maximum points. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-SB-EX",
+ "name": "IGBC Green Service Buildings (existing buildings)",
+ "version": "pilot",
+ "building_types": [
+  "commercial",
+  "institutional"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 25
+  },
+  {
+   "name": "Silver",
+   "min_points": 30
+  },
+  {
+   "name": "Gold",
+   "min_points": 35
+  },
+  {
+   "name": "Platinum",
+   "min_points": 43
+  }
+ ],
+ "validity_years": 3,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SPD-M1",
+   "category": "Site Planning and Design",
+   "name": "Local Building Regulations",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SPD-C1",
+   "category": "Site Planning and Design",
+   "name": "Erosion and Sedimentation Control",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SPD-C2",
+   "category": "Site Planning and Design",
+   "name": "Sustainable Landscape",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "SPD-C3",
+   "category": "Site Planning and Design",
+   "name": "Heat Island Reduction, Non-roof and Roof",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SPD-C4",
+   "category": "Site Planning and Design",
+   "name": "Green Education",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Roof",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-M2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting, Roof",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Water Efficient Plumbing Fixtures",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Water Metering",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-M1",
+   "category": "Energy Efficiency",
+   "name": "Minimum Energy Efficiency",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Passive Architecture",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Energy Efficiency",
+   "mandatory": false,
+   "max_points": 10
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "On-site Renewable Energy",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "EE-C4",
+   "category": "Energy Efficiency",
+   "name": "Energy Saving Appliances",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C5",
+   "category": "Energy Efficiency",
+   "name": "Energy Metering",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "BMR-M1",
+   "category": "Building Materials and Resources",
+   "name": "Segregation of Waste, Post-occupancy",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "BMR-C1",
+   "category": "Building Materials and Resources",
+   "name": "Green Procurement Policy",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HWB-M1",
+   "category": "Health and Well-being",
+   "name": "Minimum Fresh Air Ventilation",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HWB-M2",
+   "category": "Health and Well-being",
+   "name": "No Smoking Premises",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "HWB-C1",
+   "category": "Health and Well-being",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HWB-C3",
+   "category": "Health and Well-being",
+   "name": "Eco-friendly Housekeeping Chemicals",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HWB-C4",
+   "category": "Health and Well-being",
+   "name": "Access to Quality Drinking Water",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HWB-C6",
+   "category": "Health and Well-being",
+   "name": "Universal Design",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GM-C1",
+   "category": "Green Measures Beyond the Fence",
+   "name": "Green Measures Beyond the Fence",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IP-C1",
+   "category": "Innovation and Performance",
+   "name": "Innovation in Design Process",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "IP-C2",
+   "category": "Innovation and Performance",
+   "name": "Water and Energy Performance",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "IP-C4",
+   "category": "Innovation and Performance",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green Service Buildings Rating System (Pilot Version), Abridged Reference Guide, May 2020",
+  "edition": "pilot",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC%20Green%20Services%20Buildings%20Rating%20System%20%28Pilot%20version%29_Abridged%20Reference%20Guide_May%202020.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Checklist and certification-level pages (guide pages 11-12)",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 50,
+  "calculated_total": 50,
+  "discrepancy": 0,
+  "unresolved": [],
+  "verification": "Checklist transcribed; calculated total compared with the printed total and thresholds. Requirement-level wording not validated (copyright).",
+  "validity_verified": true
+ }
+}
