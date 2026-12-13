@@ -10,13 +10,25 @@
 ![Python](https://img.shields.io/badge/Python-3.13-0f9d74?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-0b7f8f?logo=fastapi&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20RLS-2563eb?logo=postgresql&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-dev-475569?logo=sqlite&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-ready-0ea5e9?logo=docker&logoColor=white)
 ![Frameworks](https://img.shields.io/badge/frameworks-37-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-27-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-45-7c3aed) ![Status](https://img.shields.io/badge/status-in%20development-ef4444)
 
-[Quick start](#-quick-start) · [Features](#-features) · [Screens](#%EF%B8%8F-screens) · [Frameworks](#-frameworks) · [Architecture](#%EF%B8%8F-architecture) · [Security](#-security) · [Docs](#-documentation) · [Roadmap](#%EF%B8%8F-roadmap)
+[Quick start](#-quick-start) · [Features](#-features) · [Screens](#%EF%B8%8F-screens-one-by-one) · [Frameworks](#-frameworks) · [Architecture](#%EF%B8%8F-architecture) · [Security](#-security) · [Docs](#-documentation) · [Roadmap](#%EF%B8%8F-roadmap)
 
 <img src="docs/screenshots/new_dashboard.png" alt="Dashboard" width="900">
 
 </div>
 
 > **⚠️ Honest status.** An actively developed platform, **not** production-validated. Frameworks are *platform-supported*: it holds **no official certification rights**. The AI assistant **never awards points or issues certificates**, and publisher text is not reproduced (names, points, flags and thresholds only). See [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) and [`docs/REMAINING_GAPS.md`](docs/REMAINING_GAPS.md).
+
+## 🤔 What is this?
+
+Green building certification (GRIHA, IGBC, LEED, ECBC) is slow and paper-heavy: an owner gathers hundreds of documents, an assessor checks them against a long list of credits, and the result is a certificate that is hard to verify and rarely compared with how the building actually performs afterwards.
+
+**GreenBuild puts that whole journey in one portal:**
+
+1. **An owner** registers a building and checks feasibility.
+2. **They apply** to a framework, claim credits and upload evidence. The platform checks the documents for obvious problems.
+3. **Assessors, reviewers and an authority** review each credit and record decisions with reasons. Final points are theirs, never the software's.
+4. **A signed certificate** with a QR code is issued and can be verified by anyone.
+5. **After certification** the building's real energy, water, waste and carbon are tracked against a baseline, with climate risk screening and adaptation planning.
 
 ## 📊 At a glance
 
@@ -63,19 +75,203 @@
 ### 🏦 Ecosystem
 - Portfolio and peer benchmarking, green-finance eligibility screen, marketplace, calculators, construction and inspection tools, map and live twin
 
-## 🖼️ Screens
-<table>
-<tr><td align="center"><img src="docs/screenshots/owner-dashboard.png" width="300" alt="Dashboard"><br><sub><b>Dashboard</b></sub></td><td align="center"><img src="docs/screenshots/owner-workflow.png" width="300" alt="Certification workflow"><br><sub><b>Certification workflow</b></sub></td><td align="center"><img src="docs/screenshots/owner-certificates.png" width="300" alt="Certificates"><br><sub><b>Certificates</b></sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/owner-evidence-checks.png" width="300" alt="Evidence checks"><br><sub><b>Evidence checks</b></sub></td><td align="center"><img src="docs/screenshots/owner-feasibility.png" width="300" alt="Feasibility"><br><sub><b>Feasibility</b></sub></td><td align="center"><img src="docs/screenshots/owner-portfolio.png" width="300" alt="Portfolio"><br><sub><b>Portfolio</b></sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/owner-energy-water-performance.png" width="300" alt="Energy and water"><br><sub><b>Energy and water</b></sub></td><td align="center"><img src="docs/screenshots/owner-meters.png" width="300" alt="Meters"><br><sub><b>Meters</b></sub></td><td align="center"><img src="docs/screenshots/owner-carbon.png" width="300" alt="Carbon"><br><sub><b>Carbon</b></sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/owner-net-zero-materials.png" width="300" alt="Net-zero and materials"><br><sub><b>Net-zero and materials</b></sub></td><td align="center"><img src="docs/screenshots/owner-water-waste.png" width="300" alt="Water and waste"><br><sub><b>Water and waste</b></sub></td><td align="center"><img src="docs/screenshots/owner-air-comfort.png" width="300" alt="Air and comfort"><br><sub><b>Air and comfort</b></sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/owner-climate.png" width="300" alt="Climate"><br><sub><b>Climate</b></sub></td><td align="center"><img src="docs/screenshots/owner-map.png" width="300" alt="Map"><br><sub><b>Map</b></sub></td><td align="center"><img src="docs/screenshots/owner-live-twin.png" width="300" alt="Live twin"><br><sub><b>Live twin</b></sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/owner-calculators.png" width="300" alt="Calculators"><br><sub><b>Calculators</b></sub></td><td align="center"><img src="docs/screenshots/owner-construction.png" width="300" alt="Construction"><br><sub><b>Construction</b></sub></td><td align="center"><img src="docs/screenshots/owner-inspections.png" width="300" alt="Inspections"><br><sub><b>Inspections</b></sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/owner-green-finance.png" width="300" alt="Green finance"><br><sub><b>Green finance</b></sub></td><td align="center"><img src="docs/screenshots/owner-marketplace.png" width="300" alt="Marketplace"><br><sub><b>Marketplace</b></sub></td><td align="center"><img src="docs/screenshots/owner-organisation.png" width="300" alt="Organisation"><br><sub><b>Organisation</b></sub></td></tr>
-<tr><td align="center"><img src="docs/screenshots/admin-admin.png" width="300" alt="Admin: frameworks"><br><sub><b>Admin: frameworks</b></sub></td><td align="center"><img src="docs/screenshots/admin-security.png" width="300" alt="Security"><br><sub><b>Security</b></sub></td><td align="center"><img src="docs/screenshots/admin-net-zero-materials.png" width="300" alt="Admin: net-zero"><br><sub><b>Admin: net-zero</b></sub></td></tr>
-</table>
+## 🖼️ Screens, one by one
 
-Everything in one place: [`docs/screenshots/index.html`](docs/screenshots/index.html) (29 screens captured from the running app with seeded demo data).
+Every image below is a real screenshot of the running portal with seeded demo data (the buildings and names are fictional, and many pages are sparse because the demo has little data). Each screen is shown full width and explained under it.
+
+### Getting in
+
+#### Sign in
+
+<p align="center"><img src="docs/screenshots/new_login.png" alt="Sign in" width="900"></p>
+
+The entry point. Email and password; assessors, reviewers, authorities and administrators confirm with a six-digit code (MFA) after this step. SSO and password reset are linked from here.
+
+#### Dashboard
+
+<p align="center"><img src="docs/screenshots/owner-dashboard.png" alt="Dashboard" width="900"></p>
+
+What an owner sees first: counts of buildings, active certificates, applications in progress and unread notifications, a six-stage pipeline showing where each application is, the list of buildings with their status and rating, and a **Needs your attention** list of actions that are due.
+
+### Certification
+
+#### Certification workflow
+
+<p align="center"><img src="docs/screenshots/owner-workflow.png" alt="Certification workflow" width="900"></p>
+
+A board with one column per stage: **Waiting for an assessor, Being assessed, Waiting for the applicant, Technical review, Ready for approval**. Each application is a card showing how long it has waited and when it is due; the demo has one card waiting on the authority, due 2026-12-16.
+
+#### Certificates
+
+<p align="center"><img src="docs/screenshots/owner-certificates.png" alt="Certificates" width="900"></p>
+
+Issued certificates (CERT-2026-00001, Gold, Active, valid to 2029-12-13) with **Download PDF**, **Public verification** and a QR link, plus actions to start recertification, suspend, reinstate, revoke and view history. A box lets anyone upload a certificate PDF to check its digital signature and current status.
+
+#### Evidence checks
+
+<p align="center"><img src="docs/screenshots/owner-evidence-checks.png" alt="Evidence checks" width="900"></p>
+
+Choose an application and press **Run checks**. The platform compares the uploaded documents for obvious problems and reports them as advice only. It states plainly that scanned files cannot be compared because there is no OCR engine yet.
+
+#### Feasibility
+
+<p align="center"><img src="docs/screenshots/owner-feasibility.png" alt="Feasibility" width="900"></p>
+
+**Indicative only; never a rating or certificate.** Enter the category, built-up area, floors and the share of points you expect to earn, and press Screen to see which frameworks and levels are realistic before applying.
+
+#### Notifications
+
+<p align="center"><img src="docs/screenshots/owner-notifications.png" alt="Notifications" width="900"></p>
+
+Messages from the workflow, such as decisions made and evidence requested.
+
+### Building performance
+
+#### Portfolio
+
+<p align="center"><img src="docs/screenshots/owner-portfolio.png" alt="Portfolio" width="900"></p>
+
+The organisation's summary: number of buildings, built-up area, active certificates, average EUI, open observations and non-conformances, expired evidence. It breaks buildings down by stage, rating and application status, lists **expiring certificates**, and offers **Download PDF** and **Download Excel** reports.
+
+#### Map
+
+<p align="center"><img src="docs/screenshots/owner-map.png" alt="Map" width="900"></p>
+
+All of the organisation's buildings as markers on a site map, coloured by status: active certificate, lapsed or suspended, or not certified. Select one for its details; below the map, the building's site boundary can be drawn.
+
+#### Meters
+
+<p align="center"><img src="docs/screenshots/owner-meters.png" alt="Meters" width="900"></p>
+
+Each meter (grid electricity, rooftop solar, mains water in the demo) with its unit, how many readings it has and the date of the latest. Readings can be pasted from a CSV, added by hand, or the meter retired. Below, a bar chart of monthly consumption with a **coverage** figure showing how complete the data is.
+
+#### Live twin
+
+<p align="center"><img src="docs/screenshots/owner-live-twin.png" alt="Live twin" width="900"></p>
+
+A schematic live view built from the building's sensors, meters and records (it is not a 3D or BIM model). It lists floors, sensors and open alerts. The demo building has no live data yet, so it says so instead of showing invented values.
+
+#### Water and waste
+
+<p align="center"><img src="docs/screenshots/owner-water-waste.png" alt="Water and waste" width="900"></p>
+
+The **water balance**: supply against use by month, fresh-water intensity, share from alternative sources and wastewater reuse. The demo has only three months of data, so the page warns that annual figures are scaled up and are estimates. Forms below record monthly sources (municipal, borehole, tanker, rainwater, recycled) and uses (flushing, cooling, landscape and so on).
+
+#### Energy and water performance
+
+<p align="center"><img src="docs/screenshots/owner-energy-water-performance.png" alt="Energy and water performance" width="900"></p>
+
+Metered performance in plain numbers: energy use intensity (EUI), renewable share and base load for energy; fresh-water intensity and unaccounted water for water. Anything that cannot be calculated says **not available** (for example change vs baseline until a baseline is set). It states that results are not weather-normalised and are not a certification result. A form at the bottom sets baselines.
+
+#### Air and comfort
+
+<p align="center"><img src="docs/screenshots/owner-air-comfort.png" alt="Air and comfort" width="900"></p>
+
+Indoor environment quality. Choose a time window, add sensors (temperature, humidity, CO₂, PM2.5 and so on) and see the limits each reading is judged against; limits can be changed where the standard requires a different value.
+
+#### Net zero and materials
+
+<p align="center"><img src="docs/screenshots/owner-net-zero-materials.png" alt="Net zero and materials" width="900"></p>
+
+The **net-zero evaluation** judges four dimensions (energy, water, waste, operational carbon) and says honestly when it cannot conclude: here it reads *Incomplete* because carbon data is missing. The materials list shows embodied carbon per line and warns when a line has no third-party-verified environmental product declaration (EPD).
+
+#### Carbon
+
+<p align="center"><img src="docs/screenshots/owner-carbon.png" alt="Carbon" width="900"></p>
+
+Operational and embodied carbon calculators on top of the **emission-factor registry**. The registry shows each factor with its scope, year and status; in the demo the only factor is a *legacy* one, labelled as never verified and unusable until an administrator approves it with full provenance. Only approved, in-date factors can be used in calculations.
+
+#### Climate
+
+<p align="center"><img src="docs/screenshots/owner-climate.png" alt="Climate" width="900"></p>
+
+The hazard profile for the building: flood, heat, cyclone, coastal, landslide, water stress, air quality and biodiversity. Each reads **requires assessment** until an indicator is recorded, which is deliberate: missing data is never shown as low risk. Further down are the hazard screening panel (against approved map layers), the 4×4 risk matrix and adaptation actions.
+
+### Tools and delivery
+
+#### Calculators
+
+<p align="center"><img src="docs/screenshots/owner-calculators.png" alt="Calculators" width="900"></p>
+
+Engineering calculators used while preparing credits. Pick an indicator such as energy use intensity (EUI), enter annual kWh and floor area, choose whether the numbers are a design estimate or measured, and calculate. Below it, an **energy savings vs baseline** calculator compares a baseline year with a reporting year.
+
+#### Construction
+
+<p align="center"><img src="docs/screenshots/owner-construction.png" alt="Construction" width="900"></p>
+
+Progress during the construction stage: overall percentage, milestones (done, delayed), an inspection schedule and a **design checklist** of required items such as the energy model, water balance, materials list and daylight review. The demo building has no milestones yet, so progress reads 0%.
+
+#### Improve
+
+<p align="center"><img src="docs/screenshots/owner-improve.png" alt="Improve" width="900"></p>
+
+Tells the owner **which credits could still add points** (for example Waste management +4, Water efficiency +3, each with an effort rating), how the building compares with similar buildings (only once at least five comparable results exist), measures from an administrator-maintained catalogue, and a forecast that needs 12 months of readings.
+
+#### Inspections
+
+<p align="center"><img src="docs/screenshots/owner-inspections.png" alt="Inspections" width="900"></p>
+
+Record a **site inspection**: choose a checklist or free-form notes, attach a photo, tag the location with GPS, and submit. Assessors can raise a **non-conformance** against a credit from the same screen.
+
+### Ecosystem and account
+
+#### Green finance
+
+<p align="center"><img src="docs/screenshots/owner-green-finance.png" alt="Green finance" width="900"></p>
+
+A **readiness check** against lenders' criteria entered by an administrator. In the demo no finance programmes are set up, so it says so; a lender always makes its own decision.
+
+#### Marketplace
+
+<p align="center"><img src="docs/screenshots/owner-marketplace.png" alt="Marketplace" width="900"></p>
+
+A directory of consultants, products and services listed by organisations on the platform, with search and filters, and a form to add your own listing. Empty in the demo because nothing is listed.
+
+#### Organisation
+
+<p align="center"><img src="docs/screenshots/owner-organisation.png" alt="Organisation" width="900"></p>
+
+The organisation's registration profile (legal name, registration number, address, contact and authorised admin e-mail). The page lists exactly which fields are still missing, and the status stays **unverified** until they are complete and verified.
+
+#### Security
+
+<p align="center"><img src="docs/screenshots/owner-security.png" alt="Security" width="900"></p>
+
+The signed-in user's security settings: multi-factor authentication and active sessions.
+
+### Administrator
+
+#### Admin
+
+<p align="center"><img src="docs/screenshots/admin-admin.png" alt="Admin" width="900"></p>
+
+Administrator tools: **fees and invoices** (fee schedules, outstanding and paid invoices), **e-mail templates** for notifications with placeholders, and **role profiles** that restrict what a role may do.
+
+#### Admin: hazard layers
+
+<p align="center"><img src="docs/screenshots/admin-climate.png" alt="Admin: hazard layers" width="900"></p>
+
+The administrator's Climate page. The hazard profile is the same as the owner's; scroll down for the admin-only **hazard layers** panel to upload GeoJSON layers with provider, licence and year, approve a layer before screening uses it, or retire it with a reason.
+
+#### Admin: net zero and materials
+
+<p align="center"><img src="docs/screenshots/admin-net-zero-materials.png" alt="Admin: net zero and materials" width="900"></p>
+
+The same net-zero evaluation and materials list, opened by an administrator.
+
+#### Admin: organisations
+
+<p align="center"><img src="docs/screenshots/admin-organisation.png" alt="Admin: organisations" width="900"></p>
+
+The same organisation profile page for the platform's own organisation (Platform Operations), also unverified until its details are filled in.
+
+#### Admin: security
+
+<p align="center"><img src="docs/screenshots/admin-security.png" alt="Admin: security" width="900"></p>
+
+Security settings for the administrator account, including multi-factor authentication.
+
+Browse them all in one page: [`docs/screenshots/index.html`](docs/screenshots/index.html).
 
 ## 📚 Frameworks
 
