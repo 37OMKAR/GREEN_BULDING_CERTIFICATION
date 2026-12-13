@@ -2084,6 +2084,81 @@ def create_app(db_url=None):
     @app.get("/s/{token}", response_class=HTMLResponse)
     def survey_page(token: str):
         return (pathlib.Path(__file__).parent / "survey.html").read_text().replace("__TOKEN__", re.sub(r"[^A-Za-z0-9_-]", "", token))
+    # ---- tenant portal ----
+    TENANT_CATEGORIES = {"comfort": "Too hot, cold, stuffy or noisy", "lighting": "Lighting or glare", "water": "Leak or water waste", "energy": "Energy waste (lights or cooling left on)",
+                         "waste": "Waste and recycling", "air_quality": "Air quality or odour", "idea": "A suggestion", "other": "Something else"}
+    GREEN_TIPS = ["Switch off lights, screens and fans when you leave a room.", "Report dripping taps and leaks straight away: a drip can waste thousands of litres a year.",
+                  "Use the recycling points and keep wet and dry waste apart.", "Open blinds for daylight before switching lights on.", "Choose stairs for one or two floors."]
+    class PortalIn(BaseModel): enabled: bool = True; welcome: str | None = None; show_performance: bool = False
+    def portal_json(x, b): return {"enabled": x.enabled, "welcome": x.welcome, "show_performance": x.show_performance, "link": f"/t/{x.token}", "building": b.name}
+    @app.put("/buildings/{bid}/tenant-portal")
+    def tenant_portal_put(bid: int, i: PortalIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); b = get_b(s, u, bid)
+        if i.welcome and len(i.welcome) > 600: raise HTTPException(422, "welcome text up to 600 characters")
+        x = s.query(TenantPortal).filter_by(building_id=bid).first()
+        if not x: x = TenantPortal(building_id=bid, token=secrets.token_urlsafe(12), created_by=u.email); s.add(x)
+        x.enabled = i.enabled; x.welcome = (i.welcome or "").strip() or None; x.show_performance = i.show_performance; s.flush()
+        log(s, u.email, "tenantportal.put", f"building:{bid}", {"enabled": i.enabled}); s.commit(); return portal_json(x, b)
+    @app.get("/buildings/{bid}/tenant-portal")
+    def tenant_portal_get(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); x = s.query(TenantPortal).filter_by(building_id=bid).first()
+        return {"configured": False, "categories": TENANT_CATEGORIES} if not x else {**portal_json(x, b), "configured": True, "categories": TENANT_CATEGORIES}
+    def public_portal(s, token):
+        set_ctx(s, "system"); x = s.query(TenantPortal).filter_by(token=token).first()
+        if not x or not x.enabled: raise HTTPException(404, "this page is not available")
+        return x
+    @app.get("/t/{token}/info")
+    def tenant_info(token: str, s=Depends(db)):
+        x = public_portal(s, token); b = s.get(Building, x.building_id)
+        cert = (s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.building_id == b.id, Certificate.status == "Active").order_by(Certificate.id.desc()).first())
+        out = {"building": b.name, "city": b.city, "welcome": x.welcome, "categories": TENANT_CATEGORIES, "tips": GREEN_TIPS,
+               "certificate": {"rating": cert.rating, "valid_until": cert.valid_until} if cert else None, "performance": None, "survey": None}
+        if x.show_performance:
+            latest = {}
+            for r in s.query(CalcResult).filter_by(building_id=b.id).order_by(CalcResult.id): latest[r.indicator] = r
+            keep = {k: {"value": v.value, "unit": v.unit, "basis": v.basis} for k, v in latest.items() if k in ("eui", "water_intensity", "waste_diversion", "renewable_share", "occupant_satisfaction")}
+            out["performance"] = keep or None
+        sv = s.query(Survey).filter_by(building_id=b.id, status="open").order_by(Survey.id.desc()).first()
+        if sv: out["survey"] = {"title": sv.title, "link": f"/s/{sv.token}"}
+        return out
+    class TenantReqIn(BaseModel): category: str; message: str; zone: str | None = None; contact: str | None = None
+    @app.post("/t/{token}/requests")
+    def tenant_request(token: str, i: TenantReqIn, request: Request, s=Depends(db)):
+        x = public_portal(s, token)
+        if i.category not in TENANT_CATEGORIES: raise HTTPException(422, f"category must be one of {list(TENANT_CATEGORIES)}")
+        msg = i.message.strip()
+        if not 10 <= len(msg) <= 1000: raise HTTPException(422, "please describe it in 10 to 1000 characters")
+        zone = (i.zone or "").strip() or None; contact = (i.contact or "").strip() or None
+        if zone and len(zone) > 60: raise HTTPException(422, "location up to 60 characters")
+        if contact and len(contact) > 120: raise HTTPException(422, "contact up to 120 characters")
+        ch = hashlib.sha256(f"t{x.id}|{client_ip(request)}".encode()).hexdigest()[:24]
+        if s.query(TenantRequest).filter(TenantRequest.building_id == x.building_id, TenantRequest.client == ch, TenantRequest.created > dt.datetime.utcnow() - dt.timedelta(hours=1)).count() >= int(os.environ.get("TENANT_MAX_PER_HOUR", "5")):
+            raise HTTPException(429, "too many reports from this connection; try again later")
+        r = TenantRequest(building_id=x.building_id, category=i.category, zone=zone, message=msg, contact=contact, client=ch); s.add(r); s.flush()
+        b = s.get(Building, x.building_id)
+        for usr in audience(s, b):
+            if usr.role in OPS: notify(s, usr.id, "tenant_request", f"{b.name}: new occupant report ({TENANT_CATEGORIES[i.category]}){' in ' + zone if zone else ''}.", f"building:{b.id}", f"tenantreq:{r.id}:{usr.id}")
+        s.commit(); return {"ok": True, "thanks": "Thank you. The building team has been told."}
+    @app.get("/t/{token}", response_class=HTMLResponse)
+    def tenant_page(token: str):
+        return (pathlib.Path(__file__).parent / "tenant.html").read_text().replace("__TOKEN__", re.sub(r"[^A-Za-z0-9_-]", "", token))
+    def treq_json(r): return {"id": r.id, "category": r.category, "zone": r.zone, "message": r.message, "contact": r.contact, "status": r.status, "note": r.note, "handled_by": r.handled_by, "created": str(r.created), "updated": str(r.updated) if r.updated else None}
+    @app.get("/buildings/{bid}/tenant-requests")
+    def tenant_requests(bid: int, status: str | None = None, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); q = s.query(TenantRequest).filter_by(building_id=bid)
+        if status: q = q.filter_by(status=status)
+        rows = q.order_by(TenantRequest.id.desc()).limit(200).all()
+        return {"requests": [treq_json(r) for r in rows], "counts": {st: s.query(TenantRequest).filter_by(building_id=bid, status=st).count() for st in ("new", "acknowledged", "resolved")}}
+    class TenantUpd(BaseModel): status: str; note: str | None = None
+    @app.put("/tenant-requests/{rid}")
+    def tenant_request_update(rid: int, i: TenantUpd, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); r = s.get(TenantRequest, rid)
+        if not r: raise HTTPException(404)
+        get_b(s, u, r.building_id)
+        if i.status not in ("new", "acknowledged", "resolved"): raise HTTPException(422, "status must be new, acknowledged or resolved")
+        if i.status == "resolved" and not (i.note or r.note or "").strip(): raise HTTPException(422, "say what was done before resolving")
+        r.status = i.status; r.note = (i.note.strip() if i.note else r.note); r.handled_by = u.email; r.updated = now()
+        log(s, u.email, "tenantreq.update", f"building:{r.building_id}", {"id": rid, "status": i.status}); s.commit(); return treq_json(r)
     # ---- recommendations ----
     from . import recommend as RC
     class MeasureIn(BaseModel):

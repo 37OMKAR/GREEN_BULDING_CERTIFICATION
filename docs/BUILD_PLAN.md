@@ -230,3 +230,7 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 
 ## Predictions (gap 7)
 - `app/forecast.py`: seasonal-naive forecast (same month last year x recent year-on-year trend, clamped 0.5-1.5), back-tested error band, honest confidence ("low" unless 24+ months and error < 15%). `GET /buildings/{bid}/forecast?kind=&horizon=` (1-12 months); Improve-tab chart. Statistical projection, not machine learning; certification-outcome prediction is covered by the existing score/readiness views.
+
+## Tenant portal (gap 8)
+- Migration 0035 (`tenant_portals`, `tenant_requests`, RLS like surveys). Public no-login page `/t/{token}` (info, tips, certificate badge, optional performance, open survey link, request form; per-connection rate limit `TENANT_MAX_PER_HOUR`, input limits, anonymous by default). Staff: `PUT/GET /buildings/{bid}/tenant-portal`, `GET /buildings/{bid}/tenant-requests`, `PUT /tenant-requests/{id}` (resolve requires a note), notifications to operations staff. UI card on Air & comfort. Test `test_tenant_portal`; PG round trip/check/targeted tests clean.
+- Not built: tenant accounts/logins, per-tenant billing or sub-metering views.

@@ -603,3 +603,17 @@ class CustomRole(Base):   # restrict-only profile: the user keeps their base rol
     id = Column(Integer, primary_key=True); name = Column(String, nullable=False); base_role = Column(String, nullable=False); denied = Column(JSON, nullable=True)
     description = Column(Text); created_by = Column(String); created = Column(DateTime, default=now)
     __table_args__ = (UniqueConstraint("name", name="uq_custom_roles_name"),)
+
+class TenantPortal(Base):   # one public, no-login page per building for its occupants
+    __tablename__ = "tenant_portals"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), nullable=False, unique=True, index=True)
+    token = Column(String, unique=True, index=True); enabled = Column(Boolean, default=True, nullable=False, server_default="1")
+    welcome = Column(Text, nullable=True); show_performance = Column(Boolean, default=False, nullable=False, server_default="0")
+    created_by = Column(String); created = Column(DateTime, default=now)
+
+class TenantRequest(Base):   # an occupant's report or suggestion (anonymous unless they choose to leave contact details)
+    __tablename__ = "tenant_requests"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), nullable=False, index=True)
+    category = Column(String); zone = Column(String, nullable=True); message = Column(Text); contact = Column(String, nullable=True)
+    status = Column(String, default="new"); note = Column(Text, nullable=True); handled_by = Column(String, nullable=True)
+    client = Column(String, nullable=True, index=True); created = Column(DateTime, default=now); updated = Column(DateTime, nullable=True)

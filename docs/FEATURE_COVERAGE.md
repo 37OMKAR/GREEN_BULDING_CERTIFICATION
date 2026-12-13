@@ -5,7 +5,8 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 
 ## Honest summary
 - The **core certification path works end to end** and the platform now also covers the data modules: energy, water, waste, carbon (with target and scenarios), IEQ and comfort surveys, climate risk and adaptation, construction monitoring, map views, recommendations, benchmarking, fees/invoices, green finance readiness, a marketplace directory, an optional AI assistant, PKI signatures, SSO, MFA, row-level security, retention and export.
-- **Still not built**: digital twin, native BACnet (only via an MQTT gateway), BIM/ERP adapters, subscriptions and a payment gateway, native/offline mobile app, dedicated tenant portal, SAML/SCIM, OCR of scanned documents (text-based PDF/DOCX/XLSX/CSV extraction is done).
+- **Tenant portal** (public per-building page: certification status, optional performance figures, tips, comfort survey link, report/idea form with staff triage) is done.
+- **Still not built**: digital twin, native BACnet (only via an MQTT gateway), BIM/ERP adapters, subscriptions and a payment gateway, native/offline mobile app, SAML/SCIM, OCR of scanned documents (text-based PDF/DOCX/XLSX/CSV extraction is done).
 - Scoring content is a **sample framework**, not real IGBC/GRIHA/LEED/ECBC rules (must come from authorised documents supplied by the client).
 - Deployment needs a VPS/Docker host (see `docs/DEPLOY.md`); pre-launch items: SMTP, backups, CA-issued signing certificate, ClamAV/S3 decisions.
 - The per-module tables below are the source of truth; the older one-line status table was removed because it had gone stale.

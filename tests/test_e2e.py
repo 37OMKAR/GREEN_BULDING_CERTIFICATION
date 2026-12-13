@@ -2718,3 +2718,30 @@ def test_consumption_forecast(c):
     assert c.get(f"/buildings/{bid}/forecast?horizon=13", headers=o).status_code == 422
     from app.forecast import forecast
     assert forecast([{"month": "2025-01", "value": 5}] * 5)["ok"] is False
+
+def test_tenant_portal(c, monkeypatch):
+    o = H("own@abc"); fm = None
+    b = c.post("/buildings", json=dict(name="Tenant Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json(); bid = b["id"]
+    assert c.get(f"/buildings/{bid}/tenant-portal", headers=o).json()["configured"] is False
+    assert c.put(f"/buildings/{bid}/tenant-portal", json={"welcome": "x" * 700}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/tenant-portal", json={"welcome": "Welcome!", "show_performance": True}, headers=H("asr@cb")).status_code == 403
+    p = c.put(f"/buildings/{bid}/tenant-portal", json={"welcome": "Welcome to our building", "show_performance": False}, headers=o).json()
+    tok = p["link"].split("/t/")[1]
+    info = c.get(f"/t/{tok}/info").json()                                   # public: no login
+    assert info["building"] == "Tenant Tower" and info["welcome"] and info["performance"] is None and "comfort" in info["categories"]
+    assert c.get("/t/nope/info").status_code == 404 and "Tenant Tower" not in c.get(f"/t/{tok}").text and tok in c.get(f"/t/{tok}").text
+    bad = lambda **k: c.post(f"/t/{tok}/requests", json={"category": "comfort", "message": "The 3rd floor is too hot in the afternoon", **k})
+    assert bad(category="bogus").status_code == 422 and bad(message="hot").status_code == 422 and bad(zone="z" * 70).status_code == 422
+    assert bad(zone="Floor 3", contact="").status_code == 200
+    monkeypatch.setenv("TENANT_MAX_PER_HOUR", "2"); assert bad().status_code == 200 and bad().status_code == 429
+    lst = c.get(f"/buildings/{bid}/tenant-requests", headers=o).json()
+    assert lst["counts"]["new"] == 2 and lst["requests"][-1]["zone"] == "Floor 3"
+    assert any(n["kind"] == "tenant_request" for n in c.get("/notifications", headers=o).json())
+    rid = lst["requests"][0]["id"]
+    assert c.put(f"/tenant-requests/{rid}", json={"status": "resolved"}, headers=o).status_code == 422                 # must say what was done
+    assert c.put(f"/tenant-requests/{rid}", json={"status": "resolved", "note": "Thermostat reset"}, headers=o).json()["status"] == "resolved"
+    mkuser(c, "snoop@xyz", role="owner", org="Snoop Org")
+    assert c.get(f"/buildings/{bid}/tenant-requests", headers=H("snoop@xyz")).status_code == 404
+    assert c.put(f"/tenant-requests/{rid}", json={"status": "new"}, headers=H("snoop@xyz")).status_code == 404
+    c.put(f"/buildings/{bid}/tenant-portal", json={"enabled": False}, headers=o)
+    assert c.get(f"/t/{tok}/info").status_code == 404 and bad().status_code == 404                                     # switched off
