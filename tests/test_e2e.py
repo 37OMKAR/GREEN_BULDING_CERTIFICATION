@@ -3107,6 +3107,6 @@ def test_energy_water_performance_baselines_and_leak_screening(c):
     assert ls and ls[0]["suspected_continuous_flow"] is True and ls[0]["night_floor_pct_of_average"] > 10
     e = c.get(f"/buildings/{bid}/performance/energy", headers=o).json(); assert e["eui_kwh_m2_year"] is None and any("coverage" in n for n in e["notes"])
     assert c.get(f"/buildings/{bid}/performance/water", headers=H("pf@x")).status_code in (401, 403, 404)
-    from app import performance as PF
-    assert PF.reduction(100, 80) == 20.0 and PF.reduction(0, 5) is None
-    assert PF.base_load([100, 100, 100, 100, 100, 50])["lowest_share_pct"] == 54.5
+    from app import performance as PERF
+    assert PERF.reduction(100, 80) == 20.0 and PERF.reduction(0, 5) is None
+    assert PERF.base_load([100, 100, 100, 100, 100, 50])["lowest_share_pct"] == 54.5
