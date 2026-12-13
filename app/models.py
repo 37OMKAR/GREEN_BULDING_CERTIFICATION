@@ -187,6 +187,10 @@ class EmissionFactor(Base):
     id = Column(Integer, primary_key=True); activity = Column(String); unit = Column(String)  # e.g. grid_electricity, kWh
     kg_co2e_per_unit = Column(Float); source = Column(String); version = Column(String)
     year = Column(Integer); region = Column(String); gwp_basis = Column(String, default="AR5")
+    status = Column(String, default="draft", server_default="approved")  # draft | approved | retired; only approved factors may be used in calculations
+    source_url = Column(String, nullable=True); valid_from = Column(String, nullable=True); valid_to = Column(String, nullable=True)
+    scope = Column(Integer, nullable=True); approved_by = Column(String, nullable=True); approved_at = Column(DateTime, nullable=True)
+    supersedes_id = Column(Integer, nullable=True); notes = Column(Text, nullable=True)
 
 class CalcResult(Base):  # append-only
     __tablename__ = "calc_results"

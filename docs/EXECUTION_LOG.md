@@ -17,3 +17,8 @@
 - Document intelligence: `extractions` table (0039) stores engine, status (extracted/needs_ocr/failed), sha256, text, figures, date candidates and suggestions; suggestions stay `proposed` until a person accepts/rejects; accepting maps the evidence to the credit; no points are ever awarded.
 - NOT implemented: OCR (no engine installed, scanned files recorded as `needs_ocr`), confidence scores, page references, LLM-based mapping (suggestions are keyword overlap only).
 - Tests: SQLite 121 passed/2 skipped before extraction work; PG found an RLS defect on org profile edit (fixed in 0039); full re-runs pending after this change.
+
+## Phase 4 (started): emission-factor registry governance
+- Migration 0040: factor status (draft/approved/retired), source URL, validity dates, scope, approver, supersedes, notes. New factors are drafts; only approved factors can be used in carbon calculations; approval needs a source URL or full citation and retires a superseded factor; duplicates refused; calculation results store factor value and source used.
+- The platform ships NO emission-factor values; an administrator must enter them from cited sources.
+- Existing tests that created factors now approve them first (behaviour change, not a hidden defect). Targeted tests pass; full SQLite/PG re-runs pending.

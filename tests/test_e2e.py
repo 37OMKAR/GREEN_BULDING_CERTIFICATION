@@ -158,7 +158,9 @@ def test_calc_endpoints(c):
     r = c.post("/calculations", json=dict(building_id=b["id"], indicator="eui", inputs=dict(annual_kwh=500000, area_m2=10000), basis="measured", period="FY25"), headers=o).json()
     assert r["value"] == 50 and r["basis"] == "measured"
     assert c.post("/calculations", json=dict(building_id=b["id"], indicator="eui", inputs=dict(annual_kwh=1, area_m2=0)), headers=o).status_code == 422
-    ef = c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.7, source="test-sample", version="s1", year=2025), headers=a).json()["id"]
+    ef = c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.7, source="test-sample-citation", version="s1", year=2025), headers=a).json()["id"]
+    assert c.post("/carbon/operational", json=dict(building_id=b["id"], lines=[dict(factor_id=ef, quantity=1, scope=2)]), headers=o).status_code == 422   # draft factor refused
+    assert c.put(f"/emission-factors/{ef}/status", json={"status": "approved"}, headers=a).status_code == 200
     assert c.post("/emission-factors", json=dict(activity="x", unit="kWh", kg_co2e_per_unit=1, source="s", version="1", year=1), headers=o).status_code == 403
     rep = c.post("/carbon/operational", json=dict(building_id=b["id"], lines=[dict(factor_id=ef, quantity=1000000, scope=2)], offsets_tco2e=100), headers=o).json()
     assert round(rep["gross_tco2e"]) == 700 and rep["offsets_tco2e"] == 100 and rep["gross_tco2e"] != rep["net_after_offsets_tco2e"]
@@ -1806,7 +1808,8 @@ def test_net_zero_evaluation(c):
     c.put(f"/buildings/{b}/water/2026-01", json={"values": {"municipal": 0, "rainwater": 60, "recycled_onsite": 50, "flushing": 110}}, headers=o)
     c.post(f"/buildings/{b}/waste", json=dict(date=__import__("datetime").date.today().isoformat(), phase="operation", stream="paper_cardboard", destination="recycled", kg=950, hauler="H"), headers=o)
     c.post(f"/buildings/{b}/waste", json=dict(date=__import__("datetime").date.today().isoformat(), phase="operation", stream="mixed", destination="landfill", kg=50, hauler="H"), headers=o)
-    ef = c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.8, source="t", version="1", year=2025), headers=H("admin@platform")).json()["id"]
+    ef = c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.8, source="test-citation-long", version="1", year=2025), headers=H("admin@platform")).json()["id"]
+    c.put(f"/emission-factors/{ef}/status", json={"status": "approved"}, headers=H("admin@platform"))
     c.post("/carbon/operational", json=dict(building_id=b, lines=[dict(factor_id=ef, quantity=100000, scope=2)], offsets_tco2e=80), headers=o)
     r = c.get(f"/buildings/{b}/net-zero", headers=o).json(); d = r["dimensions"]
     assert d["water"]["status"] == "achieved" and d["water"]["value"] == 100.0
@@ -2465,7 +2468,8 @@ def test_carbon_target_and_scenarios(c):
     assert T(target_year=2024).status_code == 422 and T(target_pct_reduction=None).status_code == 422 and T(target_tco2e=5).status_code == 422 and T(target_pct_reduction=0).status_code == 422 and T(baseline_year=1800).status_code == 422
     assert T().status_code == 200 and T(target_year=2031).status_code == 200                                                                     # one target per building, updated in place
     p = c.get(f"/buildings/{bid}/carbon-pathway", headers=o).json()["pathway"]; assert p["ready"] is False and "no baseline" in p["reason"]
-    ef = c.post("/emission-factors", json=dict(activity="Grid electricity", unit="kWh", kg_co2e_per_unit=0.5, source="test", version="1", year=2024, region="IN", gwp_basis="AR5"), headers=H("admin@platform")).json()["id"]
+    ef = c.post("/emission-factors", json=dict(activity="Grid electricity", unit="kWh", kg_co2e_per_unit=0.5, source="test-citation-long", version="1", year=2024, region="IN", gwp_basis="AR5"), headers=H("admin@platform")).json()["id"]
+    c.put(f"/emission-factors/{ef}/status", json={"status": "approved"}, headers=H("admin@platform"))
     rec = lambda qty, per: c.post("/carbon/operational", json={"building_id": bid, "lines": [{"factor_id": ef, "quantity": qty, "scope": 2}], "period": per}, headers=o)
     rec(200000, "2024"); rec(190000, "2025-01..2025-12")                                                                                        # 100 t then 95 t
     p = c.get(f"/buildings/{bid}/carbon-pathway", headers=o).json()["pathway"]
@@ -2993,3 +2997,19 @@ def test_document_extraction_records_and_human_decision(c):
     blank = c.post(f"/applications/{aid}/evidence", json=dict(title="Scan", filename="s.pdf", content_base64=pdf([]), credit_ids=[cr["WA-001"]["id"]]), headers=o).json()
     assert c.post(f"/evidence/{blank['evidence_id']}/extractions", headers=o).json()["status"] == "needs_ocr"
     assert c.get(f"/evidence/{ev['evidence_id']}/extractions", headers=H("pf@x")).status_code in (401, 403, 404)
+
+
+def test_emission_factor_registry_governance(c):
+    a = H("admin@platform"); o = H("own@abc"); b, aid, cr = setup_app(c)
+    body = dict(activity="Grid", unit="kWh", kg_co2e_per_unit=0.7, source="short", version="1", year=2024, scope=2)
+    f1 = c.post("/emission-factors", json=body, headers=a).json(); assert f1["status"] == "draft"
+    assert c.post("/emission-factors", json=body, headers=a).status_code == 409                               # duplicate
+    assert c.post("/emission-factors", json={**body, "version": "2", "kg_co2e_per_unit": -1}, headers=a).status_code == 422
+    assert c.put(f"/emission-factors/{f1['id']}/status", json={"status": "approved"}, headers=a).status_code == 422   # no real citation
+    assert c.put(f"/emission-factors/{f1['id']}/status", json={"status": "approved"}, headers=o).status_code == 403
+    f2 = c.post("/emission-factors", json={**body, "version": "2", "source": "Published national grid report 2024", "source_url": "https://example.org/x", "supersedes_id": f1["id"]}, headers=a).json()
+    assert c.put(f"/emission-factors/{f2['id']}/status", json={"status": "approved"}, headers=a).json()["approved_by"]
+    by = {e["id"]: e for e in c.get("/emission-factors", headers=o).json()}; assert by[f2["id"]]["status"] == "approved"
+    assert [e["id"] for e in c.get("/emission-factors?status=approved", headers=o).json()] == [f2["id"]]
+    r = c.post("/carbon/operational", json=dict(building_id=b["id"], lines=[dict(factor_id=f2["id"], quantity=1000, scope=2)]), headers=o).json()
+    assert r["factors_used"][0]["kg_co2e_per_unit"] == 0.7 and r["factors_used"][0]["source"]

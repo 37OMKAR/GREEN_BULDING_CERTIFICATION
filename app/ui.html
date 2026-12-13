@@ -411,11 +411,11 @@ async function addClim(){const r=await api(`/buildings/${bid}/climate`,'POST',{h
 let ghgLines=[],matLines=[],efs=[];
 async function carb(){const pick=await buildingPicker();efs=await api('/emission-factors')||[];
  $('out').innerHTML=pick+`<div class=card><b>Emission factors</b> <small>(version-controlled; source required)</small>
- ${efs.length?efs.map(e=>`<div><small>#${e.id} ${esc(e.activity)}: ${e.kg_co2e_per_unit} kgCO2e/${esc(e.unit)} · ${esc(e.source)} · v${esc(e.version)} · ${e.year} · ${esc(e.region)} · ${esc(e.gwp_basis)}</small></div>`).join(''):'<small>None yet.</small>'}
+ ${efs.length?efs.map(e=>`<div><small>#${e.id} ${esc(e.activity)}: ${e.kg_co2e_per_unit} kgCO2e/${esc(e.unit)} · ${esc(e.source)} · v${esc(e.version)} · ${e.year} · ${esc(e.region)} · ${esc(e.gwp_basis)} · <b>${esc(e.status)}</b></small>${window.role=='admin'&&e.status=='draft'?` <button onclick="efSt(${e.id},'approved')">Approve</button>`:''}${window.role=='admin'&&e.status=='approved'?` <button onclick="efSt(${e.id},'retired')">Retire</button>`:''}</div>`).join(''):'<small>None yet.</small>'}
  <details><summary>Add factor (admin)</summary><input id=efa placeholder="activity e.g. grid_electricity"><input id=efu placeholder="unit e.g. kWh" size=8><input id=efv type=number step=any placeholder="kgCO2e/unit" size=10>
  <input id=efs placeholder="source (required)"><input id=efver placeholder="version" size=8><input id=efy type=number placeholder="year" size=6><button onclick="addEF()">Save factor</button></details></div>
  <div class=card><b>Operational carbon</b> <small>(Scope 1/2/3)</small><div id=gl></div>
- <select id=gf>${efs.map(e=>`<option value=${e.id}>#${e.id} ${esc(e.activity)} (${esc(e.unit)})</option>`).join('')}</select>
+ <select id=gf>${efs.filter(e=>e.status=='approved').map(e=>`<option value=${e.id}>#${e.id} ${esc(e.activity)} (${esc(e.unit)})</option>`).join('')}</select>
  <input id=gq type=number step=any placeholder=quantity size=10><select id=gs><option>1</option><option selected>2</option><option>3</option></select><button onclick="addG()">Add line</button>
  <label>Reductions tCO2e / Offsets tCO2e <small>(reported separately, never netted from gross)</small></label><input id=gr type=number step=any value=0 size=8><input id=go type=number step=any value=0 size=8>
  <br><button onclick="runG()">Calculate</button><div id=gres></div></div>
@@ -436,6 +436,7 @@ async function carbPlan(){const sid=window.cpSc||'';const d=await qapi(`/buildin
  el.innerHTML=h}
 async function tgSet(){if(await api(`/buildings/${bid}/carbon-target`,'PUT',{baseline_year:+$('cby').value,target_year:+$('cty').value,target_pct_reduction:+$('cpc').value}))carbPlan()}
 async function scAdd(){const ms=$('scm').value.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(a=>a[0]).map(a=>({name:a[0],tco2e_per_year:+a[1],from_year:+a[2]}));if(await api(`/buildings/${bid}/carbon-scenarios`,'POST',{name:$('scn').value,measures:ms}))carbPlan()}
+async function efSt(id,s){if(await api('/emission-factors/'+id+'/status','PUT',{status:s}))carb()}
 async function addEF(){const r=await api('/emission-factors','POST',{activity:$('efa').value,unit:$('efu').value,kg_co2e_per_unit:+$('efv').value,source:$('efs').value,version:$('efver').value,year:+$('efy').value});if(r)carb()}
 function addG(){if(!$('gq').value)return;ghgLines.push({factor_id:+$('gf').value,quantity:+$('gq').value,scope:+$('gs').value});showG()}
 function showG(){$('gl').innerHTML=ghgLines.map((l,i)=>`<div><small>factor #${l.factor_id} × ${l.quantity} · scope ${l.scope} <a href="#" onclick="ghgLines.splice(${i},1);showG();return false">remove</a></small></div>`).join('')}
