@@ -365,7 +365,7 @@ def create_app(db_url=None):
     # ---- frameworks (FWK) ----
     from .frameworks import state as FW_state, validate as FW_validate
     def ver_meta(v): return {"building_types": v.building_types, "levels": v.levels, "validity_years": v.validity_years}
-    def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points, "condition": c.condition, "paths": c.paths} for c in v.credits]
+    def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points, "condition": c.condition, "paths": c.paths, "meta": c.meta} for c in v.credits]
     class FwIn(BaseModel):
         code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None; requires_technical_review: bool = False
         lifecycle: str = "validated"; provenance: dict | None = None; validation: dict | None = None; rules: dict | None = None
@@ -383,8 +383,9 @@ def create_app(db_url=None):
         s.add(v); s.flush()
         for c in f.credits:
             bad = FW.check_rules(c.get("condition"), c.get("paths"), c["max_points"])
+            bad = bad + FW.check_meta(c.get("meta"))
             if bad: raise HTTPException(422, f"credit {c['code']}: {bad[0]}")
-            s.add(Credit(version_id=v.id, code=c["code"], category=c["category"], name=c["name"], mandatory=c["mandatory"], max_points=c["max_points"], condition=c.get("condition"), paths=c.get("paths")))
+            s.add(Credit(version_id=v.id, code=c["code"], category=c["category"], name=c["name"], mandatory=c["mandatory"], max_points=c["max_points"], condition=c.get("condition"), paths=c.get("paths"), meta=c.get("meta")))
         log(s, u.email, "framework.draft", f"version:{v.id}"); s.commit(); return {"version_id": v.id}
     @app.post("/framework-versions/{vid}/publish")
     def publish(vid: int, u=Depends(user), s=Depends(db)):
@@ -393,6 +394,41 @@ def create_app(db_url=None):
         bad = [x["message"] for x in FW_validate(ver_meta(v), v_content(v)) [0] if x["level"] == "error"]
         if bad: raise HTTPException(422, "fix these before publishing: " + "; ".join(bad))
         v.published = True; log(s, u.email, "framework.publish", f"version:{vid}"); s.commit(); return {"published": True}
+    class ImportIn(BaseModel):
+        format: str; content: str; dry_run: bool = True
+        code: str | None = None; name: str | None = None; version: str | None = None; building_types: list[str] | None = None; levels: list[dict] | None = None
+        validity_years: int | None = None; requires_technical_review: bool = False
+    @app.post("/frameworks/import")
+    def fw_import(i: ImportIn, u=Depends(user), s=Depends(db)):
+        """Import a framework from CSV, Excel (base64) or JSON. dry_run (default) only reports; a real import creates an 'imported' draft that must be validated before use."""
+        need(u, "admin"); from . import fwimport as FI
+        header = {"code": i.code, "name": i.name, "version": i.version, "building_types": i.building_types, "levels": i.levels, "validity_years": i.validity_years, "requires_technical_review": i.requires_technical_review}
+        fw, rep = FI.parse(i.format, i.content, header)
+        if fw is not None:
+            for k in ("code", "name", "version", "building_types", "levels"):
+                if not fw.get(k): rep["errors"].append({"row": None, "credit": None, "message": f"missing {k}"})
+            if not rep["errors"]:
+                for c in fw["credits"]:
+                    for m in FW.check_rules(c.get("condition"), c.get("paths"), c["max_points"]) + FW.check_meta(c.get("meta")): rep["errors"].append({"row": None, "credit": c["code"], "message": m})
+                prob, summ = FW_validate({"building_types": fw["building_types"], "levels": fw["levels"], "validity_years": fw.get("validity_years")}, fw["credits"])
+                for p in prob: rep["errors" if p["level"] == "error" else "warnings"].append({"row": None, "credit": p.get("credit"), "message": p["message"]})
+                rep["summary"] = FW.integrity({"building_types": fw["building_types"], "levels": fw["levels"], "validity_years": fw.get("validity_years")}, fw["credits"], fw.get("rules"), fw.get("validation"))
+                ex = s.query(Framework).filter_by(code=fw["code"]).first()
+                if ex and s.query(FrameworkVersion).filter_by(framework_id=ex.id, version=fw["version"]).count(): rep["errors"].append({"row": None, "credit": None, "message": f"version {fw['version']} of {fw['code']} already exists"})
+        rep["ok"] = fw is not None and not rep["errors"]; rep["dry_run"] = i.dry_run
+        if not rep["ok"]: 
+            if not i.dry_run: raise HTTPException(422, {"message": "import refused", "report": rep})
+            return rep
+        if not i.dry_run:
+            body = dict(fw); body["lifecycle"] = "imported"; body.setdefault("provenance", None)
+            rep["version_id"] = mk_fw(FwIn(**{k: v for k, v in body.items() if k in FwIn.model_fields}), u, s)["version_id"]
+            log(s, u.email, "framework.import", f"version:{rep['version_id']}", {"format": i.format, "credits": rep["rows"]}); s.commit()
+        return rep
+    @app.get("/framework-versions/{a}/compare/{b}")
+    def fw_compare(a: int, b: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "authority", "reviewer", "assessor"); va = s.get(FrameworkVersion, a); vb = s.get(FrameworkVersion, b)
+        if not va or not vb: raise HTTPException(404, "version not found")
+        r = FW.compare(v_content(va), v_content(vb), va.levels, vb.levels); r["a"] = {"id": a, "version": va.version, "lifecycle": va.lifecycle}; r["b"] = {"id": b, "version": vb.version, "lifecycle": vb.lifecycle}; return r
     @app.get("/framework-versions/{vid}/integrity")
     def fw_integrity(vid: int, u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority", "reviewer"); v = s.get(FrameworkVersion, vid)
@@ -417,7 +453,7 @@ def create_app(db_url=None):
         log(s, u.email, "framework.lifecycle", f"version:{vid}", {"from": old, "to": i.lifecycle, "note": i.note[:200]}); s.commit(); return {"lifecycle": v.lifecycle, "applications_enabled": FW.enabled(v)}
     class CreditEdit(BaseModel):
         name: str | None = None; mandatory: bool | None = None; max_points: float | None = None; code: str | None = None; category: str | None = None
-        condition: dict | None = None; paths: list[dict] | None = None; clear_condition: bool = False; clear_paths: bool = False
+        condition: dict | None = None; paths: list[dict] | None = None; clear_condition: bool = False; clear_paths: bool = False; meta: dict | None = None
     @app.put("/framework-versions/{vid}/credits/{cid}")
     def edit_credit(vid: int, cid: int, e: CreditEdit, u=Depends(user), s=Depends(db)):
         need(u, "admin"); v = s.get(FrameworkVersion, vid)
@@ -429,7 +465,7 @@ def create_app(db_url=None):
         if e.max_points is not None and e.max_points < 0: raise HTTPException(422, "max points must be 0 or more")
         d = e.model_dump(exclude_none=True); clr = (d.pop("clear_condition", False), d.pop("clear_paths", False))
         cond = None if clr[0] else d.get("condition", c.condition); pth = None if clr[1] else d.get("paths", c.paths)
-        mp = d.get("max_points", c.max_points); bad = FW.check_rules(cond or None, pth or None, mp)
+        mp = d.get("max_points", c.max_points); bad = FW.check_rules(cond or None, pth or None, mp) + FW.check_meta(d.get("meta"))
         if bad: raise HTTPException(422, bad[0])
         for k, val in d.items(): setattr(c, k, val.strip() if isinstance(val, str) else val)
         if clr[0]: c.condition = None
@@ -495,7 +531,7 @@ def create_app(db_url=None):
         n = FrameworkVersion(framework_id=v.framework_id, version=nv, building_types=list(v.building_types or []), levels=[dict(l) for l in v.levels or []], validity_years=v.validity_years, requires_technical_review=v.requires_technical_review,
                              lifecycle=v.lifecycle, provenance=v.provenance, validation=v.validation, rules=v.rules)
         s.add(n); s.flush()
-        for c in v.credits: s.add(Credit(version_id=n.id, code=c.code, category=c.category, name=c.name, mandatory=c.mandatory, max_points=c.max_points, condition=c.condition, paths=c.paths))
+        for c in v.credits: s.add(Credit(version_id=n.id, code=c.code, category=c.category, name=c.name, mandatory=c.mandatory, max_points=c.max_points, condition=c.condition, paths=c.paths, meta=c.meta))
         log(s, u.email, "framework.clone", f"version:{n.id}", {"from": vid}); s.commit(); return {"version_id": n.id}
     @app.delete("/framework-versions/{vid}")
     def fw_discard(vid: int, u=Depends(user), s=Depends(db)):
@@ -976,11 +1012,14 @@ def create_app(db_url=None):
         if c.points < 0 or c.points > cap: raise HTTPException(422, f"points outside 0..{cap:g}")
         x.claimed_points = c.points; x.decision = "Pending" if x.decision in ("Rejected", "Ineligible") else x.decision
         log(s, u.email, "claim", f"app:{aid}", c.model_dump()); s.commit(); return {"ok": True}
+    def stamp(v, r):
+        """Every stored score records the methodology it was calculated under, so it can be reproduced."""
+        r["methodology"] = {"framework_version_id": v.id, "framework_version": v.version, "lifecycle": v.lifecycle, "rules": v.rules, "levels": v.levels, "engine": "scoring-2", "calculated_at": now().isoformat()}; return r
     @app.get("/applications/{aid}/score")
     def indicative(aid: int, u=Depends(user), s=Depends(db)):
         a = get_app(s, aid, u); v = s.get(FrameworkVersion, a.version_id)
         r = score(v.credits, a.assessments, v.levels, final=False, rules=v.rules)
-        s.add(ScoreVersion(application_id=aid, result=r, indicative=True)); s.commit(); return r
+        stamp(v, r); s.add(ScoreVersion(application_id=aid, result=r, indicative=True)); s.commit(); return r
 
     # ---- assessment report and evidence gaps ----
     from . import appreports as AR
@@ -1175,6 +1214,8 @@ def create_app(db_url=None):
         x = next((x for x in a.assessments if x.credit_id == d.credit_id), None); cr = s.get(Credit, d.credit_id)
         if not x: raise HTTPException(404)
         if d.awarded_points < 0 or d.awarded_points > cr.max_points: raise HTTPException(422, "awarded points outside range")
+        adjusted = d.decision == "Accepted" and not cr.mandatory and d.awarded_points < (x.claimed_points or 0)
+        if (d.decision != "Accepted" or adjusted) and not (d.comment or "").strip(): raise HTTPException(422, "a reason is required when rejecting a credit or awarding fewer points than claimed")
         x.decision, x.awarded_points, x.comment = d.decision, d.awarded_points, d.comment
         log(s, u.email, "decision", f"app:{aid}", d.model_dump()); s.commit(); return {"ok": True}
     class ObsIn(BaseModel): issue: str; credit_id: int | None = None; due: str | None = None
@@ -1301,6 +1342,7 @@ def create_app(db_url=None):
         v = s.get(FrameworkVersion, a.version_id); r = score(v.credits, a.assessments, v.levels, final=True, rules=v.rules); issues = []
         if not r["prerequisites_met"]: issues.append("mandatory prerequisites not all accepted")
         if not r["rating"]: issues.append("minimum certification threshold not reached")
+        if v.lifecycle == "suspended": issues.append("the framework version is suspended; certificates cannot be issued under it")
         if s.query(Observation).filter(Observation.application_id == a.id, Observation.status != "Closed").count(): issues.append("unresolved observations")
         evs = s.query(Evidence).filter_by(application_id=a.id).all()
         if any(ev_status_now(e) != "Accepted" for e in evs): issues.append("evidence not all accepted (or expired)")
@@ -1312,9 +1354,10 @@ def create_app(db_url=None):
     def approve(aid: int, u=Depends(user), s=Depends(db)):
         need(u, "authority"); a = get_app(s, aid, u)
         if a.status != "Ready for approval": raise HTTPException(409, a.status)
+        if u.id in (a.applicant_id, a.assessor_id, a.reviewer_id): raise HTTPException(409, "separation of duties: the approver must not have prepared, assessed or reviewed this application")
         r, issues = approval_checks(s, a)
         if issues: raise HTTPException(422, {"issues": issues})
-        s.add(ScoreVersion(application_id=aid, result=r, indicative=False))
+        stamp(s.get(FrameworkVersion, a.version_id), r); s.add(ScoreVersion(application_id=aid, result=r, indicative=False))
         v = s.get(FrameworkVersion, a.version_id); today = dt.date.today()
         until = None
         if v.validity_years:

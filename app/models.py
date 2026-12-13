@@ -104,6 +104,7 @@ class Credit(Base):
     mandatory = Column(Boolean); max_points = Column(Float)
     condition = Column(JSON, nullable=True)   # when the credit applies: {categories, min_area, max_area, min_floors, max_floors, stages}
     paths = Column(JSON, nullable=True)       # alternative compliance paths: [{code, name, max_points}]
+    meta = Column(JSON, nullable=True)        # objective, evidence_requirements, accepted_evidence, references, effective_date, depends_on (descriptive; never evaluated)
 
 class Application(Base):
     __tablename__ = "applications"

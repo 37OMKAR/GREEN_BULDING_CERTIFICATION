@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 from .scoring import score
 
 OPS = ("edit_credit", "add_credit", "remove_credit", "set_levels", "set_validity")
-EDITABLE = ("name", "mandatory", "max_points", "category", "condition", "paths")
+EDITABLE = ("name", "mandatory", "max_points", "category", "condition", "paths", "meta")
 
 
 def state(v, today=None):
@@ -43,7 +43,7 @@ def apply_changes(credits, levels, validity, changes):
             if miss: raise ValueError(f"{at}: credit is missing {miss}")
             if c["code"] in cr: raise ValueError(f"{at}: credit {c['code']} already exists")
             if not isinstance(c["max_points"], (int, float)) or c["max_points"] < 0: raise ValueError(f"{at}: max_points must be a number >= 0")
-            cr[c["code"]] = {k: c[k] for k in ("code", "category", "name", "mandatory", "max_points", "condition", "paths") if k in c}; order.append(c["code"])
+            cr[c["code"]] = {k: c[k] for k in ("code", "category", "name", "mandatory", "max_points", "condition", "paths", "meta") if k in c}; order.append(c["code"])
         elif op == "remove_credit":
             code = ch.get("code")
             if code not in cr: raise ValueError(f"{at}: credit {code} does not exist in this version")
@@ -224,3 +224,28 @@ def integrity(meta, credits, rules=None, validation=None):
     out["source_total"] = src; out["discrepancy"] = None if src is None else calc - src
     out["ok"] = not (out["errors"] or out["duplicate_codes"] or out["rule_problems"]) and out["discrepancy"] in (None, 0)
     return out
+
+
+META_KEYS = {"objective": str, "evidence_requirements": list, "accepted_evidence": list, "references": list, "effective_date": str, "depends_on": list}
+
+
+def check_meta(meta):
+    if meta is None: return []
+    if not isinstance(meta, dict): return ["meta must be an object"]
+    P = [f"unknown meta key {k}" for k in meta if k not in META_KEYS]
+    for k, t in META_KEYS.items():
+        if k in meta and not isinstance(meta[k], t): P.append(f"meta.{k} must be {'text' if t is str else 'a list'}")
+        elif k in meta and t is list and any(not isinstance(x, str) for x in meta[k]): P.append(f"meta.{k} must be a list of text values")
+    return P
+
+
+def compare(a_credits, b_credits, a_levels, b_levels):
+    """Differences between two versions' credits and levels, keyed by credit code."""
+    A = {c["code"]: c for c in a_credits}; B = {c["code"]: c for c in b_credits}; keys = ("category", "name", "mandatory", "max_points", "condition", "paths")
+    changed = []
+    for code in A.keys() & B.keys():
+        d = {k: [A[code].get(k), B[code].get(k)] for k in keys if A[code].get(k) != B[code].get(k)}
+        if d: changed.append({"code": code, "changes": d})
+    pa = sum(c["max_points"] for c in a_credits if not c["mandatory"]); pb = sum(c["max_points"] for c in b_credits if not c["mandatory"])
+    return {"added": sorted(B.keys() - A.keys()), "removed": sorted(A.keys() - B.keys()), "changed": sorted(changed, key=lambda x: x["code"]),
+            "levels_changed": a_levels != b_levels, "points": {"a": pa, "b": pb}}

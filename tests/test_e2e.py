@@ -2894,3 +2894,39 @@ def test_framework_lifecycle_provenance_and_caps(c):
     r = scoring.score(cr, asm, [{"name": "Certified", "min_points": 1}], True, rules={"category_caps": {"Location and Transportation": 16}})
     assert r["total_points"] == 26 and r["category_caps_applied"]["Location and Transportation"] == {"claimed": 24.0, "cap": 16}
     assert scoring.score(cr, asm, [{"name": "Certified", "min_points": 1}], True)["total_points"] == 34
+
+
+def test_framework_import_dry_run_compare_and_meta(c):
+    import base64, io, openpyxl
+    a = H("admin@platform"); hdr = dict(code="IMPX", name="Import Test", version="1", building_types=["commercial"], levels=[{"name": "Pass", "min_points": 5}])
+    bad = "code,category,name,mandatory,max_points,depends_on\nA1,Site,Plan,yes,0,\nB1,Site,Trees,no,x,\nB1,Site,Dup,no,3,\nC1,Energy,Meter,no,5,ZZ9\n"
+    r = c.post("/frameworks/import", json=dict(hdr, format="csv", content=bad), headers=a).json()
+    msgs = " | ".join(e["message"] for e in r["errors"]); assert not r["ok"] and "not a number" in msgs and "duplicate credit code" in msgs and "unknown credit ZZ9" in msgs
+    assert any(e["row"] == 3 for e in r["errors"])
+    assert c.post("/frameworks/import", json=dict(hdr, format="csv", content=bad, dry_run=False), headers=a).status_code == 422
+    good = "code,category,name,mandatory,max_points,objective,evidence_requirements,depends_on\nA1,Site,Plan,yes,0,Comply with local plan,Approved plan;Letter,\nC1,Energy,Meter,no,5,Meter energy,Single-line diagram,A1\n"
+    d = c.post("/frameworks/import", json=dict(hdr, format="csv", content=good), headers=a).json(); assert d["ok"] and d["dry_run"] and "version_id" not in d and d["summary"]["calculated_total"] == 5
+    r = c.post("/frameworks/import", json=dict(hdr, format="csv", content=good, dry_run=False), headers=a).json(); vid = r["version_id"]
+    v = c.get(f"/framework-versions/{vid}", headers=a).json(); assert v["lifecycle"] == "imported" and not v["applications_enabled"]
+    assert c.post("/frameworks/import", json=dict(hdr, format="csv", content=good), headers=a).json()["ok"] is False          # same code+version now exists
+    # excel
+    wb = openpyxl.Workbook(); ws = wb.active; ws.append(["code", "category", "name", "mandatory", "max_points"]); ws.append(["X1", "Water", "Metering", "no", 2]); ws.append(["X2", "Water", "Reuse", "no", 3])
+    bio = io.BytesIO(); wb.save(bio)
+    x = c.post("/frameworks/import", json=dict(hdr, version="2", format="xlsx", content=base64.b64encode(bio.getvalue()).decode()), headers=a).json(); assert x["ok"] and x["rows"] == 2
+    # json
+    j = c.post("/frameworks/import", json=dict(format="json", content='{"code":"IMPX","name":"Import Test","version":"3","building_types":["commercial"],"levels":[{"name":"Pass","min_points":1}],"credits":[{"code":"Q1","category":"W","name":"n","mandatory":false,"max_points":4,"meta":{"bogus":1}}]}'), headers=a).json()
+    assert not j["ok"] and any("unknown meta key" in e["message"] for e in j["errors"])
+    # credit metadata round-trips and comparison works
+    r2 = c.post("/frameworks/import", json=dict(hdr, version="1b", format="csv", content=good.replace("Meter,no,5", "Meter,no,6"), dry_run=False), headers=a).json()
+    cmp = c.get(f"/framework-versions/{vid}/compare/{r2['version_id']}", headers=a).json()
+    assert cmp["changed"] == [{"code": "C1", "changes": {"max_points": [5.0, 6.0]}}] and cmp["added"] == [] and cmp["points"] == {"a": 5.0, "b": 6.0}
+    non = H("own@abc"); assert c.post("/frameworks/import", json=dict(hdr, format="csv", content=good), headers=non).status_code == 403
+
+
+def test_score_records_methodology_and_suspension_blocks_approval(c):
+    b, aid, cr = setup_app(c); o = H("own@abc"); a = H("admin@platform")
+    r = c.get(f"/applications/{aid}/score", headers=o).json(); m = r["methodology"]
+    vid = m["framework_version_id"]; assert m["engine"] == "scoring-2" and m["lifecycle"] == "validated" and "levels" in m and m["calculated_at"]
+    assert c.put(f"/framework-versions/{vid}/lifecycle", json={"lifecycle": "suspended", "note": "under review"}, headers=a).status_code == 200
+    assert c.get(f"/applications/{aid}/score", headers=o).json()["methodology"]["lifecycle"] == "suspended"
+    assert c.put(f"/framework-versions/{vid}/lifecycle", json={"lifecycle": "validated", "note": "restored after check"}, headers=a).status_code in (200, 422)
