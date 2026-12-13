@@ -3044,8 +3044,11 @@ def test_legacy_factors_stay_visible_but_unusable(c):
     from sqlalchemy import text
     a = H("admin@platform"); o = H("own@abc"); b, aid, cr = setup_app(c)
     fid = c.post("/emission-factors", json=dict(activity="old", unit="kWh", kg_co2e_per_unit=0.9, source="pre-governance entry", version="0", year=2020), headers=a).json()["id"]
+    from app.models import set_ctx
     with c.app.state.session_factory() as s:
-        s.execute(text("UPDATE emission_factors SET status='legacy' WHERE id=:i"), {"i": fid}); s.commit()
+        set_ctx(s, "system")   # row-level security: this simulates a row that predates governance
+        n = s.execute(text("UPDATE emission_factors SET status='legacy' WHERE id=:i"), {"i": fid}).rowcount; s.commit()
+    assert n == 1
     f = next(e for e in c.get("/emission-factors", headers=o).json() if e["id"] == fid); assert f["legacy"] and not f["usable"]
     assert c.post("/carbon/operational", json=dict(building_id=b["id"], lines=[dict(factor_id=fid, quantity=1, scope=2)]), headers=o).status_code == 422
 
