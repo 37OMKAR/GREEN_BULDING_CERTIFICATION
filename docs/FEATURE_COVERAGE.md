@@ -201,3 +201,5 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 5. ~~Owner and portfolio dashboards, portfolio PDF/Excel~~ (done) and assessment / evidence-gap reports (done).
 6. ~~Meters/utility data~~ (manual+CSV done); BMS/IoT feeds, alerts, monthly reports remain.
 7. Real framework content once the client names the standard.
+
+- UI redesign (dashboard, workflow board, application screen): done; remaining tabs still on the older card styling.

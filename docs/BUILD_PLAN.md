@@ -163,3 +163,9 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-13 | Visual credit editor: draft edit/clone/discard, validation gate on publish; 86 tests | Pushed |
 | 2026-12-13 | PKI: PAdES-signed certificate PDFs, public PDF checker, admin signing status, deploy config; 87 tests | Pushed |
 | 2026-12-13 | Object storage (S3) backend, malware scanning (built-in + ClamAV), quarantine, rescan job, admin screen + migration 0023; 89 tests | Pushed |
+
+## UI redesign: dashboard, workflow and application screens (done)
+- Dashboard: KPI tiles, application pipeline strip, building cards with certificate/application chips, "Needs your attention" (SLA + unread notifications).
+- Workflow: Kanban board by status with SLA progress bars and overdue highlighting; appeals list kept.
+- Application screen: stepper, role-gated actions, evidence-check banner, credits table with progress bars, evidence cards, status history timeline.
+- Still to restyle: meters, water & waste, net zero, certificates, admin tabs (charts/KPIs per the design mockups).

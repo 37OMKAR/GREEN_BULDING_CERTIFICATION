@@ -44,6 +44,31 @@ small{color:var(--mut)}a{color:var(--g)}
 label{display:block;margin-top:8px;font-size:13px;font-weight:600;color:#38463E}
 code{background:#EFEBE0;border-radius:6px;padding:1px 6px}
 .hide{display:none!important}
+.card[flush]{padding:0;overflow:hidden}
+.chip{font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.pagehead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:8px}.pagehead h3{margin:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.sub{color:var(--mut);font-size:14px;margin-top:4px}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:10px 16px;font-size:14px}
+.crumbs{font-size:13px;color:var(--mut);margin-bottom:10px}.crumbs a{text-decoration:none;font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0}.kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.kl{font-size:13px;color:var(--mut);font-weight:500}.kv{font:800 34px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.02em;margin-top:6px}.kn{font-size:13px;color:var(--mut);margin-top:4px}
+.cardhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:16px 0 4px}.cardhead h4{margin:0}.card .cardhead:first-child{margin-top:0}
+.pipe{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}.pipe>div{flex:1 1 120px;min-width:0}.pipe b{display:block;font-size:13px;margin-top:8px}.pipe small{display:block}.pb{height:8px;border-radius:4px;background:#E1DDD0}.pb.on{background:var(--g)}
+.cols{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}.cols>section{flex:1 1 420px;min-width:0}.cols>section:first-child{flex:2 1 460px}
+.cols2{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start;margin-top:12px}.cols2>section{flex:2 1 560px;min-width:0}.cols2>aside{flex:1 1 300px;min-width:0}
+.brow{display:flex;align-items:center;gap:14px;cursor:pointer;flex-wrap:wrap}.brow:hover,.arow:hover,.kcard:hover{border-color:#9CC8B1}.btile{width:48px;height:48px;border-radius:13px;background:#E3F3EA;color:#14492F;font:800 15px 'Plus Jakarta Sans',sans-serif;display:flex;align-items:center;justify-content:center;flex:0 0 48px}
+.bmain{flex:1 1 180px;min-width:0}.bmain b{display:block}.bst{display:flex;gap:8px;align-items:center}.rating{font-weight:700}
+.arow{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;padding:14px 20px}
+.todo{display:flex;gap:12px;padding:12px 0;border-top:1px solid #EFEBE0;cursor:pointer}.todo:first-child{border-top:0;padding-top:0}.todo i{width:10px;height:10px;border-radius:50%;margin-top:6px;flex:0 0 10px}.todo small{display:block}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}.steps li{flex:1 1 120px;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mut)}.steps li span{width:28px;height:28px;border-radius:50%;background:#E9E5DA;color:#4A5A51;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 28px}
+.steps li.done span{background:var(--g);color:#fff}.steps li.cur{color:var(--ink);font-weight:600}.steps li.cur span{background:#fff;color:var(--g);box-shadow:inset 0 0 0 2px var(--g)}
+.pbar{height:6px;border-radius:3px;background:#E9E5DA;margin-top:6px;overflow:hidden}.pbar div{height:6px;background:var(--g);border-radius:3px}
+.tbl{overflow-x:auto}.trow{display:grid;grid-template-columns:70px minmax(120px,1fr) 100px 90px auto;gap:10px;align-items:center;padding:14px 18px;border-top:1px solid #EFEBE0;min-width:600px}.tcode{font:600 13px ui-monospace,Menlo,monospace}.tdec small{display:block;margin-top:2px}.tact{white-space:nowrap}
+.erow{display:flex;gap:12px}.file{width:42px;height:50px;border-radius:8px;background:#F4E4E1;color:#8A1C12;font-size:10px;font-weight:700;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;flex:0 0 42px}.fmain{min-width:0}.fmain small{display:block}
+.tl{display:flex;gap:12px;margin:10px 0}.tl i{width:10px;height:10px;border-radius:50%;background:var(--g);margin-top:6px;flex:0 0 10px}.tl small{display:block}
+details.card summary{cursor:pointer}.moreacts{background:#FAF9F5}
+.board{display:flex;gap:14px;overflow-x:auto;align-items:flex-start;padding-bottom:10px;margin-top:12px}.bcol{flex:1 0 170px;min-width:170px;background:#EBE8DE;border-radius:16px;padding:12px}.bhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:14px}.count{background:#fff;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700}
+.kcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer}.kcard.late{border-color:#E8A39A;box-shadow:inset 3px 0 0 #B3261E}.kcard small{display:block}.kcard .pbarwrap{margin:6px 0 4px}.empty{display:block;padding:6px 4px;color:var(--mut)}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:820px){aside.side{flex:1 1 100%;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}#nav{flex-direction:row;flex-wrap:wrap}#nav .grp{display:none}#nav button{width:auto}main,.top{padding-left:16px;padding-right:16px}#login .hero{padding:32px}}
 </style></head><body>
 <div id="login">
@@ -89,10 +114,31 @@ async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.leng
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
 // ---- dashboard ----
-async function dash(){const bs=await api('/buildings'),as=await api('/applications');
- $('out').innerHTML='<h3>Buildings</h3>'+(bs||[]).map(b=>`<div class=card onclick="bprofile(${b.id})" style="cursor:pointer"><b>${esc(b.name)}</b> <span class=tag>${esc(b.code)}</span> <small>${esc(b.category)} / ${esc(b.stage)}</small></div>`).join('')
- +'<button onclick="newB()">+ Register building</button><h3>Applications</h3>'
- +(as||[]).map(a=>`<div class=card onclick="open_(${a.id})"><b>#${a.id} ${esc(a.building)}</b> <span class=tag>${esc(a.status)}</span></div>`).join('')}
+const qapi=async(p)=>{try{const r=await fetch(p,{headers:{'Authorization':'Bearer '+(window.tok||'')}});return r.ok?await r.json():null}catch(e){return null}};
+const CHIP={'Draft':'#ECE9DF|#4A5A51','Submitted':'#DDEAF8|#12406E','Under review':'#DDEAF8|#12406E','Clarification requested':'#FFF0D4|#7A4B00','Technical review':'#EBE3F7|#4B2C82','Ready for approval':'#E3F3EA|#14492F','Certificate issued':'#FCEFC7|#7A4B00','Rejected':'#FDECEA|#8A1C12','Withdrawn':'#ECE9DF|#4A5A51','Appealed':'#FFF0D4|#7A4B00','Active':'#E3F3EA|#14492F','Expired':'#FDECEA|#8A1C12','Suspended':'#FFF0D4|#7A4B00','Revoked':'#FDECEA|#8A1C12','Accepted':'#E3F3EA|#14492F','Pending':'#ECE9DF|#4A5A51','Uploaded':'#DDEAF8|#12406E'};
+const chip=t=>{const [bg,fg]=(CHIP[t]||'#ECE9DF|#4A5A51').split('|');return `<span class=chip style="background:${bg};color:${fg}">${esc(t)}</span>`};
+const STAGES=['Draft','Submitted','Under review','Technical review','Ready for approval','Certificate issued'];
+const STAGE_OF={'Draft':0,'Submitted':1,'Under review':2,'Clarification requested':2,'Technical review':3,'Ready for approval':4,'Certificate issued':5};
+function stepper(st){const i=STAGE_OF[st];if(i===undefined)return `<div class="card warn"><b>${esc(st)}</b> <small>This application is no longer moving through the normal steps.</small></div>`;
+ return `<ol class=steps>${STAGES.map((l,n)=>`<li class="${n<i?'done':n==i?'cur':''}"><span>${n<i?'✓':n+1}</span>${l}</li>`).join('')}</ol>`}
+const pbar=(v,m)=>`<div class=pbar><div style="width:${m?Math.min(100,Math.round(100*v/m)):0}%"></div></div>`;
+async function dash(){let [bs,as,cs,nt,sl]=await Promise.all([api('/buildings'),api('/applications'),qapi('/certificates'),qapi('/notifications'),qapi('/sla')]);
+ bs0=bs||[];as0=as||[];cs=cs||[];nt=nt||[];sl=sl||[];
+ const active=cs.filter(c=>c.status=='Active'),inflight=as0.filter(a=>!['Draft','Certificate issued','Rejected','Withdrawn'].includes(a.status)),unread=nt.filter(n=>!n.read);
+ const kpi=(l,v,n,c)=>`<div class=kpi><div class=kl>${l}</div><div class=kv>${v}</div><div class=kn style="${c||''}">${n||''}</div></div>`;
+ const counts=STAGES.map(x=>[x,as0.filter(a=>a.status==x||(x=='Under review'&&a.status=='Clarification requested')).length]);
+ const certOf=b=>cs.find(c=>c.building==b.name);
+ const appOf=b=>as0.filter(a=>a.building==b.name).slice(-1)[0];
+ const todo=[...sl.filter(x=>x.overdue).map(x=>({t:`Application #${x.application_id} is overdue`,s:`${x.status} · waiting on ${x.waiting_on} · ${x.days_overdue} days over`,c:'#C2410C',f:`open_(${x.application_id})`})),
+  ...sl.filter(x=>!x.overdue).slice(0,4).map(x=>({t:`Application #${x.application_id}: ${x.status}`,s:`waiting on ${x.waiting_on} · due ${x.due}`,c:'#B45309',f:`open_(${x.application_id})`})),
+  ...unread.slice(0,4).map(n=>({t:(n.kind||'Notification').replace(/_/g,' '),s:n.message,c:'#1F6B4A',f:`go('note')`}))].slice(0,6);
+ $('out').innerHTML=`<div class=pagehead><div><h3>Overview</h3><div class=sub>${bs0.length} building(s) · ${as0.length} application(s)</div></div><button onclick="newB()">Register building</button></div>
+ <div class=kpis>${kpi('Buildings',bs0.length,bs0.length?[...new Set(bs0.map(b=>b.category))].join(' · '):'Register your first building')}${kpi('Active certificates',active.length,active[0]?esc(active[0].rating)+(active[0].valid_until?' · valid to '+esc(active[0].valid_until):''):'None yet','color:#1F6B4A;font-weight:600')}${kpi('Applications in progress',inflight.length,inflight.length?'Moving through assessment':'Nothing waiting','color:#B45309;font-weight:600')}${kpi('Unread notifications',unread.length,unread.length?'See what changed':'All caught up')}</div>
+ <div class=card><div class=cardhead><h4>Where applications are</h4><a href="#" onclick="go('wf');return false">Open workflow</a></div><div class=pipe>${counts.map(([l,n],i)=>`<div><div class="pb ${n?'on':''}"></div><b>${l}</b><small>${n} application${n==1?'':'s'}</small></div>`).join('')}</div></div>
+ <div class=cols><section><div class=cardhead><h4>Buildings</h4></div>${bs0.map(b=>{const c=certOf(b),ap=appOf(b);return `<article class="card brow" onclick="bprofile(${b.id})"><div class=btile>${esc(b.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase())}</div><div class=bmain><b>${esc(b.name)}</b><small>${esc(b.code)} · ${esc(b.category)} · ${esc(b.stage)}</small></div><div class=bst>${c?chip(c.status)+' <span class=rating>'+esc(c.rating)+'</span>':ap?chip(ap.status):'<small>No application</small>'}</div></article>`}).join('')||'<div class=card><small>No buildings yet.</small></div>'}</section>
+ <section><div class=cardhead><h4>Needs your attention</h4></div><div class=card>${todo.map(x=>`<div class=todo onclick="${x.f}"><i style="background:${x.c}"></i><div><b>${esc(x.t)}</b><small>${esc(x.s)}</small></div></div>`).join('')||'<small>Nothing needs you right now.</small>'}</div>
+ <div class=cardhead><h4>Applications</h4></div>${as0.map(a=>`<div class="card arow" onclick="open_(${a.id})"><b>#${a.id} ${esc(a.building)}</b>${chip(a.status)}</div>`).join('')||'<div class=card><small>No applications yet.</small></div>'}</section></div>`}
+let bs0=[],as0=[];
 const NUMF=['lat','lon','built_up_area','floors','plot_area','carpet_area','height_m','construction_year','occupancy_capacity','elevation_m','basement_area','basement_levels'];
 const PF=[['name','Name'],['category','Category (commercial, residential...)'],['lat','Latitude'],['lon','Longitude'],['built_up_area','Built-up area m²'],['floors','Floors'],['ownership_type','Ownership'],['developer_name','Developer'],['use_type','Use'],['address','Address'],['city','City'],['district','District'],['state','State'],['pin_code','PIN code'],['climate_zone','Climate zone'],['plot_area','Plot area m²'],['carpet_area','Carpet area m²'],['height_m','Height m'],['construction_year','Construction year'],['occupancy_capacity','Occupancy'],['elevation_m','Elevation m'],['basement_area','Basement area m²'],['basement_levels','Basement levels']];
 const OWN=['','private','government','public_private','cooperative','trust','other'],CZ=['','Composite','Hot and Dry','Warm and Humid','Moderate','Cold'];
@@ -123,30 +169,32 @@ async function setStage(id,s){let reason='';const r0=await api('/buildings/'+id)
  const r=await api(`/buildings/${id}/stage`,'POST',{stage:s,reason});if(r)bprofile(id)}
 async function addFloor(id){const r=await api(`/buildings/${id}/floors`,'POST',{label:$('fl_l').value,level:+$('fl_n').value,area:+$('fl_a').value});if(r)bprofile(id)}
 async function open_(id){const a=await api('/applications/'+id);if(!a)return;const evs=await api(`/applications/${id}/evidence`)||[];const hist=await api(`/applications/${id}/history`)||[];const obsl=await api(`/applications/${id}/observations`)||[];const gp=await api(`/applications/${id}/evidence-gaps`);const nvs=a.status=='Draft'?(await api(`/applications/${id}/newer-versions`)||[]):[];
- $('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>Application #${a.id} <span class=tag>${esc(a.status)}</span></h3>`
- +(nvs.length?`<div class=card><b>Another framework version is in force.</b> ${nvs.map(v=>`<button onclick="moveVer(${id},${v.id},'${esc(v.version)}')">Review move to v${esc(v.version)}</button>`).join(' ')}<br><small>Your claims are carried over by credit code. Nothing changes until you confirm.</small></div>`:'')
- +`<div class="card ${gp&&gp.summary.gaps_blocking?'high':''}"><b>Evidence check:</b> ${gp?(gp.ready_to_submit?'no blocking gaps':gp.summary.gaps_blocking+' blocking gap(s)')+' · '+gp.summary.gaps_warning+' warning(s)':'unavailable'}
- ${gp?gp.gaps.filter(g=>g.severity!='info').slice(0,8).map(g=>`<div><small><span class=tag>${esc(g.severity)}</span> ${esc(g.credit)}: ${esc(g.message)}</small></div>`).join(''):''}
- <button onclick="repdl(${a.id},'pdf')">Assessment report PDF</button> <button onclick="repdl(${a.id},'xlsx')">Excel</button></div>`
- +a.credits.map(c=>`<div class=card><b>${esc(c.code)}</b> ${esc(c.name)} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${esc(c.decision)}</small>
- <br><button data-r="owner,consultant" onclick="claim(${a.id},${c.credit_id})">Claim</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div>`).join('')
- +`<h4>Observations</h4>`+(obsl.length?obsl.map(o=>`<div class="card ${o.overdue?'high':''}"><b>${esc(o.code)}</b> ${esc(o.issue)} <span class=tag>${esc(o.status)}</span> ${o.due?`<small>due ${esc(o.due)}${o.overdue?' · OVERDUE':''}</small>`:''}<br>
- <button onclick="thread(${o.id},${a.id})">Open thread</button></div>`).join(''):'<div class=card><small>None.</small></div>')
- +`<button data-r="assessor" onclick="newObs(${a.id})">Raise observation</button>`
- +`<h4>Evidence</h4>`+evs.map(e=>`<div class="card ${e.status=='Expired'?'high':''}"><b>${esc(e.title)}</b> <span class=tag>${esc(e.status)}</span> <span class=tag>${esc(e.folder)}</span>
- <small>${e.versions} version(s)${e.expires_on?' · expires '+esc(e.expires_on):''}${e.carried_from_id?' · carried over':''}</small><br>
- ${e.has_file?`<button onclick="evfile(${e.id})">View file</button>`:'<small>no file stored</small>'}
- <button data-r="assessor" onclick="evstat(${a.id},${e.id},'Accepted')">Accept</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Rejected')">Reject</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Clarification required')">Clarify</button></div>`).join('')
- +`<div class=card><b>Upload evidence</b><label>Title</label><input id=evt style="width:90%"><label>File (PDF, JPEG, PNG, WebP)</label><input id=evf type=file accept="application/pdf,image/*">
+ const lst=await qapi('/applications')||[],meta=lst.find(x=>x.id==id)||{};const claimed=a.credits.filter(c=>!c.mandatory).reduce((t,c)=>t+(c.claimed||0),0),maxp=a.credits.filter(c=>!c.mandatory).reduce((t,c)=>t+(c.max||0),0);
+ const act_=(r,fn,l,st)=>`<button data-r="${r}" ${st?`style="${st}"`:''} onclick="${fn}">${l}</button>`;
+ $('out').innerHTML=`<div class=crumbs><a href="#" onclick="go('dash');return false">Overview</a> / Application #${a.id}</div>
+ <div class=pagehead><div><h3>${esc(meta.building||'Application')} ${chip(a.status)}</h3><div class=sub>Application #${a.id} · ${claimed} of ${maxp} points claimed</div></div>
+  <div class=actions>${act_('owner,consultant',`act(${a.id},'submit')`,'Submit for assessment')}${act_('assessor',`act(${a.id},'recommend')`,'Recommend approval')}${act_('reviewer',`reasoned(${a.id},'review/recommend')`,'Technical review: pass')}${act_('reviewer',`reasoned(${a.id},'review/return')`,'Return to assessor')}${act_('authority',`act(${a.id},'approve')`,'Approve and issue certificate')}
+  <button class=ghost onclick="more.classList.toggle('hide')">More</button></div></div>
+ <div id=more class="card hide moreacts"><small>Other actions</small><br>${act_('assessor',`coiDecl(${a.id},false)`,'Declare no conflict of interest')}${act_('assessor',`coiDecl(${a.id},true)`,'Declare a conflict')}${act_('authority',`reasoned(${a.id},'reject')`,'Reject application','background:#b3261e')}${act_('owner,consultant',`reasoned(${a.id},'withdraw')`,'Withdraw','background:#777')}${a.status=='Rejected'?`<button onclick="appeal(${a.id})">Appeal this rejection</button>`:''}</div>
+ <div class=card>${stepper(a.status)}</div>`
+ +(nvs.length?`<div class="card warn"><b>Another framework version is in force.</b> ${nvs.map(v=>`<button onclick="moveVer(${id},${v.id},'${esc(v.version)}')">Review move to v${esc(v.version)}</button>`).join(' ')}<br><small>Your claims are carried over by credit code. Nothing changes until you confirm.</small></div>`:'')
+ +`<div class="card ${gp&&gp.summary.gaps_blocking?'high':gp&&gp.summary.gaps_warning?'warn':'low'}"><div class=cardhead><b>Evidence check: ${gp?(gp.ready_to_submit?'no blocking gaps':gp.summary.gaps_blocking+' blocking gap(s)')+' · '+gp.summary.gaps_warning+' warning(s)':'unavailable'}</b><span><button onclick="repdl(${a.id},'pdf')">Assessment report</button><button onclick="repdl(${a.id},'xlsx')">Excel</button></span></div>
+ ${gp?gp.gaps.filter(g=>g.severity!='info').slice(0,6).map(g=>`<div><small><b>${esc(g.credit)}</b> ${esc(g.message)}</small></div>`).join(''):''}</div>
+ <div class=cols2><section>
+ <div class=card flush><div class=cardhead style="padding:16px 22px 8px"><h4 style="margin:0">Credits</h4><small>${claimed} / ${maxp} points claimed</small></div><div class=tbl>`
+ +a.credits.map(c=>`<div class=trow><div class=tcode>${esc(c.code)}</div><div class=tname><b>${esc(c.name)}</b>${c.mandatory?' <span class=tag>prerequisite</span>':''}</div><div class=tclaim>${c.mandatory?'<small>no points</small>':`<b>${c.claimed}</b> <small>/ ${c.max}</small>${pbar(c.claimed,c.max)}`}</div><div class=tdec>${chip(c.decision)}${c.awarded!=null&&!c.mandatory?`<small>awarded ${c.awarded}</small>`:''}</div>
+ <div class=tact><button data-r="owner,consultant" onclick="claim(${a.id},${c.credit_id})">Claim</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div></div>`).join('')
+ +`</div></div>
+ <div class=cardhead><h4>Observations</h4><button data-r="assessor" onclick="newObs(${a.id})">Raise observation</button></div>`
+ +(obsl.length?obsl.map(o=>`<div class="card ${o.overdue?'high':''}"><b>${esc(o.code)}</b> ${esc(o.issue)} ${chip(o.status)} ${o.due?`<small>due ${esc(o.due)}${o.overdue?' · OVERDUE':''}</small>`:''}<br><button onclick="thread(${o.id},${a.id})">Open thread</button></div>`).join(''):'<div class=card><small>No observations raised.</small></div>')
+ +`</section><aside><div class=cardhead><h4>Evidence</h4></div>`
+ +evs.map(e=>`<div class="card erow ${e.status=='Expired'?'high':''}"><div class=file>${e.has_file?'FILE':'—'}</div><div class=fmain><b>${esc(e.title)}</b><small>${esc(e.folder)} · ${e.versions} version(s)${e.expires_on?' · expires '+esc(e.expires_on):''}${e.carried_from_id?' · carried over':''}</small><div>${chip(e.status)}</div>
+ <div>${e.has_file?`<button onclick="evfile(${e.id})">View</button>`:''}<button data-r="assessor" onclick="evstat(${a.id},${e.id},'Accepted')">Accept</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Rejected')">Reject</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Clarification required')">Clarify</button></div></div></div>`).join('')
+ +`<details class=card><summary><b>Upload evidence</b></summary><label>Title</label><input id=evt style="width:100%"><label>File (PDF, JPEG, PNG, WebP)</label><input id=evf type=file accept="application/pdf,image/*">
  <label>Folder</label><select id=evd>${FOLDERS.map(f=>`<option>${f}</option>`).join('')}</select><label>Expiry date (optional)</label><input id=eve type=date>
- <label>Supports credits</label>${a.credits.map(c=>`<label><input type=checkbox class=evc value=${c.credit_id}> ${esc(c.code)}</label>`).join('')}
- <label>Revising existing evidence? (id, optional)</label><input id=evr type=number><br><button onclick="evup(${a.id})">Upload</button></div>`
- +['submit','recommend','approve'].map(x=>`<button data-r="${x=='submit'?'owner,consultant':x=='recommend'?'assessor':'authority'}" onclick="act(${a.id},'${x}')">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')
- +`<br><button data-r="reviewer" onclick="reasoned(${a.id},'review/recommend')">Reviewer: pass</button><button data-r="reviewer" onclick="reasoned(${a.id},'review/return')">Reviewer: return</button>`
- +`<button data-r="authority" style="background:#b3261e" onclick="reasoned(${a.id},'reject')">Reject application</button><button data-r="owner,consultant" style="background:#777" onclick="reasoned(${a.id},'withdraw')">Withdraw</button>`
- +`<br><button data-r="assessor" onclick="coiDecl(${a.id},false)">Declare no conflict of interest</button><button data-r="assessor" onclick="coiDecl(${a.id},true)">Declare a conflict</button>`
- +(a.status=='Rejected'?`<button onclick="appeal(${a.id})">Appeal this rejection</button>`:'')
- +`<h4>Status history</h4>`+hist.map(h=>`<div><small>${esc(h.from||'-')} → <b>${esc(h.to)}</b> · ${esc(h.by)} · ${esc(h.reason||'')}</small></div>`).join('')}
+ <label>Supports credits</label>${a.credits.map(c=>`<label style="font-weight:400"><input type=checkbox class=evc value=${c.credit_id}> ${esc(c.code)}</label>`).join('')}
+ <label>Revising existing evidence? (id, optional)</label><input id=evr type=number><br><button onclick="evup(${a.id})">Upload</button></details>
+ <div class=cardhead><h4>Status history</h4></div><div class=card>${hist.map(h=>`<div class=tl><i></i><div><b>${esc(h.to)}</b><small>${esc(h.from?h.from+' → ':'')}${esc(h.by)}${h.reason?' · '+esc(h.reason):''}</small></div></div>`).join('')||'<small>No history.</small>'}</div></aside></div>`}
 async function newObs(a){const issue=prompt('Observation (what must the applicant fix or explain?)');if(!issue)return;const due=prompt('Due date YYYY-MM-DD (optional)')||null;
  const r=await api(`/applications/${a}/observations`,'POST',{issue,due});if(r){alert(r.code+' raised');open_(a)}}
 async function thread(o,a){const t=await api('/observations/'+o);if(!t)return;
@@ -164,9 +212,11 @@ async function coiDecl(a,conflict){let note='';if(conflict){note=prompt('Describ
  const r=await api(`/applications/${a}/conflict-declaration`,'POST',{conflict,note});if(r){alert(r.declared);open_(a)}}
 async function appeal(a){const reason=prompt('Grounds for appeal (at least 20 characters)');if(!reason)return;const r=await api(`/applications/${a}/appeal`,'POST',{reason});if(r){alert('Appeal filed');open_(a)}}
 async function wf(){const [sl,ap]=await Promise.all([api('/sla'),['authority','admin'].includes(window.role)?api('/appeals'):[]]);if(!sl)return;
- $('out').innerHTML=`<h3>Waiting too long</h3>`+(sl.filter(x=>x.overdue).map(x=>`<div class="card high" onclick="open_(${x.application_id})" style="cursor:pointer"><b>#${x.application_id}</b> ${esc(x.status)} · waiting on ${esc(x.waiting_on)} · ${x.days_in_status} days (target ${x.sla_days}, ${x.days_overdue} over)</div>`).join('')||'<div class=card>Nothing overdue.</div>')
- +`<h3>All open work</h3>`+sl.map(x=>`<div class=card onclick="open_(${x.application_id})" style="cursor:pointer"><b>#${x.application_id}</b> ${esc(x.status)} <small>· ${esc(x.waiting_on)} · day ${x.days_in_status} of ${x.sla_days} · due ${esc(x.due)}</small></div>`).join('')
- +((ap||[]).length?`<h3>Appeals to decide</h3>`+ap.map(x=>`<div class=card><b>Application #${x.application_id}</b> filed by ${esc(x.filed_by)}<br><small>${esc(x.reason)}</small><br><button onclick="decAppeal(${x.id},'uphold')">Uphold rejection</button> <button onclick="decAppeal(${x.id},'reassess')">Grant reassessment</button></div>`).join(''):'')}
+ const od=sl.filter(x=>x.overdue),cols=[['Submitted','Waiting for an assessor'],['Under review','Being assessed'],['Clarification requested','Waiting for the applicant'],['Technical review','Technical review'],['Ready for approval','Ready for approval']];
+ const card=x=>`<div class="kcard ${x.overdue?'late':''}" onclick="open_(${x.application_id})"><b>#${x.application_id}</b><small>waiting on ${esc(x.waiting_on)}</small><div class=pbarwrap>${pbar(Math.min(x.days_in_status,x.sla_days),x.sla_days)}</div><small>day ${x.days_in_status} of ${x.sla_days}${x.overdue?` · <b style="color:#B3261E">${x.days_overdue} over</b>`:' · due '+esc(x.due)}</small></div>`;
+ $('out').innerHTML=`<div class=pagehead><div><h3>Workflow</h3><div class=sub>${sl.length} open · ${od.length?`<b style="color:#B3261E">${od.length} overdue</b>`:'none overdue'}</div></div></div>
+ <div class=board>${cols.map(([k,l])=>{const items=sl.filter(x=>x.status==k);return `<div class=bcol><div class=bhead><b>${l}</b><span class=count>${items.length}</span></div>${items.map(card).join('')||'<small class=empty>Nothing here</small>'}</div>`}).join('')}</div>`
+ +((ap||[]).length?`<h4>Appeals to decide</h4>`+ap.map(x=>`<div class=card><b>Application #${x.application_id}</b> filed by ${esc(x.filed_by)}<br><small>${esc(x.reason)}</small><br><button onclick="decAppeal(${x.id},'uphold')">Uphold rejection</button> <button onclick="decAppeal(${x.id},'reassess')">Grant reassessment</button></div>`).join(''):'')}
 async function decAppeal(id,outcome){const note=prompt('Reasons for your decision (at least 10 characters)');if(!note)return;if(await api(`/appeals/${id}/decide`,'POST',{outcome,note}))wf()}
 async function reasoned(a,what){const reason=prompt('Reason (required, at least 5 characters)');if(!reason)return;
  const r=await api(`/applications/${a}/${what}`,'POST',{reason});if(r)open_(a)}
