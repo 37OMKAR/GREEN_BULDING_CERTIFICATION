@@ -1,0 +1,443 @@
+{
+ "_source": "LEED v4.1 Building Design and Construction rating system (USGBC, July 2020): credit and prerequisite list with the Schools point values; thresholds Certified 40-49, Silver 50-59, Gold 60-79, Platinum 80+. https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+ "_note": "LEED v4.1 BD+C: Schools adaptation (110 possible points, not counting the alternative LEED ND Location credit). Credit names, maximum points, prerequisites and thresholds only; requirements, options and calculation methods belong to USGBC (copyright) and are not reproduced. Credits with a range use the maximum as the cap. The Location and Transportation category is capped at 16 in LEED, which this platform does not enforce per category. Credit points were read automatically from the rating system text: verify against the current USGBC documents and scorecard before relying on it. USGBC now also publishes LEED v5.",
+ "code": "LEED-BDC-SCH",
+ "name": "LEED v4.1 BD+C: Schools",
+ "version": "4.1",
+ "building_types": [
+  "commercial",
+  "residential",
+  "institutional",
+  "hospitality",
+  "healthcare",
+  "retail"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 40
+  },
+  {
+   "name": "Silver",
+   "min_points": 50
+  },
+  {
+   "name": "Gold",
+   "min_points": 60
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": null,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "LEED-SCH-IP-C1",
+   "category": "Integrative Process",
+   "name": "Integrative Process",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-LT-C1",
+   "category": "Location and Transportation",
+   "name": "LEED for Neighborhood Development Location (alternative to the other location credits; category total is capped at 16)",
+   "mandatory": false,
+   "max_points": 15
+  },
+  {
+   "code": "LEED-SCH-LT-C2",
+   "category": "Location and Transportation",
+   "name": "Sensitive Land Protection",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-LT-C3",
+   "category": "Location and Transportation",
+   "name": "High-Priority Site and Equitable Development",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-LT-C4",
+   "category": "Location and Transportation",
+   "name": "Surrounding Density and Diverse Uses",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "LEED-SCH-LT-C5",
+   "category": "Location and Transportation",
+   "name": "Access to Quality Transit",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "LEED-SCH-LT-C6",
+   "category": "Location and Transportation",
+   "name": "Bicycle Facilities",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-LT-C7",
+   "category": "Location and Transportation",
+   "name": "Reduced Parking Footprint",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-LT-C8",
+   "category": "Location and Transportation",
+   "name": "Electric Vehicles",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-SS-P1",
+   "category": "Sustainable Sites",
+   "name": "Construction Activity Pollution Prevention (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-SS-P2",
+   "category": "Sustainable Sites",
+   "name": "Environmental Site Assessment (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-SS-C1",
+   "category": "Sustainable Sites",
+   "name": "Site Assessment",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-SS-C2",
+   "category": "Sustainable Sites",
+   "name": "Protect or Restore Habitat",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-SS-C3",
+   "category": "Sustainable Sites",
+   "name": "Open Space",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-SS-C4",
+   "category": "Sustainable Sites",
+   "name": "Rainwater Management",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "LEED-SCH-SS-C5",
+   "category": "Sustainable Sites",
+   "name": "Heat Island Reduction",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-SS-C6",
+   "category": "Sustainable Sites",
+   "name": "Light Pollution Reduction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-SS-C7",
+   "category": "Sustainable Sites",
+   "name": "Site Master Plan",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-SS-C8",
+   "category": "Sustainable Sites",
+   "name": "Joint Use of Facilities",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-WE-P1",
+   "category": "Water Efficiency",
+   "name": "Outdoor Water Use Reduction (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-WE-P2",
+   "category": "Water Efficiency",
+   "name": "Indoor Water Use Reduction (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-WE-P3",
+   "category": "Water Efficiency",
+   "name": "Building-Level Water Metering (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-WE-C1",
+   "category": "Water Efficiency",
+   "name": "Outdoor Water Use Reduction",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-WE-C2",
+   "category": "Water Efficiency",
+   "name": "Indoor Water Use Reduction",
+   "mandatory": false,
+   "max_points": 7
+  },
+  {
+   "code": "LEED-SCH-WE-C3",
+   "category": "Water Efficiency",
+   "name": "Cooling Tower and Process Water Use",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-WE-C4",
+   "category": "Water Efficiency",
+   "name": "Water Metering",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-EA-P1",
+   "category": "Energy and Atmosphere",
+   "name": "Fundamental Commissioning and Verification (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-EA-P2",
+   "category": "Energy and Atmosphere",
+   "name": "Minimum Energy Performance (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-EA-P3",
+   "category": "Energy and Atmosphere",
+   "name": "Building-Level Energy Metering (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-EA-P4",
+   "category": "Energy and Atmosphere",
+   "name": "Fundamental Refrigerant Management (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-EA-C1",
+   "category": "Energy and Atmosphere",
+   "name": "Enhanced Commissioning",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "LEED-SCH-EA-C2",
+   "category": "Energy and Atmosphere",
+   "name": "Optimize Energy Performance",
+   "mandatory": false,
+   "max_points": 16
+  },
+  {
+   "code": "LEED-SCH-EA-C3",
+   "category": "Energy and Atmosphere",
+   "name": "Advanced Energy Metering",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-EA-C4",
+   "category": "Energy and Atmosphere",
+   "name": "Grid Harmonization",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-EA-C5",
+   "category": "Energy and Atmosphere",
+   "name": "Renewable Energy",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "LEED-SCH-EA-C6",
+   "category": "Energy and Atmosphere",
+   "name": "Enhanced Refrigerant Management",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-MR-P1",
+   "category": "Materials and Resources",
+   "name": "Storage and Collection of Recyclables (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-MR-P2",
+   "category": "Materials and Resources",
+   "name": "Construction and Demolition Waste Management (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-MR-C1",
+   "category": "Materials and Resources",
+   "name": "Building Life-Cycle Impact Reduction",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "LEED-SCH-MR-C2",
+   "category": "Materials and Resources",
+   "name": "Building Product Disclosure and Optimization - Environmental Product Declarations",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-MR-C3",
+   "category": "Materials and Resources",
+   "name": "Building Product Disclosure and Optimization - Sourcing of Raw Materials",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-MR-C4",
+   "category": "Materials and Resources",
+   "name": "Building Product Disclosure and Optimization - Material Ingredients",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-MR-C5",
+   "category": "Materials and Resources",
+   "name": "Construction and Demolition Waste Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-EQ-P1",
+   "category": "Indoor Environmental Quality",
+   "name": "Minimum Indoor Air Quality Performance (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-EQ-P2",
+   "category": "Indoor Environmental Quality",
+   "name": "Environmental Tobacco Smoke Control (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-EQ-P3",
+   "category": "Indoor Environmental Quality",
+   "name": "Minimum Acoustic Performance (prerequisite)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "LEED-SCH-EQ-C1",
+   "category": "Indoor Environmental Quality",
+   "name": "Enhanced Indoor Air Quality Strategies",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-EQ-C2",
+   "category": "Indoor Environmental Quality",
+   "name": "Low-Emitting Materials",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "LEED-SCH-EQ-C3",
+   "category": "Indoor Environmental Quality",
+   "name": "Construction Indoor Air Quality Management Plan",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-EQ-C4",
+   "category": "Indoor Environmental Quality",
+   "name": "Indoor Air Quality Assessment",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-EQ-C5",
+   "category": "Indoor Environmental Quality",
+   "name": "Thermal Comfort",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-EQ-C6",
+   "category": "Indoor Environmental Quality",
+   "name": "Interior Lighting",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "LEED-SCH-EQ-C7",
+   "category": "Indoor Environmental Quality",
+   "name": "Daylight",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "LEED-SCH-EQ-C8",
+   "category": "Indoor Environmental Quality",
+   "name": "Quality Views",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-EQ-C9",
+   "category": "Indoor Environmental Quality",
+   "name": "Acoustic Performance",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-IN-C1",
+   "category": "Innovation",
+   "name": "Innovation",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "LEED-SCH-IN-C2",
+   "category": "Innovation",
+   "name": "LEED Accredited Professional",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "LEED-SCH-RP-C1",
+   "category": "Regional Priority",
+   "name": "Regional Priority",
+   "mandatory": false,
+   "max_points": 4
+  }
+ ]
+}

@@ -2839,3 +2839,21 @@ def test_assessor_and_reviewer_can_open_portfolio(c):
         h = H(who)
         assert c.get("/dashboard/portfolio", headers=h).status_code == 200, who
         assert c.get("/portfolio/map", headers=h).status_code == 200, who
+
+
+def test_framework_files_internal_consistency():
+    import json, pathlib
+    d = pathlib.Path(__file__).parent.parent / "data" / "frameworks"
+    expect = {"IGBC-HOMES": 100, "IGBC-AFH": 100, "IGBC-RS": 100, "IGBC-HC-NEW": 100, "IGBC-HC-EX": 90, "IGBC-DC-NEW": 100, "IGBC-DC-EX": 100,
+              "IGBC-FACTORY": 100, "IGBC-LAND-S": 90, "IGBC-LAND-L": 100, "IGBC-TOWN": 200, "IGBC-VILLAGE": 98, "IGBC-INT-NEW": 100, "IGBC-INT-EX": 75,
+              "IGBC-LOG-OO-EX": 100, "IGBC-LOG-OO-NEW": 100, "IGBC-LOG-TO-EX": 90, "IGBC-LOG-TO-NEW": 90, "IGBC-LOG-FIT-EX": 75, "IGBC-LOG-FIT-NEW": 75,
+              "IGBC-RESORTS": 100, "IGBC-NZE": 100, "IGBC-NZW-DC": 50, "IGBC-NZW-OP": 50, "IGBC-NZ-WATER": 100}
+    expect.update({f"LEED-BDC-{x}": 110 for x in ("NC", "CS", "SCH", "RET", "DC", "WDC", "HOS", "HC")})
+    seen = {}
+    for f in d.glob("*.json"):
+        fw = json.loads(f.read_text()); seen[fw["code"]] = fw
+        codes = [c["code"] for c in fw["credits"]]; assert len(codes) == len(set(codes)), f.name
+        assert [l["min_points"] for l in fw["levels"]] == sorted(l["min_points"] for l in fw["levels"]), f.name
+    for code, tot in expect.items():
+        pts = sum(c["max_points"] for c in seen[code]["credits"] if not c["name"].startswith("LEED for Neighborhood"))
+        assert pts == tot, (code, pts, tot)

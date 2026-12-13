@@ -188,3 +188,6 @@ Consumption forecasting is **DONE** as a transparent statistical projection (see
 7. Real framework content once the client names the standard.
 
 - UI redesign (dashboard, workflow board, application screen): done; remaining tabs still on the older card styling.
+
+
+**Rating systems loaded (data/frameworks):** GRIHA 2019; ECBC 2017; IGBC New Buildings v4 (owner/tenant), Homes, Affordable Housing, Residential Societies, Healthcare, Data Centers, Factory, Landscape, Townships, Village, Interiors, Logistics, Fit-outs, Resorts, Net Zero Energy / Waste / Water; LEED v4.1 BD+C (NC, CS, Schools, Retail, Data Centers, Warehouses, Hospitality, Healthcare). See BUILD_PLAN.md for known limits.
