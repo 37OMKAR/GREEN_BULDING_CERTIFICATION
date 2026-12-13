@@ -227,3 +227,6 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 
 ## Document extraction (gap 6)
 - `app/extract.py`: text from PDF/DOCX/XLSX/CSV/TXT (size and page limits), plausible-range figure candidates (LPD, SRI, U-value, SHGC, VLT, COP, kW/TR, energy, EUI, PV, water, recycled content, embodied carbon, daylight factor, CO2 ppm), expiry-date candidates after "valid until/expires". `POST /evidence/{id}/extract` (same access rules as the file) returns candidates + credit suggestions; records nothing. UI "Read file" button. No OCR (scans are flagged). Test `test_document_extraction`.
+
+## Predictions (gap 7)
+- `app/forecast.py`: seasonal-naive forecast (same month last year x recent year-on-year trend, clamped 0.5-1.5), back-tested error band, honest confidence ("low" unless 24+ months and error < 15%). `GET /buildings/{bid}/forecast?kind=&horizon=` (1-12 months); Improve-tab chart. Statistical projection, not machine learning; certification-outcome prediction is covered by the existing score/readiness views.

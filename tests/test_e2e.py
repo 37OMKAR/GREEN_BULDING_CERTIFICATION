@@ -2699,3 +2699,22 @@ def test_document_extraction(c):
     assert EX.figures("lpd 900") == []                                   # implausible values are not offered
     import pytest as _p
     with _p.raises(EX.ExtractError): EX.text_of(b"\x89PNG....", "image/png", "scan.png")
+
+def test_consumption_forecast(c):
+    import calendar
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="FC Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json(); bid = b["id"]
+    assert c.get(f"/buildings/{bid}/forecast", headers=o).status_code == 404
+    el = c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity"), headers=o).json()["id"]
+    today = _dt.date.today(); y, m = today.year - 3, today.month; rows = []
+    for i in range(30):
+        last = calendar.monthrange(y, m)[1]
+        rows.append(dict(period_start=f"{y}-{m:02d}-01", period_end=f"{y}-{m:02d}-{last}", value=1000 + 100 * (m % 6) + 5 * i))
+        m += 1
+        if m > 12: m, y = 1, y + 1
+    assert c.post(f"/meters/{el}/readings", json={"readings": rows}, headers=o).status_code == 200
+    r = c.get(f"/buildings/{bid}/forecast?horizon=12", headers=o); assert r.status_code == 200, r.text
+    j = r.json(); assert j["ok"] and len(j["months"]) == 12 and j["trend_ratio"] and j["months"][0]["low"] < j["months"][0]["value"] < j["months"][0]["high"]
+    assert "change_vs_last_12_months_pct" in j and j["unit"]
+    assert c.get(f"/buildings/{bid}/forecast?horizon=13", headers=o).status_code == 422
+    from app.forecast import forecast
+    assert forecast([{"month": "2025-01", "value": 5}] * 5)["ok"] is False

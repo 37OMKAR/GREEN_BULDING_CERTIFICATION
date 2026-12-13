@@ -1700,6 +1700,20 @@ def create_app(db_url=None):
         b = get_b(s, u, bid)
         if not 1 <= months <= 36: raise HTTPException(422, "months must be 1..36")
         sm, _ = consumption(s, b, months); sm["indicators_ready"] = MT.indicators(sm, b.built_up_area) if months == 12 else {}; return sm
+    from . import forecast as FC
+    @app.get("/buildings/{bid}/forecast")
+    def consumption_forecast(bid: int, kind: str = "electricity", horizon: int = 6, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid)
+        if not 1 <= horizon <= 12: raise HTTPException(422, "horizon must be 1..12 months")
+        sm, _ = consumption(s, b, 36); k = sm.get("kinds", {}).get(kind)
+        if not k: raise HTTPException(404, f"no {kind} readings yet")
+        series = k["series"][1:-1]; f = FC.forecast(series, horizon)
+        f.update(kind=kind, unit=k["unit"], history=series[-24:])
+        if f.get("ok") and b.built_up_area and len(series) >= 12:
+            last12 = sum(x["value"] for x in series[-12:]); f["last_12_months"] = round(last12, 1)
+            if horizon == 12 and f["next_total"]: f["change_vs_last_12_months_pct"] = round((f["next_total"] - last12) / last12 * 100, 1)
+        f["note"] = "A projection from your own history, not a promise: it assumes similar use and weather. Treat 'low' confidence as a rough guide."
+        return f
     from . import weather as WX
     _wx_cache = {}
     def wx_daily(lat, lon, start, end):
