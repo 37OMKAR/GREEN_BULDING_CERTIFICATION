@@ -218,3 +218,6 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 - Migration 0034: `custom_roles` + `users.custom_role_id`. Restrict-only design: user keeps base role (so all existing checks, isolation and RLS apply) and the profile removes capabilities (`read_only, submit, claims, evidence, buildings, team, data_feeds, finance, appeals, exports`), enforced centrally in the `user` dependency.
 - `/admin/capabilities`, `/admin/custom-roles` CRUD, `PUT /users/{id}` accepts `custom_role_id` / `clear_custom_role`; admin "Role profiles" card. Test `test_custom_roles_restrict_only`; SQLite 104 passed; PG round trip, check and targeted tests pass.
 - Deliberately not built: profiles that grant extra permissions (would need every one of ~160 role checks refactored).
+
+## MQTT/BACnet adapter (gap 4)
+- `app/protocols.py` (pure parser + batcher), `scripts/mqtt_bridge.py` (broker -> `/ingest/samples`, retry, drops unreadable messages), DEPLOY.md section. Tests: parsing, bad payloads, batching, flush retry, end-to-end landing through ingest. Not tested against a live broker or real BACnet hardware (honest limit).

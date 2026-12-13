@@ -2597,3 +2597,32 @@ def test_custom_roles_restrict_only(c):
     assert c.post("/buildings", json=dict(name="Free", category="commercial", **LL(), built_up_area=1000, floors=2), headers=h).status_code == 200
     assert c.delete(f"/admin/custom-roles/{ro['id']}", headers=a).status_code == 200
     assert len(c.get("/admin/capabilities", headers=a).json()) >= 8
+
+def test_mqtt_adapter_parsing_and_batching():
+    import importlib.util, pathlib
+    from app.protocols import parse_message, Batcher, ProtocolError
+    assert parse_message("gb/main-meter", b"12.5")[0]["value"] == 12.5
+    assert parse_message("gb/floor1/hvac", '{"value": 3, "ts": "2026-01-02T03:04:05Z"}')[0] == {"meter": "hvac", "ts": "2026-01-02T03:04:05", "value": 3.0}
+    assert parse_message("gb/x", '{"v": 1, "t": 1767323045}')[0]["ts"].startswith("2026-01-02")
+    assert len(parse_message("gb/x", '[{"meter":"a","value":1},{"meter":"b","value":2}]')) == 2
+    for bad in (b"", b"abc", b"-1", b"true", b'{"value":"x"}', b'{"value": 1e999}', b"\xff\xfe", b'{"value":1,"ts":"nope"}'):
+        with pytest.raises(ProtocolError): parse_message("gb/x", bad)
+    with pytest.raises(ProtocolError): parse_message("other/x", b"1")
+    t = [0.0]; b = Batcher(max_size=3, max_age=10, clock=lambda: t[0])
+    b.add([{"meter": "a", "ts": "t", "value": 1}]); assert not b.due()
+    t[0] = 11; assert b.due()                                  # age
+    b.take(); b.add([{"meter": "a", "ts": "t", "value": i} for i in range(3)]); assert b.due()   # size
+    # the bridge script's flush keeps a batch when the platform is unavailable
+    spec = importlib.util.spec_from_file_location("bridge", pathlib.Path(__file__).parent.parent / "scripts" / "mqtt_bridge.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    sent = []; assert m.flush(b, lambda x: (sent.append(x), True)[1]) and len(sent) == 1 and not b.items
+    b.add([{"meter": "a", "ts": "t", "value": i} for i in range(3)]); assert not m.flush(b, lambda x: False) and len(b.items) == 3
+
+def test_mqtt_samples_land_via_ingest(c):
+    from app.protocols import parse_message
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="MQ Tower", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json()
+    mid = c.post(f"/buildings/{b['id']}/meters", json=dict(name="main-meter", kind="electricity", unit="kWh"), headers=o)
+    assert mid.status_code == 200, mid.text
+    key = c.post(f"/buildings/{b['id']}/ingest-keys", json={"name": "mqtt"}, headers=o).json()["key"]
+    samples = parse_message("gb/main-meter", '{"value": 4.5, "ts": "2026-03-01T10:00:00Z"}')
+    r = c.post("/ingest/samples", json={"samples": samples}, headers={"X-Ingest-Key": key})
+    assert r.status_code == 200 and r.json()["accepted"] == 1

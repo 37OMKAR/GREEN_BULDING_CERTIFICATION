@@ -43,3 +43,9 @@ Optional map basemap: set `MAP_TILE_URL` (e.g. `https://tiles.example/{z}/{x}/{y
 
 ## Optional assistant
 Set `ASSISTANT_ENABLED=1` and `ANTHROPIC_API_KEY` (as a secret, never in a committed file) to switch on the question box on the Improve tab. `ASSISTANT_MODEL` chooses the model. Building facts (no names of people) are sent to the provider with each question; get your organisation's approval before enabling it. Each question is audit-logged.
+
+
+## MQTT / BACnet feeds
+Run `scripts/mqtt_bridge.py` next to your broker (`pip install paho-mqtt httpx`). Set `PLATFORM_URL`, `INGEST_KEY` (a per-building key from the Meters tab), `MQTT_HOST` (and optionally `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`, `MQTT_TLS=1`, `MQTT_TOPIC`, `BATCH_SIZE`, `BATCH_SECONDS`).
+Publish `gb/<meter name>` with a number, or JSON `{"value": 12.5, "ts": "2026-03-01T10:00:00Z"}`, or a list of those. Readings must be zero or more; the meter must exist in that building.
+BACnet devices are read by a BACnet-to-MQTT gateway (for example a vendor gateway or Node-RED) that publishes each point's present value to the broker; the platform does not speak BACnet itself, and this path has not been tested against real BACnet hardware.
