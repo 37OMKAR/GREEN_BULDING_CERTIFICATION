@@ -242,3 +242,7 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 ## BIM / ERP hooks (gap 10)
 - `app/ifc.py`: dependency-free IFC STEP reader (IFC2X3/IFC4 text): building name, site lat/lon, storeys with elevation, space floor areas (GrossFloorArea/NetFloorArea) via containment/aggregation. `POST /buildings/{bid}/bim/preview` (writes nothing; warns on area overflow and level clashes) and `/bim/apply` (creates floors, never overwrites, respects the built-up area, optional location fill). UI: "Import from IFC model" on the building profile. Test `test_ifc_floor_import` with `tests/sample.ifc`.
 - Not built: IFC geometry/3D viewer, zipped IFC, material/quantity take-off into the embodied-carbon module, ERP connectors (no vendor/system named; use the CSV imports or the ingest API).
+
+## Final verification (end of the "complete it" list)
+- Full PostgreSQL suite under RLS role: **115 passed** (migrations through 0035). SQLite: 113 passed, 2 skipped (PG-only).
+- Fixed a UI bug found by the browser tour (e-mail template card read JSON from an HTML-escaped script tag). Visual check done for Live twin, Air & comfort/tenant portal, Green finance, Admin.

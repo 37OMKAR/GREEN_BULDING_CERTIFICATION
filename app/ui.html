@@ -490,13 +490,12 @@ async function endSess(id){await api('/sessions/'+id,'DELETE');sec()}
 async function logoutAll(){await api('/logout-all','POST');window.tok='';$('out').innerHTML='Signed out everywhere.'}
 const ROLES=['admin','owner','consultant','assessor','reviewer','authority','contractor','facility_manager','regulator','investor'];
 async function mailTplAdm(){const r=await api('/admin/mail-templates');if(!r)return'';
- const by=Object.fromEntries(r.templates.map(x=>[x.kind,x])),kinds=['*',...r.known_kinds];
+ const by=Object.fromEntries(r.templates.map(x=>[x.kind,x]));window.MTD={by,def:r.default};const kinds=['*',...r.known_kinds];
  setTimeout(()=>{if($('mtk'))mailTplPick()},60);return `<h3>E-mail templates</h3><div class=card><small>Wording of the e-mail copy of each notification. Placeholders: ${r.tokens.map(x=>'{'+x+'}').join(' ')}. The body must contain {message}. Kind <b>*</b> is the default for every kind without its own template.</small><br>
  <select id=mtk onchange="mailTplPick()">${kinds.map(k=>`<option ${by[k]?'style="font-weight:bold"':''}>${esc(k)}${by[k]?' (custom)':''}</option>`).join('')}</select>
  <input id=mts placeholder="subject" style="width:90%"><textarea id=mtb rows=5 style="width:90%" placeholder="body"></textarea>
- <button onclick="mailTplSave()">Save template</button> <button onclick="mailTplReset()">Reset to built-in</button></div>
- <script type="application/json" id=mtdata>${esc(JSON.stringify({by,def:r.default}))}<\/script>`}
-function mailTplData(){return JSON.parse($('mtdata').textContent)}
+ <button onclick="mailTplSave()">Save template</button> <button onclick="mailTplReset()">Reset to built-in</button></div>`}
+function mailTplData(){return window.MTD}
 function mailTplKind(){return $('mtk').value.replace(' (custom)','')}
 function mailTplPick(){const d=mailTplData(),x=d.by[mailTplKind()]||d.def;$('mts').value=x.subject;$('mtb').value=x.body}
 async function mailTplSave(){const r=await api('/admin/mail-templates/'+encodeURIComponent(mailTplKind()),'PUT',{subject:$('mts').value,body:$('mtb').value});if(r){alert('Saved');adm()}}
