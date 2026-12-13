@@ -37,13 +37,13 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 |---|---|---|
 | Organisation registration (ORG-001) | PARTIAL | Name and type only. Missing registration details, address, contacts, org document repository |
 | Users and roles (ORG-003) | PARTIAL | Roles: admin, owner, consultant, assessor, reviewer, authority, contractor (site/material/waste evidence, inspections, photos, NC responses), facility_manager (operations data), regulator (read-only across all), investor (read-only on team projects). Missing: custom roles/permission editor |
-| Invite flow (ORG-002) | NOT STARTED | Admin creates users directly with a password; no email invite/accept |
+| Invite flow (ORG-002) | DONE | Admin invites by e-mail (or gets a link when no mail is set up); single-use 72 h link sets the password; forgot/reset password too. Self-service organisation sign-up and SSO not built |
 | Login, signed tokens, hashed passwords | DONE | |
 | Project teams, assignment/reassignment (ORG-004) | DONE | Per-building team of users from any organisation with view / contribute / manage access; enforced in the app and, on PostgreSQL, by row-level security; members can leave; changes audited. Team members do not yet receive org-wide notifications |
 | Tenant isolation (ORG-005) | DONE | App-layer checks plus PostgreSQL row-level security (needs the app to connect as a non-superuser role). SQLite dev mode has app-layer checks only |
 | MFA (ORG-006) | DONE | TOTP + recovery codes, optional enforcement per role |
 | SSO (ORG-007) | NOT STARTED | |
-| In-app notifications (ORG-008) | PARTIAL | Notices for assignment, observations, review, rejection, withdrawal, appeals, SLA, certificates, alerts, reports. No email, no unread badge |
+| In-app notifications (ORG-008) | DONE | Notices for assignment, observations, review, rejection, withdrawal, appeals, SLA, certificates, alerts, reports; e-mail copies with retry, per-user opt-out and muting. No unread badge, no SMS/push |
 | Subscription management | NOT STARTED | |
 | Token revocation, rate limiting | DONE | Server-side sessions, logout/refresh, lockout (DB-backed), per-process request limiter |
 
@@ -158,7 +158,7 @@ Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interva
 | Assessor decisions, observations, closure | DONE | Threaded messages, due dates, reopen |
 | Approval validation, certificate, QR, PDF | DONE | |
 | Public verification, suspend | DONE | |
-| Validity, expiry, reminders, recertification, superseding | DONE | Reminder job not scheduled; no email |
+| Validity, expiry, reminders, recertification, superseding | DONE | Reminders run daily from the built-in scheduler and are e-mailed |
 | Conflict of interest | DONE | Same-organisation block plus per-application assessor declaration required before decisions/observations/recommend; declaring a conflict returns the file to the authority and bars that assessor |
 | Reject / withdraw application | DONE | Reason required; status history kept |
 | Suspend / reinstate / revoke certificate | DONE | History, notices, revoked is terminal; reasons are not shown publicly |
@@ -187,7 +187,7 @@ Document extraction, evidence mapping, gap analysis AI, chatbot, prediction, ima
 | Admin screens (users, orgs, frameworks, templates) | PARTIAL | users, orgs, frameworks, audit done; templates (notification/report) not started |
 | Fees and billing (ADM-006) | NOT STARTED | Open question for client |
 | Retention policy, data export | NOT STARTED | |
-| Integrations (BIM, BMS, ERP, finance, email, weather) | NOT STARTED | |
+| Integrations (BIM, BMS, ERP, finance, email, weather) | PARTIAL | BMS/IoT HTTP ingest and SMTP e-mail done; BIM, ERP, finance, weather, MQTT/BACnet not started |
 | Conflict-of-interest declarations, security monitoring | NOT STARTED | |
 
 ### Commercial and ecosystem extras (blueprint module 18 A-E and section 9)

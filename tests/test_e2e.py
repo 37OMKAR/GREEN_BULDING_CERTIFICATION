@@ -1534,3 +1534,123 @@ def test_project_teams_and_extra_roles(c):
     assert c.get(f"/buildings/{bid}", headers=H("inv@ext")).status_code == 404
     assert c.delete(f"/buildings/{bid}/team/{con}", headers=o).status_code == 200 and c.get(f"/buildings/{bid}", headers=H("contr@ext")).status_code == 404
     assert c.post("/users", json={"email": "x@x", "role": "king", "org_id": ext}, headers=a).status_code == 422
+
+
+# ---- e-mail delivery, invite / reset, scheduler ----
+def sysdb(c):
+    from app.models import set_ctx
+    s = c.app.state.session_factory(); set_ctx(s, "system"); return s
+
+@pytest.fixture
+def mail(monkeypatch):
+    from app import mailer
+    monkeypatch.setenv("MAIL_BACKEND", "memory"); monkeypatch.setenv("PUBLIC_BASE_URL", "https://gb.example")
+    mailer.SENT.clear(); mailer.FAIL_NEXT["n"] = 0
+    yield mailer
+    mailer.SENT.clear(); mailer.FAIL_NEXT["n"] = 0
+
+def test_no_backend_no_mail(c, monkeypatch):
+    monkeypatch.delenv("MAIL_BACKEND", raising=False); monkeypatch.delenv("SMTP_HOST", raising=False)
+    under_review(c, c.vid, "nomail"); a = H("admin@platform")
+    assert c.get("/admin/outbox", headers=a).json()["counts"] == {"queued": 0, "sent": 0, "failed": 0}
+    assert c.post("/admin/outbox/run", headers=a).status_code == 409
+    assert c.post("/admin/email-test", json={}, headers=a).status_code == 409
+
+def test_notification_email_delivery_retry_and_prefs(c, mail):
+    a = H("admin@platform")
+    under_review(c, c.vid, "mail1")                   # assigns asr@cb: one notification, one queued e-mail
+    ob = c.get("/admin/outbox", headers=a).json()
+    assert ob["backend"] == "memory" and ob["counts"]["queued"] >= 1
+    assert any(m["to"] == "asr@cb" and m["kind"] == "assigned" for m in ob["items"])
+    mail.FAIL_NEXT["n"] = 1                           # first delivery fails -> retried later with backoff
+    r = c.post("/admin/outbox/run", headers=a).json()
+    assert r["will_retry"] == 1 and r["sent"] == 0
+    failed = [m for m in c.get("/admin/outbox", headers=a).json()["items"] if m["last_error"]]
+    assert failed and failed[0]["status"] == "queued" and failed[0]["attempts"] == 1
+    import datetime as dt
+    from app.models import EmailOutbox
+    s0 = sysdb(c); s0.execute(EmailOutbox.__table__.update().values(next_attempt=dt.datetime(2000, 1, 1))); s0.commit(); s0.close()
+    assert c.post("/admin/outbox/run", headers=a).json()["sent"] == 1
+    assert mail.SENT and "gb.example/ui" in mail.SENT[0]["body"]
+    # a non-admin cannot see or run the outbox
+    assert c.get("/admin/outbox", headers=H("own@abc")).status_code == 403
+    # preferences: muting a kind and the master switch stop new e-mails, in-app notifications continue
+    asr = H("asr@cb"); before = len(c.get("/admin/outbox", headers=a).json()["items"])
+    assert c.put("/me/notification-preferences", json={"email_notifications": True, "muted": ["assigned"]}, headers=asr).status_code == 200
+    under_review(c, c.vid, "mail2")
+    assert len(c.get("/admin/outbox", headers=a).json()["items"]) == before
+    assert any(n["kind"] == "assigned" for n in c.get("/notifications", headers=asr).json())
+    assert c.get("/me/notification-preferences", headers=asr).json()["muted"] == ["assigned"]
+
+def test_email_gives_up_after_five_tries_and_can_be_retried(c, mail):
+    import datetime as dt
+    from app.models import EmailOutbox
+    a = H("admin@platform"); under_review(c, c.vid, "mail3"); mail.FAIL_NEXT["n"] = 1000
+    def rewind():
+        s = sysdb(c); s.execute(EmailOutbox.__table__.update().where(EmailOutbox.status == "queued").values(next_attempt=dt.datetime(2000, 1, 1))); s.commit(); s.close()
+    r = c.post("/admin/outbox/run", headers=a).json(); assert r["sent"] == 0 and r["will_retry"] >= 1
+    assert c.post("/admin/outbox/run", headers=a).json() == {"sent": 0, "failed": 0, "will_retry": 0}      # back-off: not due yet
+    for _ in range(4): rewind(); c.post("/admin/outbox/run", headers=a)
+    ob = c.get("/admin/outbox", headers=a).json(); assert ob["counts"]["failed"] >= 1 and ob["counts"]["queued"] == 0
+    bad = [m for m in ob["items"] if m["status"] == "failed"][0]; assert bad["attempts"] == 5 and "simulated" in bad["last_error"]
+    mail.FAIL_NEXT["n"] = 0
+    assert c.post(f"/admin/outbox/{bad['id']}/retry", headers=a).status_code == 200
+    assert c.post(f"/admin/outbox/{bad['id']}/retry", headers=a).status_code == 409
+    c.post("/admin/outbox/run", headers=a); assert mail.SENT
+
+def test_invite_and_reset_links(c, mail):
+    a = H("admin@platform"); oid = c.get("/orgs", headers=a).json()[0]["id"]
+    uid = c.post("/users", json={"email": "newbie@x.org", "role": "owner", "org_id": oid}, headers=a).json()["id"]
+    assert c.post(f"/users/{uid}/invite", headers=H("own@abc")).status_code == 403
+    r = c.post(f"/users/{uid}/invite", headers=a).json(); assert r == {"emailed": True}
+    c.post("/admin/outbox/run", headers=a)
+    msg = [m for m in mail.SENT if m["to"] == "newbie@x.org"][-1]; tok = msg["body"].split("#invite=")[1].split()[0]
+    assert c.post("/invite/accept", json={"token": tok, "password": "short"}).status_code == 422
+    assert c.post("/invite/accept", json={"token": "bogus", "password": "a-long-password-1"}).status_code == 400
+    assert c.post("/invite/accept", json={"token": tok, "password": "a-long-password-1"}).status_code == 200
+    assert c.post("/invite/accept", json={"token": tok, "password": "a-long-password-2"}).status_code == 400   # single use
+    t1 = sign_in(c, "newbie@x.org", "a-long-password-1")["token"]
+    # forgot -> reset; unknown address looks identical; sessions end after the reset
+    f1 = c.post("/password/forgot", json={"email": "newbie@x.org"}); f2 = c.post("/password/forgot", json={"email": "nobody@x.org"})
+    assert f1.status_code == f2.status_code == 200 and f1.json() == f2.json()
+    c.post("/admin/outbox/run", headers=a)
+    rt = [m for m in mail.SENT if m["to"] == "newbie@x.org" and "#reset=" in m["body"]][-1]["body"].split("#reset=")[1].split()[0]
+    assert c.post("/password/reset", json={"token": rt, "password": "brand-new-password-3"}).status_code == 200
+    assert c.get("/notifications", headers=B(t1)).status_code == 401
+    assert c.post("/login", json={"email": "newbie@x.org", "password": "a-long-password-1"}).status_code == 401
+    sign_in(c, "newbie@x.org", "brand-new-password-3")
+    assert c.post("/password/reset", json={"token": rt, "password": "brand-new-password-4"}).status_code == 400
+    for _ in range(4): c.post("/password/forgot", json={"email": "newbie@x.org"})       # at most 3 reset links per hour
+    n = sum(1 for m in c.get("/admin/outbox", headers=a).json()["items"] if m["kind"] == "reset" and m["to"] == "newbie@x.org"); assert n <= 3
+
+def test_invite_without_mail_returns_link(c, monkeypatch):
+    monkeypatch.delenv("MAIL_BACKEND", raising=False); monkeypatch.delenv("SMTP_HOST", raising=False)
+    a = H("admin@platform"); oid = c.get("/orgs", headers=a).json()[0]["id"]
+    uid = c.post("/users", json={"email": "manual@x.org", "role": "owner", "org_id": oid}, headers=a).json()["id"]
+    r = c.post(f"/users/{uid}/invite", headers=a).json(); assert r["emailed"] is False and "#invite=" in r["link"]
+    assert c.post("/password/forgot", json={"email": "manual@x.org"}).status_code == 200   # silently nothing without mail
+
+def test_scheduler_runs_each_due_job_once(c, mail):
+    a = H("admin@platform"); under_review(c, c.vid, "sch")
+    st = c.get("/admin/scheduler", headers=a).json(); assert {j["name"] for j in st["jobs"]} == {"outbox", "alerts", "reminders", "sla", "monthly", "cleanup"}
+    r1 = c.post("/admin/scheduler/run", json={}, headers=a).json()["results"]
+    assert all(x["ran"] and x["status"] == "ok" for x in r1), r1
+    assert mail.SENT                                                    # the outbox job delivered the queued mail
+    r2 = c.post("/admin/scheduler/run", json={}, headers=a).json()["results"]
+    assert not any(x["ran"] for x in r2)                                # nothing is due again yet
+    r3 = c.post("/admin/scheduler/run", json={"job": "cleanup"}, headers=a).json()["results"]
+    assert [x["job"] for x in r3 if x["ran"]] == ["cleanup"]            # a named job can be forced
+    jobs = {j["name"]: j for j in c.get("/admin/scheduler", headers=a).json()["jobs"]}
+    assert jobs["sla"]["last_status"] == "ok" and jobs["sla"]["last_finished"]
+    assert c.post("/admin/scheduler/run", json={"job": "nope"}, headers=a).status_code == 422
+    assert c.get("/admin/scheduler", headers=H("own@abc")).status_code == 403
+
+def test_scheduler_lease_blocks_second_worker(c, mail):
+    import datetime as dt
+    from app.models import JobRun
+    a = H("admin@platform"); c.post("/admin/scheduler/run", json={}, headers=a)
+    s = sysdb(c); s.query(JobRun).filter_by(name="outbox").update({"locked_until": dt.datetime.utcnow() + dt.timedelta(minutes=5), "next_due": dt.datetime(2000, 1, 1)}); s.commit(); s.close()
+    r = c.post("/admin/scheduler/run", json={"job": "outbox"}, headers=a).json()["results"]
+    assert r == [{"job": "outbox", "ran": False}]            # another worker holds the lease: not run, even when forced
+    s = sysdb(c); s.query(JobRun).filter_by(name="outbox").update({"locked_until": dt.datetime.utcnow() - dt.timedelta(minutes=1)}); s.commit(); s.close()
+    assert c.post("/admin/scheduler/run", json={"job": "outbox"}, headers=a).json()["results"][0]["ran"]   # an expired lease is taken over

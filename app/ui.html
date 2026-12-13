@@ -12,7 +12,7 @@ input,select,textarea{padding:7px;border:1px solid #bbb;border-radius:6px;margin
 small{color:#666}.tag{background:#e0efe7;border-radius:10px;padding:2px 8px;font-size:12px}.warn{background:#fff3cd}
 .high,.very_high{background:#f8d7da}.moderate{background:#fff3cd}.low{background:#d9f0e0}label{display:block;margin-top:6px;font-size:13px;color:#444}
 </style></head><body>
-<header><b>GreenBuild</b><input id="u" placeholder="email" value="admin@platform"><input id="pw" type="password" placeholder="password"><button onclick="login()">Sign in</button></header>
+<header><b>GreenBuild</b><input id="u" placeholder="email" value="admin@platform"><input id="pw" type="password" placeholder="password"><button onclick="login()">Sign in</button> <a href="#" onclick="forgot();return false" style="color:#fff;font-size:12px">Forgot password?</a></header>
 <nav id="nav"></nav><main><div id="out">Sign in to start.</div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -208,10 +208,18 @@ async function pdf(n){const r=await fetch('/certificates/'+encodeURIComponent(n)
  if(!r.ok)return alert('Download failed');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank')}
 async function note(){const ns=await api('/notifications')||[];
  $('out').innerHTML='<h3>Notifications</h3>'+(ns.length?ns.map(n=>`<div class="card ${n.read?'':'warn'}">${esc(n.message)}<br><small>${esc(n.kind)} · ${esc(n.created)}</small> ${n.read?'':`<button onclick="mark(${n.id})">Mark read</button>`}</div>`).join(''):'<div class=card>No notifications.</div>')}
-async function sec(){const m=await api('/me'),ss=await api('/sessions')||[];if(!m)return;
+async function sec(){const m=await api('/me'),ss=await api('/sessions')||[],pf=await api('/me/notification-preferences')||{};if(!m)return;
  $('out').innerHTML=`<h3>Security</h3><div class=card><b>Two-factor authentication:</b> ${m.mfa_enabled?'ON ('+m.recovery_codes_left+' recovery codes left) <button onclick="mfaOff()">Turn off</button>':'OFF <button onclick="mfaOn()">Set up</button>'}<div id=mfabox></div></div>
  <div class=card><b>Change password</b><br><input id=pw0 type=password placeholder="current"><input id=pw1 type=password placeholder="new (min 10 chars)"><button onclick="chpw()">Change</button></div>
+ <div class=card><b>E-mail notifications</b> ${pf.email_available?'':'<small>(the administrator has not set up e-mail yet; in-app notifications still work)</small>'}<br>
+  <label><input type=checkbox id=pfon ${pf.email_notifications!==false?'checked':''}> Send me notifications by e-mail</label><br><small>Do not e-mail me about (comma-separated kinds, e.g. sla_overdue, ops_report):</small><br><input id=pfmute style="width:70%" value="${esc((pf.muted||[]).join(', '))}"> <button onclick="savePrefs()">Save</button></div>
  <div class=card><b>Active sessions</b> <button onclick="logoutAll()">Sign out everywhere</button>${ss.map(x=>`<div><small>${esc(x.ip)} · ${esc(x.user_agent).slice(0,50)} · last seen ${esc(x.last_seen)} ${x.current?'(this device)':`<button onclick="endSess(${x.id})">End</button>`}</small></div>`).join('')}</div>`}
+async function savePrefs(){const muted=$('pfmute').value.split(',').map(x=>x.trim()).filter(Boolean);if(await api('/me/notification-preferences','PUT',{email_notifications:$('pfon').checked,muted}))alert('Saved')}
+async function forgot(){const email=prompt('Your account e-mail');if(!email)return;const r=await api('/password/forgot','POST',{email});if(r)alert(r.message)}
+async function linkFlow(){const h=location.hash;let m=h.match(/^#(invite|reset)=(.+)$/);if(!m)return;const kind=m[1],token=m[2];history.replaceState(null,'',location.pathname);
+ const pw=prompt(kind=='invite'?'Welcome! Choose a password (min 10 characters):':'Choose a new password (min 10 characters):');if(!pw)return;
+ const r=await api(kind=='invite'?'/invite/accept':'/password/reset','POST',{token,password:pw});if(r){$('u').value=r.email;alert('Password set. Sign in with your e-mail and the new password.')}}
+linkFlow();
 async function mfaOn(){const r=await api('/mfa/setup','POST');if(!r)return;$('mfabox').innerHTML=`<p>Add this key to your authenticator app (Google Authenticator, Authy, 1Password…):</p><code>${esc(r.secret)}</code><p><small>${esc(r.otpauth_uri)}</small></p><input id=mfacode placeholder="6-digit code"><button onclick="mfaConfirm()">Confirm</button>`}
 async function mfaConfirm(){const r=await api('/mfa/enable','POST',{code:$('mfacode').value});if(!r)return;alert('Save these recovery codes now; they are shown only once:\n\n'+r.recovery_codes.join('\n'));sec()}
 async function mfaOff(){const password=prompt('Password');const code=prompt('Authenticator or recovery code');if(!password||!code)return;if(await api('/mfa/disable','POST',{password,code}))sec()}
@@ -219,17 +227,27 @@ async function chpw(){const r=await api('/password','POST',{current:$('pw0').val
 async function endSess(id){await api('/sessions/'+id,'DELETE');sec()}
 async function logoutAll(){await api('/logout-all','POST');window.tok='';$('out').innerHTML='Signed out everywhere.'}
 const ROLES=['admin','owner','consultant','assessor','reviewer','authority','contractor','facility_manager','regulator','investor'];
-async function adm(){const [os,us,fs,au]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30')]);if(!os)return;
+async function adm(){const [os,us,fs,au,ob,sc]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30'),api('/admin/outbox?limit=15'),api('/admin/scheduler')]);if(!os)return;
  const ro=r=>ROLES.map(x=>`<option ${x==r?'selected':''}>${x}</option>`).join(''),oo=v=>os.map(o=>`<option value=${o.id} ${o.id==v?'selected':''}>${esc(o.name)}</option>`).join('');
  $('out').innerHTML=`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}
  <div class=card><input id=on placeholder="new organisation name"><select id=ot><option>developer</option><option>consultancy</option><option>authority</option></select><button onclick="addOrg()">Add organisation</button></div>
  <h3>Users</h3>${us.map(x=>`<div class=card ${x.active?'':'style="opacity:.55"'}><b>${esc(x.email)}</b> ${x.mfa?'<span class=tag>MFA</span>':''}${x.active?'':' <span class=tag>disabled</span>'}<br>
   <select id=r${x.id}>${ro(x.role)}</select><select id=o${x.id}>${oo(x.org_id)}</select><button onclick="saveUser(${x.id})">Save</button>
-  <button onclick="resetPw(${x.id})">Reset password</button> <button onclick="userAct(${x.id},'${x.active?'disable':'enable'}')">${x.active?'Disable':'Enable'}</button>${x.mfa?` <button onclick="userAct(${x.id},'mfa-reset')">Reset MFA</button>`:''}</div>`).join('')}
+  <button onclick="resetPw(${x.id})">Reset password</button> <button onclick="invite(${x.id})">Send invite</button> <button onclick="userAct(${x.id},'${x.active?'disable':'enable'}')">${x.active?'Disable':'Enable'}</button>${x.mfa?` <button onclick="userAct(${x.id},'mfa-reset')">Reset MFA</button>`:''}</div>`).join('')}
  <div class=card><input id=ne placeholder="email"><select id=nr>${ro('owner')}</select><select id=no>${oo()}</select><input id=np type=password placeholder="password (min 10)"><button onclick="addUser()">Add user</button></div>
  <h3>Frameworks</h3>${fs.map(f=>`<div class=card><b>${esc(f.name)}</b> <span class=tag>${esc(f.code)}</span>${f.versions.map(v=>`<div><small>v${esc(v.version)} · ${v.credits} credits · ${v.published?'published':`draft <button onclick="pubFw(${v.id})">Publish</button>`}</small></div>`).join('')}</div>`).join('')}
  <div class=card><b>New framework version (JSON)</b><textarea id=fwj rows=6 style="width:100%" placeholder='{"code":"X","name":"X","version":"1","building_types":["commercial"],"levels":[...],"credits":[...]}'></textarea><button onclick="addFw()">Create draft</button></div>
+ <h3>E-mail and scheduler</h3><div class=card><b>E-mail:</b> backend <span class=tag>${esc(ob?ob.backend:'?')}</span> ${ob?Object.entries(ob.counts).map(([k,v])=>`<span class=tag>${k}: ${v}</span>`).join(' '):''}
+  <button onclick="mailRun()">Deliver now</button> <button onclick="mailTest()">Send test to me</button>
+  ${ob?ob.items.map(m=>`<div><small>#${m.id} ${esc(m.status)} → ${esc(m.to)} · ${esc(m.subject)} ${m.last_error?'· '+esc(m.last_error):''} ${m.status=='failed'?`<button onclick="mailRetry(${m.id})">Retry</button>`:''}</small></div>`).join(''):''}</div>
+  <div class=card><b>Scheduler</b> ${sc&&sc.running_in_this_process?'<span class=tag>running</span>':'<span class=tag>not running here (set SCHEDULER=1)</span>'} <button onclick="schedRun('')">Run due jobs now</button>
+  ${sc?sc.jobs.map(j=>`<div><small>${esc(j.name)} · every ${j.every_seconds}s · last ${esc(j.last_status||'never')} ${esc((j.last_finished||'').slice(0,19))} · next ${esc(String(j.next_due).slice(0,19))} <button onclick="schedRun('${j.name}')">Run</button></small></div>`).join(''):''}</div>
  <h3>Recent audit</h3><div class=card><small>${au.map(a=>`${esc(a.at.slice(0,19))} ${esc(a.actor)} ${esc(a.action)} ${esc(a.entity)}`).join('<br>')}</small></div>`}
+async function invite(id){const r=await api('/users/'+id+'/invite','POST');if(!r)return;alert(r.emailed?'Invitation e-mailed.':'No e-mail is set up. Give this link to the user:\n\n'+location.origin+r.link.replace(/^https?:\/\/[^/]*/,''))}
+async function mailRun(){const r=await api('/admin/outbox/run','POST');if(r){alert(JSON.stringify(r));adm()}}
+async function mailTest(){const r=await api('/admin/email-test','POST',{});if(r)alert('Sent to '+r.sent_to)}
+async function mailRetry(id){if(await api('/admin/outbox/'+id+'/retry','POST'))adm()}
+async function schedRun(job){const r=await api('/admin/scheduler/run','POST',job?{job}:{});if(r){alert(r.results.map(x=>x.job+': '+(x.ran?x.status:'not due')).join('\n'));adm()}}
 async function addOrg(){if(await api('/orgs','POST',{name:$('on').value,type:$('ot').value}))adm()}
 async function addUser(){if(await api('/users','POST',{email:$('ne').value,role:$('nr').value,org_id:+$('no').value,password:$('np').value||null}))adm()}
 async function saveUser(id){if(await api('/users/'+id,'PUT',{role:$('r'+id).value,org_id:+$('o'+id).value}))adm()}

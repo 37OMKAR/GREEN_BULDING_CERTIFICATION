@@ -10,7 +10,7 @@ import os, re
 
 def create_app(db_url=None):
     app = FastAPI(title="Green Building Certification Platform")
-    S = make_session(db_url)
+    S = make_session(db_url); app.state.session_factory = S
 
     # coarse per-client request limiter (in-process, so per worker; login lockout below is database-backed and shared)
     import collections, time as _time
@@ -895,8 +895,9 @@ def create_app(db_url=None):
         try:
             with s.begin_nested():
                 s.add(Notification(user_id=user_id, kind=kind, message=message, ref=ref, dedupe=dedupe)); s.flush()
-            return True
         except IntegrityError: return False
+        queue_mail(s, user_id, kind, message, dedupe)
+        return True
     # ---- appeals and reassessment (WFL-008) ----
     APPEAL_DAYS = int(os.environ.get("APPEAL_WINDOW_DAYS", "30"))
     class AppealIn(BaseModel): reason: str
@@ -960,10 +961,9 @@ def create_app(db_url=None):
     @app.get("/sla")
     def sla(overdue_only: bool = False, u=Depends(user), s=Depends(db)):
         rows = sla_rows(s, u); return [r for r in rows if r["overdue"]] if overdue_only else rows
-    @app.post("/admin/run-sla")
-    def run_sla(u=Depends(user), s=Depends(db)):
-        """Cron sweep: nudges whoever an overdue application is waiting on, once per status entry."""
-        need(u, "admin"); n = 0
+    def job_sla(s, u):
+        """Nudges whoever an overdue application is waiting on, once per status entry."""
+        n = 0
         for r in sla_rows(s, u):
             if not r["overdue"]: continue
             a = s.get(Application, r["application_id"]); b = s.get(Building, a.building_id); who = r["waiting_on"]
@@ -971,11 +971,10 @@ def create_app(db_url=None):
             for t_ in [x for x in targets if x]:
                 if notify(s, t_, "sla_overdue", f"Application #{a.id} ({b.name}) has been '{a.status}' for {r['days_in_status']} days (target {r['sla_days']}).", f"app:{a.id}", f"sla:{a.id}:{a.status}:{r['since']}:{t_}"): n += 1
         log(s, u.email, "sla.run", "system", {"notified": n}); s.commit(); return {"notified": n}
-    @app.post("/admin/run-reminders")
-    def run_reminders(today: str | None = None, u=Depends(user), s=Depends(db)):
-        need(u, "admin")
-        try: day = dt.date.fromisoformat(today) if today else dt.date.today()
-        except ValueError: raise HTTPException(422, "today must be YYYY-MM-DD")
+    @app.post("/admin/run-sla")
+    def run_sla(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); return job_sla(s, u)
+    def job_reminders(s, u, day):
         created = 0
         for c in s.query(Certificate).filter(Certificate.status == "Active", Certificate.valid_until.isnot(None)):
             left = (dt.date.fromisoformat(c.valid_until) - day).days
@@ -989,6 +988,12 @@ def create_app(db_url=None):
             for usr in s.query(User).filter(User.org_id == b.org_id, User.role.in_(("owner", "consultant"))):
                 if notify(s, usr.id, kind, text, c.number, f"{c.number}:{stage}:{usr.id}"): created += 1
         log(s, u.email, "reminders.run", "system", {"day": day.isoformat(), "created": created}); s.commit(); return {"created": created}
+    @app.post("/admin/run-reminders")
+    def run_reminders(today: str | None = None, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        try: day = dt.date.fromisoformat(today) if today else dt.date.today()
+        except ValueError: raise HTTPException(422, "today must be YYYY-MM-DD")
+        return job_reminders(s, u, day)
     @app.get("/notifications")
     def my_notes(u=Depends(user), s=Depends(db)):
         return [{"id": n.id, "kind": n.kind, "message": n.message, "ref": n.ref, "read": n.read, "created": str(n.created)}
@@ -1282,13 +1287,15 @@ def create_app(db_url=None):
         need(u, *OPS); a = s.get(Alert, aid)
         if not a: raise HTTPException(404, "not found")
         get_b(s, u, a.building_id); a.status = "resolved"; log(s, u.email, "alert.resolve", f"building:{a.building_id}", {"alert": aid}); s.commit(); return {"ok": True}
+    def job_alerts(s, nw=None):
+        n = sum(evaluate_alerts(s, bid, nw) for (bid,) in s.query(AlertRule.building_id).filter_by(active=True).distinct().all()); s.commit(); return {"alerts_raised": n}
     @app.post("/admin/run-alerts")
     def run_alerts(now_utc: str | None = None, u=Depends(user), s=Depends(db)):
         """Cron-style sweep (e.g. every 15 minutes): catches silent meters, which no incoming request would reveal."""
         need(u, "admin")
         try: nw = dt.datetime.fromisoformat(now_utc) if now_utc else None
         except ValueError: raise HTTPException(422, "now_utc must be ISO 8601")
-        n = sum(evaluate_alerts(s, bid, nw) for (bid,) in s.query(AlertRule.building_id).filter_by(active=True).distinct().all()); s.commit(); return {"alerts_raised": n}
+        return job_alerts(s, nw)
     # ---- IEQ sensors ----
     from . import ieq as IQ
     class SensorIn(BaseModel): name: str; kind: str; zone: str | None = None; floor: int | None = None
@@ -1536,10 +1543,8 @@ def create_app(db_url=None):
         r = s.get(OpsReport, rid)
         if not r: raise HTTPException(404, "not found")
         get_b(s, u, r.building_id); return r.data
-    @app.post("/admin/run-monthly-reports")
-    def run_monthly_reports(month: str | None = None, u=Depends(user), s=Depends(db)):
-        """Run on the 1st-2nd of each month (cron). Idempotent: a building's month is snapshotted once and never overwritten."""
-        need(u, "admin")
+    def job_monthly(s, u, month=None):
+        """Idempotent: a building's month is snapshotted once and never overwritten."""
         if not month: t0 = MT.utcnow().date().replace(day=1) - dt.timedelta(days=1); month = f"{t0.year}-{t0.month:02d}"
         check_month(month); made = 0
         for (bid,) in s.query(Meter.building_id).distinct().all():
@@ -1553,6 +1558,10 @@ def create_app(db_url=None):
             made += 1
             for x in org_users(s, b.org_id): notify(s, x.id, "ops_report", f"Operations report for {b.name}, {month} is ready.", f"building:{bid}", f"opsreport:{bid}:{month}:{x.id}")
         log(s, u.email, "ops_reports.run", f"month:{month}", {"created": made}); s.commit(); return {"month": month, "created": made}
+    @app.post("/admin/run-monthly-reports")
+    def run_monthly_reports(month: str | None = None, u=Depends(user), s=Depends(db)):
+        """Run on the 1st-2nd of each month (cron). Idempotent: a building's month is snapshotted once and never overwritten."""
+        need(u, "admin"); return job_monthly(s, u, month)
     # ---- calculators (Phase 2) ----
     from . import calculators as C
     class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""
@@ -1829,6 +1838,192 @@ def create_app(db_url=None):
              "mandatory": cr[x.credit_id].mandatory, "max": cr[x.credit_id].max_points,
              "claimed": x.claimed_points, "awarded": x.awarded_points, "decision": x.decision} for x in a.assessments],
             "observations": [{"id": o.id, "issue": o.issue, "status": o.status} for o in s.query(Observation).filter_by(application_id=aid)]}
+    # ---- e-mail delivery, invite / reset links, scheduler ----
+    from . import mailer
+    import secrets, types, threading
+    def nn(): return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)      # naive UTC for scheduler / outbox timestamps
+    def base_url(): return os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+    def kind_label(k): return (k or "notification").replace("_", " ").capitalize()
+    def queue_mail(s, user_id, kind, message, dedupe):
+        """Queue an e-mail copy of a notification (nothing happens unless a mail backend is configured). Honours the recipient's preferences."""
+        if not mailer.enabled(): return
+        from sqlalchemy.exc import IntegrityError
+        info = as_system(s, lambda: (lambda x: None if not x else (x.email, x.is_active, x.email_notifications, list(x.email_muted or [])))(s.get(User, user_id)))
+        if not info or not info[1] or info[2] is False or kind in info[3]: return
+        link = f"{base_url()}/ui" if base_url() else "the platform"
+        try:
+            with s.begin_nested():
+                s.add(EmailOutbox(user_id=user_id, to_email=info[0], subject=f"[Green Building] {kind_label(kind)}", kind=kind, status="queued", attempts=0, next_attempt=nn(), created=nn(),
+                                  body=f"{message}\n\nOpen {link} to respond.\n\nYou can switch these e-mails off in the Security tab.", dedupe=f"n:{dedupe}" if dedupe else None)); s.flush()
+        except IntegrityError: pass
+    def enqueue_direct(s, user, kind, subject, body):
+        """Account e-mails (invites, resets): not subject to notification preferences."""
+        s.add(EmailOutbox(user_id=user.id, to_email=user.email, subject=subject, body=body, kind=kind, status="queued", attempts=0, next_attempt=nn(), created=nn())); s.flush()
+    MAX_MAIL_TRIES = 5
+    def deliver_outbox(s, limit=50):
+        sent = failed = retry = 0
+        rows = s.query(EmailOutbox).filter(EmailOutbox.status == "queued", EmailOutbox.next_attempt <= nn()).order_by(EmailOutbox.id).limit(limit).all()
+        for m in rows:
+            m.attempts = (m.attempts or 0) + 1
+            try: mailer.send(m.to_email, m.subject, m.body); m.status = "sent"; m.sent_at = nn(); m.last_error = None; sent += 1
+            except (mailer.MailError, ValueError) as e:
+                m.last_error = str(e)[:300]
+                if m.attempts >= MAX_MAIL_TRIES: m.status = "failed"; failed += 1
+                else: m.next_attempt = nn() + dt.timedelta(minutes=2 ** m.attempts); retry += 1
+            s.commit()
+        return {"sent": sent, "failed": failed, "will_retry": retry}
+    @app.get("/admin/outbox")
+    def outbox(status: str | None = None, limit: int = 100, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); q = s.query(EmailOutbox)
+        if status: q = q.filter_by(status=status)
+        counts = {k: s.query(EmailOutbox).filter_by(status=k).count() for k in ("queued", "sent", "failed")}
+        return {"backend": mailer.backend() or "none", "counts": counts, "items": [
+            {"id": m.id, "to": m.to_email, "subject": m.subject, "kind": m.kind, "status": m.status, "attempts": m.attempts, "last_error": m.last_error, "created": str(m.created), "sent_at": str(m.sent_at) if m.sent_at else None}
+            for m in q.order_by(EmailOutbox.id.desc()).limit(min(max(limit, 1), 500))]}
+    @app.post("/admin/outbox/run")
+    def outbox_run(u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        if not mailer.enabled(): raise HTTPException(409, "no mail backend is configured (set SMTP_HOST or MAIL_BACKEND)")
+        return deliver_outbox(s)
+    @app.post("/admin/outbox/{mid}/retry")
+    def outbox_retry(mid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); m = s.get(EmailOutbox, mid)
+        if not m: raise HTTPException(404, "not found")
+        if m.status != "failed": raise HTTPException(409, "only failed messages can be retried")
+        m.status, m.attempts, m.next_attempt = "queued", 0, nn(); log(s, u.email, "outbox.retry", f"mail:{mid}"); s.commit(); return {"ok": True}
+    class TestMailIn(BaseModel): to: str | None = None
+    @app.post("/admin/email-test")
+    def email_test(i: TestMailIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        if not mailer.enabled(): raise HTTPException(409, "no mail backend is configured (set SMTP_HOST or MAIL_BACKEND)")
+        to = (i.to or u.email).strip()
+        try: mailer.send(to, "[Green Building] Test e-mail", "If you can read this, outgoing e-mail works.")
+        except (mailer.MailError, ValueError) as e: raise HTTPException(502, f"delivery failed: {e}")
+        log(s, u.email, "email.test", "system"); s.commit(); return {"sent_to": to}
+    class PrefIn(BaseModel): email_notifications: bool = True; muted: list[str] = []
+    @app.get("/me/notification-preferences")
+    def get_prefs(u=Depends(user)):
+        return {"email_notifications": u.email_notifications is not False, "muted": list(u.email_muted or []), "email_available": mailer.enabled()}
+    @app.put("/me/notification-preferences")
+    def set_prefs(i: PrefIn, u=Depends(user), s=Depends(db)):
+        if len(i.muted) > 50 or any(len(k) > 60 for k in i.muted): raise HTTPException(422, "too many or too long kinds")
+        u.email_notifications = i.email_notifications; u.email_muted = sorted(set(i.muted)); log(s, u.email, "notification.prefs", f"user:{u.id}"); s.commit()
+        return {"email_notifications": u.email_notifications, "muted": u.email_muted}
+    # invite and password-reset links: single use, expiring, only the hash is stored
+    def th(raw): return hashlib.sha256(raw.encode()).hexdigest()
+    def issue_token(s, usr, kind, hours):
+        s.query(AuthToken).filter(AuthToken.user_id == usr.id, AuthToken.kind == kind, AuthToken.used_at.is_(None)).update({"used_at": nn()})
+        raw = secrets.token_urlsafe(32)
+        s.add(AuthToken(user_id=usr.id, kind=kind, token_hash=th(raw), expires=nn() + dt.timedelta(hours=hours), created=nn())); s.flush(); return raw
+    @app.post("/users/{uid}/invite")
+    def invite_user(uid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(User, uid)
+        if not x: raise HTTPException(404, "not found")
+        if not x.is_active: raise HTTPException(409, "user is disabled")
+        raw = issue_token(s, x, "invite", 72); link = f"{base_url()}/ui#invite={raw}"
+        log(s, u.email, "user.invite", f"user:{uid}")
+        if mailer.enabled():
+            enqueue_direct(s, x, "invite", "[Green Building] You have been invited", f"You have been invited to the Green Building Certification Platform.\n\nChoose your password here (valid 72 hours, single use):\n{link}\n")
+            s.commit(); return {"emailed": True}
+        s.commit(); return {"emailed": False, "link": link, "note": "no mail backend is configured: pass this link to the user yourself"}
+    class TokenPw(BaseModel): token: str; password: str
+    def consume_token(s, kind, i):
+        set_ctx(s, "auth"); minlen = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
+        t = s.query(AuthToken).filter_by(token_hash=th(i.token or ""), kind=kind).first()
+        if not t or t.used_at is not None or t.expires < nn(): raise HTTPException(400, "this link is invalid or has expired")
+        if len(i.password) < minlen: raise HTTPException(422, f"password must be at least {minlen} characters")
+        x = s.get(User, t.user_id)
+        if not x or not x.is_active: raise HTTPException(400, "this link is invalid or has expired")
+        x.password_hash = hash_pw(i.password); x.password_changed_at = now(); t.used_at = nn()
+        s.query(AuthToken).filter(AuthToken.user_id == x.id, AuthToken.used_at.is_(None)).update({"used_at": nn()})
+        n = s.query(AuthSession).filter(AuthSession.user_id == x.id, AuthSession.revoked == False).update({"revoked": True})
+        log(s, x.email, f"password.{kind}", f"user:{x.id}", {"sessions_revoked": n}); s.commit(); return {"ok": True, "email": x.email}
+    @app.post("/invite/accept")
+    def invite_accept(i: TokenPw, s=Depends(db)): return consume_token(s, "invite", i)
+    @app.post("/password/reset")
+    def password_reset(i: TokenPw, s=Depends(db)): return consume_token(s, "reset", i)
+    class ForgotIn(BaseModel): email: str
+    @app.post("/password/forgot")
+    def password_forgot(i: ForgotIn, req: Request, s=Depends(db)):
+        """Always answers the same, so it cannot be used to find out who has an account. A user gets at most 3 links an hour."""
+        set_ctx(s, "auth"); generic = {"ok": True, "message": "If that address has an account and e-mail is set up, a reset link is on its way."}
+        if not mailer.enabled(): return generic
+        x = s.query(User).filter_by(email=(i.email or "").strip()).first()
+        if not x or not x.is_active: return generic
+        if s.query(AuthToken).filter(AuthToken.user_id == x.id, AuthToken.kind == "reset", AuthToken.created > nn() - dt.timedelta(hours=1)).count() >= 3: return generic
+        raw = issue_token(s, x, "reset", 1)
+        enqueue_direct(s, x, "reset", "[Green Building] Reset your password", f"Someone asked to reset the password for this account. If it was you, choose a new one here (valid 1 hour, single use):\n{base_url()}/ui#reset={raw}\n\nIf it was not you, ignore this e-mail.\n")
+        log(s, x.email, "password.forgot", f"user:{x.id}"); s.commit(); return generic
+
+    # scheduler: jobs share state in the database, so any number of workers can run it and each due job runs once
+    SYSTEM = types.SimpleNamespace(role="admin", email="system:scheduler", id=None, org_id=None, _write=True)
+    def job_cleanup(s):
+        old = nn() - dt.timedelta(days=30); n = {}
+        n["login_attempts"] = s.query(LoginAttempt).filter(LoginAttempt.at < nn() - dt.timedelta(days=7)).delete(synchronize_session=False)
+        n["sessions"] = s.query(AuthSession).filter((AuthSession.expires < old) | ((AuthSession.revoked == True) & (AuthSession.last_seen < old))).delete(synchronize_session=False)
+        n["tokens"] = s.query(AuthToken).filter((AuthToken.expires < old) | (AuthToken.used_at < old)).delete(synchronize_session=False)
+        n["sent_mail"] = s.query(EmailOutbox).filter(EmailOutbox.status == "sent", EmailOutbox.sent_at < nn() - dt.timedelta(days=90)).delete(synchronize_session=False)
+        s.commit(); return n
+    JOB_DEFS = {   # name -> (interval seconds, function(session))
+        "outbox": (60, lambda s: deliver_outbox(s) if mailer.enabled() else {"skipped": "no mail backend"}),
+        "alerts": (900, lambda s: job_alerts(s)),
+        "reminders": (86400, lambda s: job_reminders(s, SYSTEM, dt.date.today())),
+        "sla": (86400, lambda s: job_sla(s, SYSTEM)),
+        "monthly": (21600, lambda s: job_monthly(s, SYSTEM)),
+        "cleanup": (86400, job_cleanup)}
+    LEASE = dt.timedelta(minutes=10)
+    def claim(s, name, force=False):
+        """Atomically take a due job. Returns True for exactly one caller."""
+        from sqlalchemy.exc import IntegrityError
+        if not s.query(JobRun).filter_by(name=name).first():
+            try:
+                with s.begin_nested(): s.add(JobRun(name=name, next_due=nn())); s.flush()
+            except IntegrityError: pass
+        t0 = nn(); q = s.query(JobRun).filter(JobRun.name == name, (JobRun.locked_until.is_(None)) | (JobRun.locked_until < t0))
+        if not force: q = q.filter(JobRun.next_due <= t0)
+        n = q.update({"locked_until": t0 + LEASE, "last_started": t0}, synchronize_session=False); s.commit(); return n == 1
+    def run_job(name, force=False):
+        s = S()
+        try:
+            set_ctx(s, "system")
+            if not claim(s, name, force): return {"job": name, "ran": False}
+            iv, fn = JOB_DEFS[name]
+            try: res = fn(s); st, detail = "ok", json.dumps(res, default=str)[:1000]
+            except Exception as e:
+                s.rollback(); st, detail = "error", f"{type(e).__name__}: {e}"[:1000]
+            t1 = nn(); j = s.query(JobRun).filter_by(name=name).first()
+            j.locked_until = None; j.last_finished = t1; j.last_status = st; j.last_detail = detail
+            j.next_due = t1 + dt.timedelta(seconds=iv if st == "ok" else min(iv, 300)); s.commit()
+            return {"job": name, "ran": True, "status": st, "detail": detail}
+        finally: s.close()
+    def scheduler_tick(only=None, force=False): return [run_job(n, force and only == n) for n in JOB_DEFS if only in (None, n)]
+    stop_flag = threading.Event()
+    @app.on_event("startup")
+    def start_scheduler():
+        if os.environ.get("SCHEDULER") != "1": return
+        stop_flag.clear()
+        def loop():
+            while not stop_flag.wait(15):
+                try: scheduler_tick()
+                except Exception: pass
+        threading.Thread(target=loop, name="scheduler", daemon=True).start()
+    @app.on_event("shutdown")
+    def stop_scheduler(): stop_flag.set()
+    @app.get("/admin/scheduler")
+    def scheduler_status(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); rows = {j.name: j for j in s.query(JobRun)}
+        return {"running_in_this_process": os.environ.get("SCHEDULER") == "1", "mail_backend": mailer.backend() or "none", "jobs": [
+            {"name": n, "every_seconds": iv, "next_due": str(rows[n].next_due) if n in rows else "now", "last_started": str(rows[n].last_started) if n in rows and rows[n].last_started else None,
+             "last_finished": str(rows[n].last_finished) if n in rows and rows[n].last_finished else None, "last_status": rows[n].last_status if n in rows else None, "last_detail": rows[n].last_detail if n in rows else None}
+            for n, (iv, _) in JOB_DEFS.items()]}
+    class RunJobIn(BaseModel): job: str | None = None
+    @app.post("/admin/scheduler/run")
+    def scheduler_run(i: RunJobIn, u=Depends(user), s=Depends(db)):
+        """Run every job that is due now, or force one named job."""
+        need(u, "admin")
+        if i.job and i.job not in JOB_DEFS: raise HTTPException(422, f"job must be one of {sorted(JOB_DEFS)}")
+        log(s, u.email, "scheduler.run", "system", {"job": i.job}); s.commit()
+        return {"results": scheduler_tick(i.job, force=bool(i.job))}
     @app.get("/ui", response_class=HTMLResponse)
     def ui(): return (pathlib.Path(__file__).parent / "ui.html").read_text()
     return app

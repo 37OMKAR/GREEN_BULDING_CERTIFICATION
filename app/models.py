@@ -24,6 +24,8 @@ class User(Base):
     recovery_hashes = Column(JSON, nullable=True)       # SHA-256 of unused recovery codes
     password_changed_at = Column(DateTime, nullable=True)
     sessions_valid_after = Column(Integer, default=0)   # tokens issued before this unix time are void
+    email_notifications = Column(Boolean, default=True, nullable=False, server_default="1")   # master switch for notification e-mails
+    email_muted = Column(JSON, nullable=True)           # notification kinds this user does not want by e-mail
 
 class AuthSession(Base):
     __tablename__ = "auth_sessions"
@@ -349,6 +351,32 @@ def _apply_ctx(session, connection):
     c = session.info.get("ctx") or {}
     connection.execute(text("select set_config('app.role', :r, true), set_config('app.org_id', :o, true), set_config('app.uid', :u, true)"),
                        {"r": c.get("role") or "", "o": str(c.get("org_id") or ""), "u": str(c.get("uid") or "")})
+
+class EmailOutbox(Base):
+    __tablename__ = "email_outbox"
+    __table_args__ = {"implicit_returning": False}
+    id = Column(Integer, primary_key=True); user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    to_email = Column(String); subject = Column(String); body = Column(Text); kind = Column(String)
+    status = Column(String, default="queued", index=True)      # queued | sent | failed
+    attempts = Column(Integer, default=0); last_error = Column(Text); next_attempt = Column(DateTime, default=now)
+    created = Column(DateTime, default=now); sent_at = Column(DateTime, nullable=True)
+    dedupe = Column(String, unique=True, nullable=True)
+
+class AuthToken(Base):
+    """One-time invite / password-reset links. Only the SHA-256 of the token is stored."""
+    __tablename__ = "auth_tokens"
+    id = Column(Integer, primary_key=True); user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    kind = Column(String)                                     # invite | reset
+    token_hash = Column(String, unique=True); expires = Column(DateTime); used_at = Column(DateTime, nullable=True)
+    created = Column(DateTime, default=now)
+
+class JobRun(Base):
+    """Scheduler state, shared by every worker process: whoever claims a due job first runs it."""
+    __tablename__ = "job_runs"
+    id = Column(Integer, primary_key=True); name = Column(String, unique=True)
+    next_due = Column(DateTime); locked_until = Column(DateTime, nullable=True)
+    last_started = Column(DateTime, nullable=True); last_finished = Column(DateTime, nullable=True)
+    last_status = Column(String, nullable=True); last_detail = Column(Text, nullable=True)
 
 def set_ctx(session, role, org_id=None, uid=None):
     """Tell PostgreSQL row-level security who is asking. Applies to the open transaction and to every later one on this session."""

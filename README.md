@@ -28,4 +28,10 @@ for its transaction; policies then limit what any query can see or change, even 
 ## Authentication settings
 `APP_SECRET` (required in production), `MFA_ENC_KEY` (Fernet key for TOTP secrets, optional), `REQUIRE_MFA_ROLES` (comma list, e.g. `admin,assessor`),
 `TOKEN_TTL_SECONDS` (3600), `SESSION_MAX_SECONDS` (43200), `LOGIN_MAX_FAILURES` (5), `LOGIN_LOCK_MINUTES` (15), `RATE_LIMIT_PER_MIN` (0 = off, per process),
-`MIN_PASSWORD_LENGTH` (10, applied on password change), `TRUST_PROXY=1` behind a reverse proxy.
+`MIN_PASSWORD_LENGTH` (10, applied on password change and reset), `TRUST_PROXY=1` behind a reverse proxy.
+
+## E-mail and scheduler settings
+- E-mail is off until configured. SMTP: `SMTP_HOST`, `SMTP_PORT` (587; 465 uses implicit TLS), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS=0` to disable STARTTLS. `MAIL_BACKEND=memory` keeps messages in memory (tests). `PUBLIC_BASE_URL` (e.g. `https://app.example.com`) is used in links.
+- Every in-app notification is also queued as an e-mail (unless the user switched e-mail off or muted that kind in the Security tab). Delivery retries with back-off (2, 4, 8, 16 minutes) and gives up after 5 tries; admins see and retry failures under Admin, or `GET /admin/outbox`, `POST /admin/outbox/run`, `POST /admin/outbox/{id}/retry`, `POST /admin/email-test`.
+- Invite and reset: `POST /users/{id}/invite` (admin; the link is returned instead when no mail is set up), `POST /invite/accept`, `POST /password/forgot`, `POST /password/reset`. Links are single use, hashed in the database, valid 72 h (invite) / 1 h (reset); a reset ends all sessions.
+- Scheduler: set `SCHEDULER=1` on the process(es) that should run background jobs (outbox every minute, alerts every 15 min, reminders / SLA / cleanup daily, monthly reports every 6 h, idempotent). Job state lives in the database with a lease, so several workers can run it and each due job runs once. Inspect or force jobs with `GET /admin/scheduler` and `POST /admin/scheduler/run`. Alternatively leave it off and call the `/admin/run-*` endpoints from an external cron.
