@@ -11,3 +11,6 @@
 - Connectors for Sentinel, Landsat, MODIS, ERA5, NASA POWER, ISRO/Bhuvan or any other external source, raster handling and true zonal statistics, PostGIS, polygon holes (outer rings only; the number of ignored holes is recorded), automated hazard datasets.
 - **The platform ships no hazard data.** Which public datasets may be used, and under what terms, has not been verified; an administrator must obtain data from a source whose licence permits this use and record that confirmation (`terms_verified`).
 - No automatic climate-risk score from layers; the existing risk score still uses people-entered indicators.
+
+## Climate data connectors (Phase 5)
+Open-Meteo (historical weather) and NASA POWER (solar and meteorology) are implemented in `app/climatedata.py`. They are disabled unless an administrator sets `CLIMATE_DATA_ENABLED=1`, because they send the building's rounded coordinates to a third party. Each fetch records the provider, years, coordinates sent, licence, source URL, a SHA-256 of the response and the derived summary. **The parsers have only been tested against fixtures, not the live services.** Check each provider's terms and attribution before enabling in production.
