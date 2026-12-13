@@ -16,6 +16,8 @@ def production_checks():
     if os.environ.get("ALLOW_DEV_HEADER") == "1": bad.append("ALLOW_DEV_HEADER must not be 1 in production (it lets anyone act as any user)")
     if not os.environ.get("PUBLIC_BASE_URL", "").startswith("https://"): bad.append("PUBLIC_BASE_URL must be an https:// address")
     if os.environ.get("DATABASE_URL", "").startswith("sqlite") or not os.environ.get("DATABASE_URL"): bad.append("DATABASE_URL must point to PostgreSQL (restricted role, so row-level security applies)")
+    if os.environ.get("SCAN_REQUIRED") == "1" and not (os.environ.get("CLAMD_HOST") or os.environ.get("CLAMD_SOCKET")): bad.append("SCAN_REQUIRED=1 but ClamAV is not configured (CLAMD_HOST or CLAMD_SOCKET)")
+    if os.environ.get("STORAGE_BACKEND", "local").lower() == "s3" and not os.environ.get("S3_BUCKET"): bad.append("STORAGE_BACKEND=s3 needs S3_BUCKET")
     if os.environ.get("SIGNING_REQUIRED") == "1":
         from . import pki
         st = pki.status()
@@ -782,7 +784,7 @@ def create_app(db_url=None):
         valid_credits = {c.id for c in s.get(FrameworkVersion, a.version_id).credits}
         if not e.credit_ids or any(i not in valid_credits for i in e.credit_ids): raise HTTPException(422, "credit_ids must be credits of this application's framework version")
         from . import storage as ST
-        try: data = ST.decode(e.content_base64); mime = ST.sniff(data); h = ST.save(data)
+        try: data = ST.decode(e.content_base64); mime = ST.sniff(data); h = put_file(s, u, data)
         except ST.StorageError as ex: raise HTTPException(422, str(ex))
         dupe = s.query(EvidenceVersion).join(Evidence).filter(Evidence.application_id == aid, EvidenceVersion.sha256 == h).first()
         if dupe: raise HTTPException(409, "duplicate file (same content) already uploaded")
@@ -805,7 +807,7 @@ def create_app(db_url=None):
         a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
         vv = next((x for x in ev.versions if x.id == version), None) if version else (ev.versions[-1] if ev.versions else None)
         if not vv or not vv.mime: raise HTTPException(404, "no stored file for this evidence version")
-        try: data = ST.load(vv.sha256)
+        try: data = get_file(s, vv.sha256)
         except ST.StorageError: raise HTTPException(404, "file missing")
         return Response(data, media_type=vv.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
     @app.post("/evidence/{eid}/status")
@@ -1733,7 +1735,7 @@ def create_app(db_url=None):
         if i.amount < 0 or i.units < 0: raise HTTPException(422, "units and amount must be zero or more")
         if not re.fullmatch(r"[A-Z]{3}", i.currency): raise HTTPException(422, "currency must be a 3-letter code such as INR")
         if s.query(UtilityBill).filter_by(meter_id=mid, bill_number=i.bill_number.strip()).first(): raise HTTPException(409, "this bill number is already recorded for the meter")
-        try: data = ST2.decode(i.content_base64); mime = ST2.sniff(data); h = ST2.save(data)
+        try: data = ST2.decode(i.content_base64); mime = ST2.sniff(data); h = put_file(s, u, data)
         except ST2.StorageError as e: raise HTTPException(422, str(e))
         try: row = MT.check_reading(dict(period_start=i.period_start, period_end=i.period_end, value=i.units, quality="actual", note=f"bill {i.bill_number.strip()}"))
         except MT.MeterError as e: raise HTTPException(422, str(e))
@@ -1758,7 +1760,7 @@ def create_app(db_url=None):
         b = s.get(UtilityBill, bid)
         if not b: raise HTTPException(404, "not found")
         get_meter(s, u, b.meter_id)
-        try: data = ST2.load(b.sha256)
+        try: data = get_file(s, b.sha256)
         except ST2.StorageError: raise HTTPException(404, "file missing")
         return Response(data, media_type=b.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
     class TariffIn(BaseModel):
@@ -2258,7 +2260,7 @@ def create_app(db_url=None):
         if kind not in ("inspection", "nc") or not ref.isdigit(): raise HTTPException(422, "entity must look like inspection:<id> or nc:<id>")
         target = s.get(Inspection if kind == "inspection" else NonConformance, int(ref))
         if not target or target.building_id != b.id: raise HTTPException(404, "entity not found on this building")
-        try: data = ST.decode(a.content_base64); mime = ST.sniff(data); h = ST.save(data)
+        try: data = ST.decode(a.content_base64); mime = ST.sniff(data); h = put_file(s, u, data)
         except ST.StorageError as e: raise HTTPException(422, str(e))
         x = Attachment(building_id=b.id, entity=a.entity, sha256=h, mime=mime, size=len(data), original_name=a.filename[:200], by=u.email)
         s.add(x); s.flush(); log(s, u.email, "attachment.add", a.entity, {"sha256": h}); s.commit()
@@ -2268,7 +2270,7 @@ def create_app(db_url=None):
         x = s.get(Attachment, aid)
         if not x: raise HTTPException(404)
         own(s, u, s.get(Building, x.building_id))
-        try: data = ST.load(x.sha256)
+        try: data = get_file(s, x.sha256)
         except ST.StorageError: raise HTTPException(404, "file missing")
         return Response(data, media_type=x.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
     @app.get("/buildings/{bid}/attachments")
@@ -2525,7 +2527,8 @@ def create_app(db_url=None):
         "sla": (86400, lambda s: job_sla(s, SYSTEM)),
         "monthly": (21600, lambda s: job_monthly(s, SYSTEM)),
         "cleanup": (86400, job_cleanup),
-        "retention": (86400, lambda s: RT.run(s, dry_run=False))}
+        "retention": (86400, lambda s: RT.run(s, dry_run=False)),
+        "rescan": (86400, lambda s: job_rescan(s))}
     LEASE = dt.timedelta(minutes=10)
     def claim(s, name, force=False):
         """Atomically take a due job. Returns True for exactly one caller."""
@@ -2691,6 +2694,99 @@ def create_app(db_url=None):
         need_mfa = [x.strip() for x in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if x.strip()]
         if u.role in need_mfa and not trust: r["mfa_setup_required"] = True
         return r
+    # ---- file storage and malware scanning ----
+    from . import scan as SC
+    def referenced(s, h): return s.query(EvidenceVersion).filter_by(sha256=h).count() + s.query(Attachment).filter_by(sha256=h).count() + s.query(UtilityBill).filter_by(sha256=h).count()
+    def record_scan(s, h, size, r):
+        from sqlalchemy.exc import IntegrityError
+        def go():
+            row = s.query(FileScan).filter_by(sha256=h).first()
+            if row is None:
+                try:
+                    with s.begin_nested(): s.add(FileScan(sha256=h, size=size, status=r["status"], detail=(r["detail"] or "")[:300], engine=r["engine"])); s.flush()
+                    return
+                except IntegrityError: row = s.query(FileScan).filter_by(sha256=h).first()
+            if row.status != "infected" and not (row.status == "clean" and r["status"] == "unscanned"):
+                row.status = r["status"]; row.detail = (r["detail"] or "")[:300]; row.engine = r["engine"]; row.scanned_at = nn(); row.purged = False
+            s.flush()
+        as_system(s, go)
+    def put_file(s, u, data):
+        """Scan, then store under the content hash and record the verdict. Raises StorageError when the file must not be kept."""
+        from . import storage as ST
+        h = hashlib.sha256(data).hexdigest(); prior = s.query(FileScan).filter_by(sha256=h).first()
+        if prior is not None and prior.status == "infected": raise ST.StorageError("the file was rejected: it was previously flagged by the virus scan")
+        try: r = SC.scan(data)
+        except SC.ScanUnavailable: raise ST.StorageError("the virus scanner is unavailable, so the file cannot be accepted right now; try again shortly")
+        if r["status"] == "infected" or (r["status"] == "suspicious" and SC.block_suspicious()):
+            log(s, getattr(u, "email", "system"), "file.rejected", "upload", {"sha256": h, "status": r["status"], "detail": r["detail"], "engine": r["engine"]}); record_scan(s, h, len(data), r); s.commit()
+            raise ST.StorageError(f"the file was rejected by the virus scan ({r['detail']})")
+        ST.save(data); record_scan(s, h, len(data), r)
+        if r["status"] == "suspicious": log(s, getattr(u, "email", "system"), "file.suspicious", "upload", {"sha256": h, "detail": r["detail"]})
+        return h
+    def get_file(s, h):
+        from . import storage as ST
+        row = s.query(FileScan).filter_by(sha256=h).first()
+        if row is not None and row.status == "infected": raise HTTPException(423, "this file is quarantined: the virus scan flagged it")
+        if row is not None and row.purged: raise ST.StorageError("missing")
+        return ST.load(h)
+    def job_rescan(s, limit=100):
+        """Scan stored files that have no verdict yet, and re-scan older ones with current signatures. Runs as the system."""
+        from . import storage as ST
+        days = int(os.environ.get("SCAN_RESCAN_DAYS", "7")); n = {"new": 0, "rescanned": 0, "flagged": 0, "missing": 0, "unavailable": 0}
+        known = {h for (h,) in s.query(FileScan.sha256)}
+        todo = []
+        for M_ in (EvidenceVersion, Attachment, UtilityBill):
+            for (h,) in s.query(M_.sha256).distinct():
+                if h and h not in known and h not in [t[0] for t in todo]: todo.append((h, None))
+        stale = s.query(FileScan).filter(FileScan.purged == False, (FileScan.scanned_at < nn() - dt.timedelta(days=days)) | (FileScan.status == "unscanned")).order_by(FileScan.scanned_at).limit(limit).all()
+        todo += [(f.sha256, f) for f in stale]
+        admins = [x.id for x in s.query(User).filter_by(role="admin", is_active=True)]
+        for h, row in todo[:limit]:
+            try: data = ST.load(h)
+            except ST.StorageError: n["missing"] += 1; continue
+            try: r = SC.scan(data)
+            except SC.ScanUnavailable: n["unavailable"] += 1; break
+            was = row.status if row else None
+            if row is None: n["new"] += 1
+            else: n["rescanned"] += 1
+            record_scan(s, h, len(data), r)
+            if r["status"] in ("infected", "suspicious") and was != r["status"]:
+                n["flagged"] += 1; log(s, "system:scanner", "file.flagged", f"file:{h[:12]}", {"status": r["status"], "detail": r["detail"], "references": referenced(s, h)})
+                if r["status"] == "infected":
+                    for aid in admins: notify(s, aid, "malware", f"A stored file was flagged by the virus scan: {r['detail']} (file {h[:12]}). It is blocked from download; review it in Admin.", f"file:{h[:12]}", f"malware:{h}:{aid}")
+        s.commit(); return n
+    @app.get("/admin/storage")
+    def storage_status(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); from . import storage as ST; from sqlalchemy import func
+        be = ST.backend(); d = be.describe()
+        try: d["reachable"] = bool(be.check())
+        except Exception as e: d["reachable"] = False; d["error"] = type(e).__name__
+        eng = SC.engine(); sc = {"engine": eng, "reachable": SC.ping() if eng == "clamav" else None, "version": SC.version() if eng == "clamav" else None, "fail_open": SC.fail_open(), "block_suspicious": SC.block_suspicious(),
+              "required": SC.required(), "rescan_days": int(os.environ.get("SCAN_RESCAN_DAYS", "7")), "note": None if eng == "clamav" else "Only the built-in checks run (test signature, PDF active content). Connect ClamAV (CLAMD_HOST) for real malware scanning."}
+        counts = {k: n for k, n in s.query(FileScan.status, func.count()).group_by(FileScan.status)}
+        flagged = [{"sha256": f.sha256, "status": f.status, "detail": f.detail, "engine": f.engine, "scanned_at": f.scanned_at.isoformat() if f.scanned_at else None, "purged": f.purged, "references": referenced(s, f.sha256)}
+                   for f in s.query(FileScan).filter(FileScan.status.in_(("infected", "suspicious"))).order_by(FileScan.id.desc()).limit(50)]
+        return {"storage": d, "scanner": sc, "files": counts, "flagged": flagged}
+    class RescanIn(BaseModel): limit: int = 100
+    @app.post("/admin/storage/rescan")
+    def storage_rescan(i: RescanIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); r = as_system(s, lambda: job_rescan(s, max(1, min(i.limit, 1000)))); log(s, u.email, "storage.rescan", "storage", r); s.commit(); return r
+    @app.post("/admin/storage/{sha}/purge")
+    def storage_purge(sha: str, u=Depends(user), s=Depends(db)):
+        """Delete a flagged file's content for good. Records that referred to it keep the hash and show it as missing."""
+        need(u, "admin"); from . import storage as ST
+        row = s.query(FileScan).filter_by(sha256=sha).first()
+        if not row or row.status not in ("infected", "suspicious"): raise HTTPException(404, "no flagged file with that hash")
+        try: ST.delete(sha)
+        except ST.StorageError: raise HTTPException(422, "bad hash")
+        row.purged = True; log(s, u.email, "file.purge", f"file:{sha[:12]}", {"status": row.status, "detail": row.detail}); s.commit(); return {"ok": True}
+    @app.post("/admin/storage/{sha}/accept")
+    def storage_accept(sha: str, u=Depends(user), s=Depends(db)):
+        """A person has looked at a 'suspicious' PDF and accepts it. Infected files cannot be accepted."""
+        need(u, "admin"); row = s.query(FileScan).filter_by(sha256=sha).first()
+        if not row or row.status != "suspicious": raise HTTPException(404, "no suspicious file with that hash")
+        row.status = "clean"; row.detail = f"accepted by {u.email} after review ({row.detail})"[:300]; log(s, u.email, "file.accept", f"file:{sha[:12]}"); s.commit(); return {"ok": True}
+
     # ---- data export, retention, legal holds, erasure ----
     from . import retention as RT
     @app.get("/orgs/{oid}/export")

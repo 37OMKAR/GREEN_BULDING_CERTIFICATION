@@ -1632,7 +1632,7 @@ def test_invite_without_mail_returns_link(c, monkeypatch):
 
 def test_scheduler_runs_each_due_job_once(c, mail):
     a = H("admin@platform"); under_review(c, c.vid, "sch")
-    st = c.get("/admin/scheduler", headers=a).json(); assert {j["name"] for j in st["jobs"]} == {"outbox", "alerts", "reminders", "sla", "monthly", "cleanup", "retention"}
+    st = c.get("/admin/scheduler", headers=a).json(); assert {j["name"] for j in st["jobs"]} == {"outbox", "alerts", "reminders", "sla", "monthly", "cleanup", "retention", "rescan"}
     r1 = c.post("/admin/scheduler/run", json={}, headers=a).json()["results"]
     assert all(x["ran"] and x["status"] == "ok" for x in r1), r1
     assert mail.SENT                                                    # the outbox job delivered the queued mail
@@ -2132,3 +2132,98 @@ def test_pdf_signatures(c, monkeypatch, tmp_path):
     monkeypatch.setenv("APP_ENV", "production"); monkeypatch.setenv("APP_SECRET", "x" * 40); monkeypatch.setenv("PUBLIC_BASE_URL", "https://x.example"); monkeypatch.setenv("DATABASE_URL", "postgresql://u@h/d")
     from app.main import production_checks
     with pytest.raises(RuntimeError, match="SIGNING_REQUIRED"): production_checks()
+
+
+# ---- object storage and malware scanning ----
+class FakeClamd:
+    """Speaks enough of the clamd protocol: PING, VERSION, INSTREAM (flags any file containing CLAMTEST)."""
+    def __init__(self):
+        import socketserver, threading, struct
+        outer = self; self.seen = 0; self.down = False
+        class H(socketserver.BaseRequestHandler):
+            def handle(h):
+                s = h.request; buf = b""
+                while not buf.endswith(b"\0"):
+                    d = s.recv(1)
+                    if not d: return
+                    buf += d
+                if outer.down: return
+                if buf == b"zPING\0": s.sendall(b"PONG\0"); return
+                if buf == b"zVERSION\0": s.sendall(b"ClamAV 1.4.0/fake\0"); return
+                data = b""
+                while True:
+                    n = struct.unpack("!I", s.recv(4, 0x100))[0]
+                    if n == 0: break
+                    left = n
+                    while left:
+                        part = s.recv(min(left, 65536)); data += part; left -= len(part)
+                outer.seen += 1; s.sendall(b"stream: Fake.Virus.CLAMTEST FOUND\0" if b"CLAMTEST" in data else b"stream: OK\0")
+        self.srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), H); self.srv.daemon_threads = True; self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+    def stop(self): self.srv.shutdown(); self.srv.server_close()
+
+def test_storage_and_malware_scanning(c, monkeypatch, tmp_path):
+    import base64
+    from app import scan, models as M
+    a = H("admin@platform"); o = H("own@abc"); b, aid, cr = setup_app(c); cid = cr["WS-001"]["id"]
+    def up(body, title="Doc", headers=o): return c.post(f"/applications/{aid}/evidence", json=dict(title=title, filename="f.pdf", content_base64=base64.b64encode(body).decode(), credit_ids=[cid]), headers=headers)
+    # built-in layer: the standard test virus is refused and audited; PDFs with active content are accepted but flagged
+    assert up(b"%PDF-1.4 " + scan.EICAR).status_code == 422
+    r = up(b"%PDF-1.4 /OpenAction /JavaScript (app.alert(1))", "Active"); assert r.status_code == 200
+    st = c.get("/admin/storage", headers=a).json(); assert st["storage"]["backend"] == "local" and st["storage"]["reachable"] and st["scanner"]["engine"] == "builtin" and "ClamAV" in st["scanner"]["note"]
+    assert st["files"].get("suspicious") == 1 and st["flagged"][0]["references"] == 1
+    sha = st["flagged"][0]["sha256"]; assert c.get("/admin/storage", headers=o).status_code == 403
+    assert c.post(f"/admin/storage/{sha}/accept", headers=a).status_code == 200 and c.get("/admin/storage", headers=a).json()["files"].get("suspicious", 0) == 0
+    monkeypatch.setenv("SCAN_BLOCK_SUSPICIOUS", "1"); assert up(b"%PDF-1.4 /Launch /Win", "Launch").status_code == 422; monkeypatch.delenv("SCAN_BLOCK_SUSPICIOUS")
+    assert {"file.rejected", "file.suspicious", "file.accept"} <= {x["action"] for x in c.get("/audit?limit=100", headers=a).json()}
+    # ClamAV layer
+    clam = FakeClamd(); monkeypatch.setenv("CLAMD_HOST", "127.0.0.1"); monkeypatch.setenv("CLAMD_PORT", str(clam.port))
+    try:
+        st = c.get("/admin/storage", headers=a).json(); assert st["scanner"]["engine"] == "clamav" and st["scanner"]["reachable"] and "fake" in st["scanner"]["version"]
+        assert up(b"%PDF-1.4 fine", "Fine").status_code == 200 and clam.seen >= 1
+        r = up(b"%PDF-1.4 CLAMTEST", "Bad"); assert r.status_code == 422 and "Fake.Virus.CLAMTEST" in r.json()["detail"]
+        assert up(b"%PDF-1.4 CLAMTEST", "Bad again").status_code == 422
+        # an already-stored file that later turns out to be infected: blocked from download, admins told, purge removes it
+        h = c.get(f"/applications/{aid}/evidence", headers=o).json()
+        s = sysdb(c); import hashlib
+        late = b"%PDF-1.4 stored before signatures knew CLAMTEST"; sha_late = hashlib.sha256(late).hexdigest()
+        from app import storage as ST; ST.save(late)
+        s.add(M.EvidenceVersion(evidence_id=h[0]["id"], sha256=sha_late, filename="late.pdf", mime="application/pdf", size=len(late), uploaded_by=1)); s.commit(); s.close()
+        rs = c.post("/admin/storage/rescan", json={}, headers=a).json(); assert rs["new"] >= 1 and rs["flagged"] == 1
+        flagged = [f for f in c.get("/admin/storage", headers=a).json()["flagged"] if f["status"] == "infected"]; assert flagged[0]["sha256"] == sha_late
+        assert any(n["kind"] == "malware" for n in c.get("/notifications", headers=a).json())
+        s = sysdb(c); vid_late = s.query(M.EvidenceVersion).filter_by(sha256=sha_late).first().id; s.close()
+        assert c.get(f"/evidence/{h[0]['id']}/file?version={vid_late}", headers=o).status_code == 423
+        assert c.post(f"/admin/storage/{sha_late}/purge", headers=a).status_code == 200 and not ST.backend().exists(sha_late)
+        # scanner down: refuse by default, accept-and-flag when failing open
+        clam.down = True
+        r = up(b"%PDF-1.4 while down", "Down"); assert r.status_code == 422 and "unavailable" in r.json()["detail"]
+        monkeypatch.setenv("SCAN_FAIL_OPEN", "1"); assert up(b"%PDF-1.4 while down open", "DownOpen").status_code == 200
+        assert c.get("/admin/storage", headers=a).json()["files"].get("unscanned") == 1
+        clam.down = False; assert c.post("/admin/storage/rescan", json={}, headers=a).json()["rescanned"] >= 1
+        assert c.get("/admin/storage", headers=a).json()["files"].get("unscanned", 0) == 0
+    finally: clam.stop()
+    # production refuses to start when scanning is required but ClamAV is missing
+    monkeypatch.delenv("CLAMD_HOST"); monkeypatch.setenv("SCAN_REQUIRED", "1"); monkeypatch.setenv("APP_ENV", "production"); monkeypatch.setenv("APP_SECRET", "x" * 40); monkeypatch.setenv("PUBLIC_BASE_URL", "https://x.example"); monkeypatch.setenv("DATABASE_URL", "postgresql://u@h/d")
+    from app.main import production_checks
+    with pytest.raises(RuntimeError, match="SCAN_REQUIRED"): production_checks()
+
+def test_s3_object_storage(c, monkeypatch):
+    import base64
+    from moto import mock_aws
+    import boto3
+    from app import storage as ST
+    with mock_aws():
+        boto3.client("s3", region_name="us-east-1").create_bucket(Bucket="gb-test")
+        for k, v in dict(STORAGE_BACKEND="s3", S3_BUCKET="gb-test", S3_REGION="us-east-1", AWS_ACCESS_KEY_ID="x", AWS_SECRET_ACCESS_KEY="y", AWS_DEFAULT_REGION="us-east-1").items(): monkeypatch.setenv(k, v)
+        a = H("admin@platform"); o = H("own@abc"); b, aid, cr = setup_app(c)
+        body = b"%PDF-1.4 stored in the bucket"
+        r = c.post(f"/applications/{aid}/evidence", json=dict(title="S3", filename="s.pdf", content_base64=base64.b64encode(body).decode(), credit_ids=[cr["WS-001"]["id"]]), headers=o); assert r.status_code == 200, r.text
+        sha = r.json()["sha256"]; s3 = boto3.client("s3", region_name="us-east-1")
+        head = s3.head_object(Bucket="gb-test", Key="files/" + sha); assert head["ServerSideEncryption"] == "AES256"
+        assert c.get(f"/evidence/{r.json()['evidence_id']}/file", headers=o).content == body
+        st = c.get("/admin/storage", headers=a).json()["storage"]; assert st["backend"] == "s3" and st["reachable"] and st["location"] == "s3://gb-test/files/"
+        # a corrupted object is detected, not served
+        s3.put_object(Bucket="gb-test", Key="files/" + sha, Body=b"tampered")
+        assert c.get(f"/evidence/{r.json()['evidence_id']}/file", headers=o).status_code == 404
+        s3.delete_object(Bucket="gb-test", Key="files/" + sha); assert c.get(f"/evidence/{r.json()['evidence_id']}/file", headers=o).status_code == 404

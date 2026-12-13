@@ -28,8 +28,13 @@ With `APP_ENV=production` (set by the compose file) the app refuses to start if 
 ## Digital signatures on certificates
 Certificate PDFs are signed (PAdES) with a key you provide. Buy an organisation document-signing certificate from a recognised CA (in India, a licensed Certifying Authority) so Adobe Reader shows the signature as trusted. Copy the PEM key and certificate (and the CA chain) into `./secrets/` on the server (permissions 600, never in git), set `SIGNING_KEY_FILE=/run/signing/key.pem`, `SIGNING_CERT_FILE=/run/signing/cert.pem` (+ `SIGNING_CHAIN_FILE`, `SIGNING_KEY_PASSPHRASE`) and, ideally, `SIGNING_TSA_URL` (an RFC 3161 time-stamp server your CA offers). Set `SIGNING_REQUIRED=1` so the app refuses to start, and refuses to hand out unsigned PDFs, if signing breaks. Admin → *Digital signature* shows the certificate, expiry and a signing self-test. For testing only, `python scripts/make_signing_cert.py ./secrets` makes a self-signed pair. Anyone can check a PDF at Certificates → *Check a certificate PDF* (`POST /verify-pdf`). When you renew the certificate, put the old certificate in `SIGNING_TRUST_FILE` so earlier PDFs keep verifying here. Keys sit in files on the server; an HSM / PKCS#11 token is not supported yet.
 
+## File storage and virus scanning
+Uploaded files go to the `uploads` volume by default. To use a bucket instead set `STORAGE_BACKEND=s3`, `S3_BUCKET`, `S3_REGION` and (for non-AWS stores such as Cloudflare R2, MinIO or Backblaze) `S3_ENDPOINT_URL`, with `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for a key that can only read, write and delete in that bucket. Objects are encrypted at rest (`S3_SSE`). Turn on bucket versioning and a lifecycle rule on the bucket side, and move existing files once with `python scripts/migrate_storage.py` (add `--dry-run` first).
+
+Scanning: the compose file runs ClamAV (`clamav` service, about 1.5 GB of memory; allow three minutes on first start while it downloads signatures). Set `SCAN_REQUIRED=1` so production refuses to start without it. If ClamAV is down, uploads are refused until it is back (set `SCAN_FAIL_OPEN=1` to accept them as 'unscanned' and have the daily re-scan catch up). Flagged files are blocked and listed under Admin → *File storage and virus scanning*.
+
 ## Before real users
 - Configure e-mail (`SMTP_*`) and send a test from Admin → E-mail.
 - Back up the `pgdata` and `uploads` volumes (for example nightly `pg_dump` plus a copy of `uploads`) and test a restore.
 - Replace the invented SAMPLE framework with authorised framework content.
-- Decide on malware scanning and object storage for uploads (not built yet), and on retention rules.
+- Decide whether uploads use the volume or a bucket, and review the retention periods (Admin → Data retention).

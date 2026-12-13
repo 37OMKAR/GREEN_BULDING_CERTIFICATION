@@ -162,3 +162,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-13 | Data export (organisation ZIP, personal), retention policies + job, legal holds, identity erasure + migration 0022 | Pushed |
 | 2026-12-13 | Visual credit editor: draft edit/clone/discard, validation gate on publish; 86 tests | Pushed |
 | 2026-12-13 | PKI: PAdES-signed certificate PDFs, public PDF checker, admin signing status, deploy config; 87 tests | Pushed |
+| 2026-12-13 | Object storage (S3) backend, malware scanning (built-in + ClamAV), quarantine, rescan job, admin screen + migration 0023; 89 tests | Pushed |

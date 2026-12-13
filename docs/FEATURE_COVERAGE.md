@@ -100,8 +100,8 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Standard folders (EVD-001) | DONE | Folder chosen per upload from the 11 standard folders + Other; not auto-created as empty folders |
 | Automated checks beyond duplicates (EVD-007) | PARTIAL | Duplicates, format, expiry, wrong-credit checks done. Building-ID mismatch and unreadable-file checks missing |
 | Evidence expiry status | DONE | Expired evidence cannot be accepted and blocks approval |
-| Virus scanning | NOT STARTED | |
-| Object storage (S3) | NOT STARTED | Local disk |
+| Virus scanning | DONE | Every upload is scanned before it is kept: built-in layer always on (test virus; PDFs with JavaScript/launch/embedded-file actions flagged, optionally refused) plus ClamAV over the clamd protocol (compose service included). Refuses uploads when the scanner is down unless SCAN_FAIL_OPEN=1; verdict stored per file; scheduled re-scan with fresh signatures and back-fill of old files; infected files blocked from download (HTTP 423), admins notified, admin purge/accept screen; SCAN_REQUIRED=1 stops production start-up without ClamAV. Open: scanning at the object-store edge, async scanning of very large files, per-file quarantine bucket |
+| Object storage (S3) | DONE | STORAGE_BACKEND=s3 for any S3-compatible bucket (server-side encryption on by default, KMS key option), content-addressed objects verified against their SHA-256 on every read, local backend still the default, `scripts/migrate_storage.py` copies existing uploads, admin reachability check. Open: pre-signed direct download URLs, lifecycle/versioning rules (set on the bucket), cross-region copies |
 
 ### 07-10 Energy, water, carbon, materials and waste
 | Feature | Status | Note |

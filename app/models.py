@@ -488,3 +488,11 @@ class LegalHold(Base):   # suspends purging and erasure for one organisation
     __tablename__ = "legal_holds"
     id = Column(Integer, primary_key=True); org_id = Column(Integer, ForeignKey("orgs.id"), index=True); reason = Column(String)
     placed_by = Column(String); created = Column(DateTime, default=now); released_at = Column(DateTime, nullable=True); released_by = Column(String, nullable=True)
+
+class FileScan(Base):   # one row per stored file (content hash): the latest malware-scan verdict
+    __tablename__ = "file_scans"
+    id = Column(Integer, primary_key=True); sha256 = Column(String, unique=True, index=True); size = Column(Integer, nullable=True)
+    status = Column(String, index=True)     # clean | suspicious | infected | unscanned
+    detail = Column(String, nullable=True); engine = Column(String, nullable=True)
+    first_seen = Column(DateTime, default=now); scanned_at = Column(DateTime, default=now)
+    purged = Column(Boolean, default=False, nullable=False, server_default="0")

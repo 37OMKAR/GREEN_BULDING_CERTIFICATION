@@ -37,8 +37,25 @@ services:
       SIGNING_TRUST_FILE: "${SIGNING_TRUST_FILE:-}"
       SIGNING_TSA_URL: "${SIGNING_TSA_URL:-}"
       SIGNING_REQUIRED: "${SIGNING_REQUIRED:-}"
+      CLAMD_HOST: "${CLAMD_HOST:-clamav}"
+      SCAN_REQUIRED: "${SCAN_REQUIRED:-}"
+      SCAN_FAIL_OPEN: "${SCAN_FAIL_OPEN:-}"
+      SCAN_BLOCK_SUSPICIOUS: "${SCAN_BLOCK_SUSPICIOUS:-}"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-local}"
+      S3_BUCKET: "${S3_BUCKET:-}"
+      S3_ENDPOINT_URL: "${S3_ENDPOINT_URL:-}"
+      S3_REGION: "${S3_REGION:-}"
+      S3_PREFIX: "${S3_PREFIX:-files/}"
+      S3_SSE: "${S3_SSE:-AES256}"
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
     volumes: [uploads:/data/uploads, ./secrets:/run/signing:ro]
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*' --workers 2"
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes: [clamdb:/var/lib/clamav]
+    healthcheck: {test: ["CMD", "/usr/local/bin/clamdcheck.sh"], interval: 60s, retries: 5, start_period: 180s}
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -46,4 +63,4 @@ services:
     ports: ["80:80", "443:443"]
     environment: {DOMAIN: "${DOMAIN}"}
     volumes: [./deploy/Caddyfile:/etc/caddy/Caddyfile:ro, caddy_data:/data, caddy_config:/config]
-volumes: {pgdata: {}, uploads: {}, caddy_data: {}, caddy_config: {}}
+volumes: {pgdata: {}, uploads: {}, clamdb: {}, caddy_data: {}, caddy_config: {}}
