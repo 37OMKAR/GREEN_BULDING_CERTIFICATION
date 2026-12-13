@@ -981,6 +981,23 @@ def create_app(db_url=None):
         try: data = get_file(s, vv.sha256)
         except ST.StorageError: raise HTTPException(404, "file missing")
         return Response(data, media_type=vv.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
+    @app.post("/evidence/{eid}/extract")
+    def ev_extract(eid: int, version: int | None = None, u=Depends(user), s=Depends(db)):
+        """Read the stored file and offer candidate figures, expiry dates and matching credits. Nothing is recorded: a person confirms."""
+        from . import storage as ST, extract as EX
+        ev = s.get(Evidence, eid)
+        if not ev: raise HTTPException(404)
+        a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
+        vv = next((x for x in ev.versions if x.id == version), None) if version else (ev.versions[-1] if ev.versions else None)
+        if not vv or not vv.mime: raise HTTPException(404, "no stored file for this evidence version")
+        try: data = get_file(s, vv.sha256)
+        except ST.StorageError: raise HTTPException(404, "file missing")
+        try: r = EX.summarise(data, vv.mime, vv.filename)
+        except EX.ExtractError as e: raise HTTPException(422, str(e))
+        v = s.get(FrameworkVersion, a.version_id); na = {x.credit_id for x in a.assessments if x.decision == "Not applicable"}
+        sug = AI.suggest_credits(ev.title + " " + r["text"][:4000], vv.filename or "", [c for c in v.credits if c.id not in na])
+        return {"words": r["words"], "excerpt": r["text"][:600], "figures": r["figures"], "expiry_candidates": r["expiry_candidates"], "suggested_credits": sug,
+                "scanned_hint": r["scanned_hint"], "note": "Rule-based reading of the file text. Scanned images need OCR, which is not available. Figures are candidates for you to confirm; nothing was recorded."}
     @app.post("/evidence/{eid}/status")
     def ev_status(eid: int, status: str, u=Depends(user), s=Depends(db)):
         need(u, "assessor")

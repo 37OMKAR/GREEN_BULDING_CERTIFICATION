@@ -2670,3 +2670,32 @@ def test_weather_off_by_default(c, monkeypatch):
     o = H("own@abc"); b = c.post("/buildings", json=dict(name="WX Off", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json()
     r = c.get(f"/buildings/{b['id']}/weather-normalised", headers=o)
     assert r.status_code == 404 and "WEATHER_ENABLED" in r.json()["detail"]
+
+def test_document_extraction(c):
+    import io, base64
+    from reportlab.pdfgen import canvas
+    buf = io.BytesIO(); pdf = canvas.Canvas(buf)
+    for i, line in enumerate(["Energy report for the tower", "Lighting power density: 7.5 W/m2 across all floors", "Chiller plant efficiency 0.62 kW/TR", "Test certificate valid until 2027-03-31", "Annual energy 1,234,000 kWh"]):
+        pdf.drawString(60, 780 - 20 * i, line)
+    pdf.save(); data = buf.getvalue()
+    o = H("own@abc"); b, aid, cr = setup_app(c)
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Energy report", filename="energy.pdf", content_base64=base64.b64encode(data).decode(), credit_ids=[cr["EN-001"]["id"]]), headers=o)
+    assert ev.status_code == 200, ev.text
+    r = c.post(f"/evidence/{ev.json()['evidence_id']}/extract", headers=o)
+    assert r.status_code == 200, r.text
+    j = r.json(); f = {x["indicator"]: x["value"] for x in j["figures"]}
+    assert f["lighting_power_density"] == 7.5 and f["chiller_kw_per_tr"] == 0.62 and f["annual_energy"] == 1234000
+    assert j["expiry_candidates"] == ["2027-03-31"] and j["words"] > 10 and "nothing was recorded" in j["note"]
+    assert any(x["credit"] == "EN-001" for x in j["suggested_credits"])
+    # another organisation cannot read it
+    mkuser(c, "snoop@xyz", role="owner", org="Snoop Org")
+    assert c.post(f"/evidence/{ev.json()['evidence_id']}/extract", headers=H("snoop@xyz")).status_code in (403, 404)
+    # unreadable and unsupported files are explained, not crashed
+    ev2 = c.post(f"/applications/{aid}/evidence", json=dict(title="Corrupt", filename="x.pdf", content_base64=PDF("zz"), credit_ids=[cr["EN-001"]["id"]]), headers=o)
+    assert ev2.status_code == 200, ev2.text
+    assert c.post(f"/evidence/{ev2.json()['evidence_id']}/extract", headers=o).status_code in (200, 422)
+    from app import extract as EX
+    assert EX.figures("shgc 0.25 and u-value 1.8 and recycled content 35 % and 3000 ppm and sri 400") and EX.dates("expires on 31/12/2026") == ["2026-12-31"]
+    assert EX.figures("lpd 900") == []                                   # implausible values are not offered
+    import pytest as _p
+    with _p.raises(EX.ExtractError): EX.text_of(b"\x89PNG....", "image/png", "scan.png")

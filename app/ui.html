@@ -189,7 +189,7 @@ async function open_(id){const a=await api('/applications/'+id);if(!a)return;con
  +(obsl.length?obsl.map(o=>`<div class="card ${o.overdue?'high':''}"><b>${esc(o.code)}</b> ${esc(o.issue)} ${chip(o.status)} ${o.due?`<small>due ${esc(o.due)}${o.overdue?' · OVERDUE':''}</small>`:''}<br><button onclick="thread(${o.id},${a.id})">Open thread</button></div>`).join(''):'<div class=card><small>No observations raised.</small></div>')
  +`</section><aside><div class=cardhead><h4>Evidence</h4></div>`
  +evs.map(e=>`<div class="card erow ${e.status=='Expired'?'high':''}"><div class=file>${e.has_file?'FILE':'—'}</div><div class=fmain><b>${esc(e.title)}</b><small>${esc(e.folder)} · ${e.versions} version(s)${e.expires_on?' · expires '+esc(e.expires_on):''}${e.carried_from_id?' · carried over':''}</small><div>${chip(e.status)}</div>
- <div>${e.has_file?`<button onclick="evfile(${e.id})">View</button>`:''}<button data-r="assessor" onclick="evstat(${a.id},${e.id},'Accepted')">Accept</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Rejected')">Reject</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Clarification required')">Clarify</button></div></div></div>`).join('')
+ <div>${e.has_file?`<button onclick="evfile(${e.id})">View</button><button onclick="evRead(${e.id})">Read file</button>`:''}<button data-r="assessor" onclick="evstat(${a.id},${e.id},'Accepted')">Accept</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Rejected')">Reject</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Clarification required')">Clarify</button></div></div></div>`).join('')
  +`<details class=card><summary><b>Upload evidence</b></summary><label>Title</label><input id=evt style="width:100%"><label>File (PDF, JPEG, PNG, WebP)</label><input id=evf type=file accept="application/pdf,image/*">
  <label>Folder</label><select id=evd>${FOLDERS.map(f=>`<option>${f}</option>`).join('')}</select><label>Expiry date (optional)</label><input id=eve type=date>
  <label>Supports credits</label>${a.credits.map(c=>`<label style="font-weight:400"><input type=checkbox class=evc value=${c.credit_id}> ${esc(c.code)}</label>`).join('')}
@@ -232,6 +232,9 @@ async function evup(a){const f=$('evf').files[0];if(!f)return alert('Choose a fi
  const body={title:$('evt').value||f.name,filename:f.name,content_base64:b64,credit_ids:ids,folder:$('evd').value,expires_on:$('eve').value||null};
  if($('evr').value){body.evidence_id=+$('evr').value;body.reason='revision'}
  const r=await api(`/applications/${a}/evidence`,'POST',body);if(r)open_(a)}
+async function evRead(id){const r=await api(`/evidence/${id}/extract`,'POST');if(!r)return;
+ const f=r.figures.map(x=>`${x.indicator.replace(/_/g,' ')}: ${x.value} ${x.unit}`).join('\n')||'none found';
+ alert(`What the file says (candidates, nothing recorded)\n\nFigures:\n${f}\n\nExpiry dates mentioned: ${r.expiry_candidates.join(', ')||'none'}\nCredits it may support: ${r.suggested_credits.map(x=>x.credit).join(', ')||'none'}${r.scanned_hint?'\n\nThis looks like a scan; text cannot be read without OCR.':''}`)}
 async function evstat(a,e,s){await api(`/evidence/${e}/status?status=${encodeURIComponent(s)}`,'POST');open_(a)}
 async function evfile(e){const r=await fetch('/evidence/'+e+'/file',{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('File unavailable');window.open(URL.createObjectURL(await r.blob()),'_blank')}
 async function loadInv(a){const xs=await qapi(`/applications/${a}/invoices`);const el=$('invbox');if(!el||!xs||!xs.length)return;const staff=['admin','authority'].includes(window.role);
