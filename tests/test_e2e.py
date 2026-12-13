@@ -2056,3 +2056,38 @@ def test_export_retention_erasure(c):
     assert not any(u["email"] == "leaver@abc" for u in c.get("/users", headers=a).json()) and c.post(f"/users/{uid}/anonymise", json=dict(confirm=True), headers=a).status_code == 409
     assert c.post(f"/users/{c.get('/users', headers=a).json()[0]['id']}/anonymise", json=dict(confirm=True), headers=a).status_code in (409,)   # first user is the administrator: self / last admin
     assert {"org.export", "me.export", "retention.run", "legal_hold.place", "user.anonymise"} <= {x["action"] for x in c.get("/audit?limit=200", headers=a).json()}
+
+
+# ---- visual credit editor ----
+def test_credit_editor(c):
+    a = H("admin@platform"); o = H("own@abc")
+    vid = c.post("/frameworks", json=dict(FW, code="EDIT", name="Editor FW", version="1"), headers=a).json()["version_id"]
+    assert c.get(f"/framework-versions/{vid}/editor", headers=o).status_code == 403
+    e = c.get(f"/framework-versions/{vid}/editor", headers=a).json(); assert e["editable"] and e["can_publish"] and e["summary"]["points_available"] > 0
+    # edit levels so one can never be reached: flagged and publishing refused
+    r = c.put(f"/framework-versions/{vid}/meta", json=dict(levels=[{"name": "Certified", "min_points": 10}, {"name": "Impossible", "min_points": 9999}]), headers=a).json()
+    assert not r["can_publish"] and any("never be awarded" in p["message"] for p in r["problems"])
+    pub = c.post(f"/framework-versions/{vid}/publish", headers=a); assert pub.status_code == 422 and "Impossible" in pub.json()["detail"]
+    r = c.put(f"/framework-versions/{vid}/meta", json=dict(levels=[{"name": "Certified", "min_points": 10}, {"name": "Gold", "min_points": 20}], version="1.1", requires_technical_review=True), headers=a).json(); assert r["can_publish"] and r["version"] == "1.1"
+    assert c.put(f"/framework-versions/{vid}/meta", json=dict(building_types=[]), headers=a).json()["can_publish"] is False
+    c.put(f"/framework-versions/{vid}/meta", json=dict(building_types=["commercial"]), headers=a)
+    # credits: add, duplicate, rename, remove
+    n0 = len(c.get(f"/framework-versions/{vid}/editor", headers=a).json()["credits"])
+    r = c.post(f"/framework-versions/{vid}/credits", json=dict(code="NEW-1", category="Energy", name="New credit", max_points=5), headers=a); assert r.status_code == 200 and len(r.json()["credits"]) == n0 + 1
+    assert c.post(f"/framework-versions/{vid}/credits", json=dict(code="NEW-1", category="Energy", name="x"), headers=a).status_code == 409
+    assert c.post(f"/framework-versions/{vid}/credits", json=dict(code="NEW-2", category="", name="x"), headers=a).status_code == 422
+    nid = next(x["id"] for x in r.json()["credits"] if x["code"] == "NEW-1")
+    assert c.put(f"/framework-versions/{vid}/credits/{nid}", json=dict(code="EN-001"), headers=a).status_code == 409
+    assert c.put(f"/framework-versions/{vid}/credits/{nid}", json=dict(code="NEW-9", category="Water", max_points=-1), headers=a).status_code == 422
+    assert c.put(f"/framework-versions/{vid}/credits/{nid}", json=dict(code="NEW-9", category="Water"), headers=a).status_code == 200
+    d = c.post(f"/framework-versions/{vid}/credits", json=dict(code="EN-001", category="Energy", name="dup"), headers=a)
+    assert c.delete(f"/framework-versions/{vid}/credits/{nid}", headers=a).json()["credits"].__len__() == n0
+    # clone then publish; published versions stay immutable, drafts can be discarded
+    assert c.post(f"/framework-versions/{vid}/publish", headers=a).status_code == 200
+    assert c.post(f"/framework-versions/{vid}/credits", json=dict(code="LATE", category="X", name="x"), headers=a).status_code == 409 and c.put(f"/framework-versions/{vid}/meta", json=dict(version="9"), headers=a).status_code == 409
+    assert c.delete(f"/framework-versions/{vid}", headers=a).status_code == 409
+    assert c.post(f"/framework-versions/{vid}/clone", json=dict(version="1.1"), headers=a).status_code == 409
+    v2 = c.post(f"/framework-versions/{vid}/clone", json=dict(version="2.0"), headers=a).json()["version_id"]
+    e2 = c.get(f"/framework-versions/{v2}/editor", headers=a).json(); assert e2["editable"] and len(e2["credits"]) == n0 and e2["requires_technical_review"] and e2["levels"][1]["name"] == "Gold"
+    assert c.delete(f"/framework-versions/{v2}", headers=a).status_code == 200 and c.get(f"/framework-versions/{v2}/editor", headers=a).status_code == 404
+    assert {"framework.credit.add", "framework.clone", "framework.discard", "framework.meta.edit"} <= {x["action"] for x in c.get("/audit?limit=200", headers=a).json()}

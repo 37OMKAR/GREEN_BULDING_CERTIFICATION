@@ -160,3 +160,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-13 | Move draft applications to a new framework version + local run script; 83 tests on SQLite | Pushed |
 | 2026-12-13 | Single sign-on (OpenID Connect, code + PKCE, id-token verification, domain allow-list, identity linking by subject, optional auto-create, MFA handling) + admin UI + migration 0021; 84 tests on PG under RLS | Pushed |
 | 2026-12-13 | Data export (organisation ZIP, personal), retention policies + job, legal holds, identity erasure + migration 0022 | Pushed |
+| 2026-12-13 | Visual credit editor: draft edit/clone/discard, validation gate on publish; 86 tests | Pushed |

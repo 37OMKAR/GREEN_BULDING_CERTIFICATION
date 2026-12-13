@@ -253,7 +253,7 @@ async function adm(){const [os,us,fs,au,ob,sc,sso,rt]=await Promise.all([api('/o
   <select id=r${x.id}>${ro(x.role)}</select><select id=o${x.id}>${oo(x.org_id)}</select><button onclick="saveUser(${x.id})">Save</button>
   <button onclick="resetPw(${x.id})">Reset password</button> <button onclick="invite(${x.id})">Send invite</button> <button onclick="eraseUser(${x.id})">Erase identity</button> <button onclick="userAct(${x.id},'${x.active?'disable':'enable'}')">${x.active?'Disable':'Enable'}</button>${x.mfa?` <button onclick="userAct(${x.id},'mfa-reset')">Reset MFA</button>`:''}</div>`).join('')}
  <div class=card><input id=ne placeholder="email"><select id=nr>${ro('owner')}</select><select id=no>${oo()}</select><input id=np type=password placeholder="password (min 10)"><button onclick="addUser()">Add user</button></div>
- <h3>Frameworks</h3>${fs.map(f=>`<div class=card><b>${esc(f.name)}</b> <span class=tag>${esc(f.code)}</span>${f.versions.map(v=>`<div><small>v${esc(v.version)} · ${v.credits} credits · ${v.published?'published':`draft <button onclick="pubFw(${v.id})">Publish</button>`}</small></div>`).join('')}</div>`).join('')}
+ <h3>Frameworks</h3>${fs.map(f=>`<div class=card><b>${esc(f.name)}</b> <span class=tag>${esc(f.code)}</span>${f.versions.map(v=>`<div><small>v${esc(v.version)} · ${v.credits} credits · ${v.published?'published':'draft'} <button onclick="fwEd(${v.id})">${v.published?'View':'Edit'}</button>${v.published?'':` <button onclick="pubFw(${v.id})">Publish</button>`}</small></div>`).join('')}</div>`).join('')}
  <div class=card><b>New framework version (JSON)</b><textarea id=fwj rows=6 style="width:100%" placeholder='{"code":"X","name":"X","version":"1","building_types":["commercial"],"levels":[...],"credits":[...]}'></textarea><button onclick="addFw()">Create draft</button></div>
  <h3>E-mail and scheduler</h3><div class=card><b>E-mail:</b> backend <span class=tag>${esc(ob?ob.backend:'?')}</span> ${ob?Object.entries(ob.counts).map(([k,v])=>`<span class=tag>${k}: ${v}</span>`).join(' '):''}
   <button onclick="mailRun()">Deliver now</button> <button onclick="mailTest()">Send test to me</button>
@@ -281,6 +281,40 @@ async function retRun(){const d=await api('/admin/retention/run','POST',{dry_run
 async function holdAdd(){if(await api('/admin/legal-holds','POST',{org_id:+$('hol').value,reason:$('hor').value}))adm()}
 async function holdRel(id){if(await api('/admin/legal-holds/'+id+'/release','POST'))adm()}
 async function eraseUser(id){if(!confirm('Erase this person\'s identity? This cannot be undone.'))return;const r=await api('/users/'+id+'/anonymise','POST',{confirm:true});if(r){alert(r.note);adm()}}
+
+function fwBar(sm){const tot=sm.points_available||1;const cols=['#2e7d32','#1565c0','#ef6c00','#6a1b9a','#00838f','#8d6e63','#c62828'];let i=0;
+ const segs=Object.entries(sm.by_category).map(([k,v])=>`<div title="${esc(k)}: ${v} points" style="flex:${v};background:${cols[i++%cols.length]};color:#fff;font-size:11px;padding:2px 4px;overflow:hidden;white-space:nowrap">${esc(k)} ${v}</div>`).join('');
+ const marks=sm.levels.map(l=>l.min_points>sm.points_available?'':`<div title="${esc(l.name)} from ${l.min_points}" style="position:absolute;left:${100*l.min_points/tot}%;top:-4px;bottom:-4px;border-left:2px solid #000"><span style="position:absolute;top:-16px;left:2px;font-size:11px;white-space:nowrap">${esc(l.name)} ${l.min_points}</span></div>`).join('');
+ return `<div style="position:relative;margin:22px 0 8px"><div style="display:flex;height:22px">${segs}</div>${marks}</div><small>${sm.points_available} points available · ${sm.prerequisites} prerequisite(s) · ${sm.credits} credits</small>`}
+function fwPanel(e){return `<div id=edsum>${fwBar(e.summary)}${e.problems.length?e.problems.map(p=>`<div style="color:${p.level=='error'?'#b71c1c':'#8a6d00'}"><small>${p.level=='error'?'✖':'⚠'} ${esc(p.credit?p.credit+': ':'')}${esc(p.message)}</small></div>`).join(''):'<div style="color:#2e7d32"><small>✔ no problems found</small></div>'}</div>`}
+async function fwEd(vid){const e=await api('/framework-versions/'+vid+'/editor');if(!e)return;window.edv=vid;const ro=e.editable?'':'disabled';
+ const cats=[...new Set(e.credits.map(c=>c.category))];
+ $('out').innerHTML=`<button onclick="adm()">← Back to admin</button><h3>${esc(e.framework.name)} <span class=tag>${esc(e.framework.code)}</span> v${esc(e.version)} <span class=tag>${esc(e.state)}</span></h3>
+ ${e.editable?'':'<div class=card><small>Published versions cannot be changed. Clone it to a new draft to make changes (or publish an addendum).</small> <input id=cln placeholder="new version label"><button onclick="fwClone()">Clone to draft</button></div>'}
+ <div class=card><b>Details</b><br>Version <input id=ev ${ro} value="${esc(e.version)}" onchange="fwMeta({version:this.value})" style="width:90px">
+  Building types <input id=ebt ${ro} value="${esc((e.building_types||[]).join(', '))}" onchange="fwMeta({building_types:this.value.split(',').map(x=>x.trim()).filter(Boolean)})">
+  Validity (years, blank = no expiry) <input id=evy ${ro} type=number min=1 value="${e.validity_years??''}" onchange="fwMeta(this.value?{validity_years:+this.value}:{clear_validity:true})" style="width:70px">
+  <label><input type=checkbox ${ro} ${e.requires_technical_review?'checked':''} onchange="fwMeta({requires_technical_review:this.checked})">technical review required</label></div>
+ <div class=card><b>Rating levels</b>${e.levels.map((l,i)=>`<div><input ${ro} value="${esc(l.name)}" onchange="fwLevel(${i},'name',this.value)"> from <input ${ro} type=number min=0 value="${l.min_points}" onchange="fwLevel(${i},'min_points',+this.value)" style="width:70px"> points ${e.editable?`<button onclick="fwLevelDel(${i})">Remove</button>`:''}</div>`).join('')}
+  ${e.editable?'<button onclick="fwLevelAdd()">Add level</button>':''}</div>
+ <div class=card><b>Points</b>${fwPanel(e)}</div>
+ ${cats.map(k=>`<div class=card><b>${esc(k)}</b>${e.credits.filter(c=>c.category==k).map(c=>`<div><input ${ro} value="${esc(c.code)}" style="width:90px" onchange="fwCr(${c.id},'code',this.value)"> <input ${ro} value="${esc(c.name)}" style="width:280px" onchange="fwCr(${c.id},'name',this.value)">
+   <input ${ro} value="${esc(c.category)}" style="width:110px" onchange="fwCr(${c.id},'category',this.value)"> <label><input type=checkbox ${ro} ${c.mandatory?'checked':''} onchange="fwCr(${c.id},'mandatory',this.checked)">prerequisite</label>
+   <input ${ro} type=number min=0 step=0.5 value="${c.max_points}" style="width:70px" onchange="fwCr(${c.id},'max_points',+this.value)"> pts ${e.editable?`<button onclick="fwCrDel(${c.id})">Remove</button>`:''}</div>`).join('')}</div>`).join('')}
+ ${e.editable?`<div class=card><b>Add a credit</b><br><input id=nc_code placeholder="code" style="width:90px"><input id=nc_name placeholder="name" style="width:280px"><input id=nc_cat placeholder="category" list=catl style="width:110px"><datalist id=catl>${cats.map(k=>`<option>${esc(k)}</option>`).join('')}</datalist>
+   <label><input type=checkbox id=nc_man>prerequisite</label><input id=nc_pts type=number min=0 step=0.5 value=1 style="width:70px"> pts <button onclick="fwCrAdd()">Add</button></div>
+  <div class=card><button onclick="fwPub()">Publish this version</button> <button onclick="fwDiscard()">Discard draft</button> <small>Publishing is refused while errors remain.</small></div>`:''}`}
+async function fwRefresh(){const e=await api('/framework-versions/'+edv+'/editor');if(e)fwEd(edv)}
+async function fwMeta(b){const r=await api('/framework-versions/'+edv+'/meta','PUT',b);if(r)fwRefresh()}
+async function fwLevel(i,k,v){const e=await api('/framework-versions/'+edv+'/editor');if(!e)return;const lv=e.levels.map(l=>({...l}));lv[i][k]=v;fwMeta({levels:lv})}
+async function fwLevelDel(i){const e=await api('/framework-versions/'+edv+'/editor');if(!e)return;fwMeta({levels:e.levels.filter((_,j)=>j!=i)})}
+async function fwLevelAdd(){const e=await api('/framework-versions/'+edv+'/editor');if(!e)return;fwMeta({levels:[...e.levels,{name:'New level',min_points:(Math.max(0,...e.levels.map(l=>l.min_points))||0)+10}]})}
+async function fwCr(id,k,v){const r=await api('/framework-versions/'+edv+'/credits/'+id,'PUT',{[k]:v});fwRefresh()}
+async function fwCrDel(id){if(await api('/framework-versions/'+edv+'/credits/'+id,'DELETE'))fwRefresh()}
+async function fwCrAdd(){if(await api('/framework-versions/'+edv+'/credits','POST',{code:$('nc_code').value,name:$('nc_name').value,category:$('nc_cat').value,mandatory:$('nc_man').checked,max_points:+$('nc_pts').value||0}))fwRefresh()}
+async function fwClone(){const v=$('cln').value;if(!v)return alert('Enter a version label');const r=await api('/framework-versions/'+edv+'/clone','POST',{version:v});if(r){edv=r.version_id;fwRefresh()}}
+async function fwPub(){if(!confirm('Publish? A published version can no longer be edited.'))return;if(await api('/framework-versions/'+edv+'/publish','POST')){fwRefresh()}}
+async function fwDiscard(){if(!confirm('Discard this draft?'))return;if(await api('/framework-versions/'+edv,'DELETE'))adm()}
 async function invite(id){const r=await api('/users/'+id+'/invite','POST');if(!r)return;alert(r.emailed?'Invitation e-mailed.':'No e-mail is set up. Give this link to the user:\n\n'+location.origin+r.link.replace(/^https?:\/\/[^/]*/,''))}
 async function mailRun(){const r=await api('/admin/outbox/run','POST');if(r){alert(JSON.stringify(r));adm()}}
 async function mailTest(){const r=await api('/admin/email-test','POST',{});if(r)alert('Sent to '+r.sent_to)}

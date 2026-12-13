@@ -77,7 +77,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Project pinned to version | DONE | |
 | Credit attributes | PARTIAL | Has code, category, name, mandatory, max points. Missing objective, eligibility conditions, required calculations, evidence requirements, validation rules, review procedure, effective date |
 | Addenda, effective dates, migration with impact preview (FWK-003/004) | PARTIAL | Addenda (edit / add / remove credits, levels, validity) publish as a new version with the base left untouched; effective-from/until dates; impact preview per application (score and rating before and after); recertification uses the amended version. Draft applications can be moved to an in-force version of the same framework after a preview (claims carried by credit code and capped, evidence re-mapped, history entry); applications under review stay put. Not built: visual credit editor |
-| Admin UI for frameworks (FWK-005) | PARTIAL | Admin tab: list, create from JSON, publish; no visual credit editor |
+| Admin UI for frameworks (FWK-005) | DONE | Visual credit editor (Admin → Frameworks → Edit): draft details, rating levels, credits grouped by category with inline editing, add/remove, points bar with level thresholds, live validation (duplicate codes, unreachable levels, missing names/categories; errors block publishing), clone any version to a new draft, discard drafts; published versions are read-only. Open: drag-to-reorder credits, JSON/Excel import into an existing draft, per-credit evidence-requirement definitions |
 | Draft validation, bulk import (FWK-006/007) | NOT STARTED | |
 | Real IGBC/GRIHA/LEED/ECBC content | NOT STARTED | Needs authorised documents |
 

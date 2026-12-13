@@ -291,7 +291,9 @@ def create_app(db_url=None):
         log(s, u.email, "user.create", f"user:{x.id}"); s.commit(); return {"id": x.id}
 
     # ---- frameworks (FWK) ----
-    from .frameworks import state as FW_state
+    from .frameworks import state as FW_state, validate as FW_validate
+    def ver_meta(v): return {"building_types": v.building_types, "levels": v.levels, "validity_years": v.validity_years}
+    def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]
     class FwIn(BaseModel):
         code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None; requires_technical_review: bool = False
     @app.post("/frameworks")
@@ -308,8 +310,10 @@ def create_app(db_url=None):
     def publish(vid: int, u=Depends(user), s=Depends(db)):
         need(u, "admin"); v = s.get(FrameworkVersion, vid)
         if not v or not v.credits: raise HTTPException(422, "version empty or missing")
+        bad = [x["message"] for x in FW_validate(ver_meta(v), v_content(v)) [0] if x["level"] == "error"]
+        if bad: raise HTTPException(422, "fix these before publishing: " + "; ".join(bad))
         v.published = True; log(s, u.email, "framework.publish", f"version:{vid}"); s.commit(); return {"published": True}
-    class CreditEdit(BaseModel): name: str | None = None; mandatory: bool | None = None; max_points: float | None = None
+    class CreditEdit(BaseModel): name: str | None = None; mandatory: bool | None = None; max_points: float | None = None; code: str | None = None; category: str | None = None
     @app.put("/framework-versions/{vid}/credits/{cid}")
     def edit_credit(vid: int, cid: int, e: CreditEdit, u=Depends(user), s=Depends(db)):
         need(u, "admin"); v = s.get(FrameworkVersion, vid)
@@ -317,8 +321,77 @@ def create_app(db_url=None):
         if v.published: raise HTTPException(409, "published versions are immutable")
         c = s.get(Credit, cid)
         if not c or c.version_id != vid: raise HTTPException(404)
-        for k, val in e.model_dump(exclude_none=True).items(): setattr(c, k, val)
+        if e.code is not None and e.code.strip() != c.code and any(x.code == e.code.strip() for x in v.credits): raise HTTPException(409, "another credit already has that code")
+        if e.max_points is not None and e.max_points < 0: raise HTTPException(422, "max points must be 0 or more")
+        for k, val in e.model_dump(exclude_none=True).items(): setattr(c, k, val.strip() if isinstance(val, str) else val)
         log(s, u.email, "framework.credit.edit", f"credit:{cid}", e.model_dump(exclude_none=True)); s.commit(); return {"ok": True}
+    # ---- visual credit editor (drafts only) ----
+    def draft_of(s, vid):
+        v = s.get(FrameworkVersion, vid)
+        if not v: raise HTTPException(404, "version not found")
+        if v.published: raise HTTPException(409, "published versions are immutable; clone it to a new draft to change it")
+        return v
+    def editor_json(s, v):
+        s.expire(v, ["credits"])
+        probs, summ = FW_validate(ver_meta(v), v_content(v)); fw = s.get(Framework, v.framework_id)
+        return {"id": v.id, "framework": {"id": fw.id, "code": fw.code, "name": fw.name}, "version": v.version, "published": v.published, "state": FW_state(v), "editable": not v.published, "building_types": v.building_types, "levels": v.levels,
+                "validity_years": v.validity_years, "requires_technical_review": v.requires_technical_review, "credits": [{"id": c.id, "code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits],
+                "problems": probs, "summary": summ, "can_publish": not any(p["level"] == "error" for p in probs) and not v.published}
+    @app.get("/framework-versions/{vid}/editor")
+    def fw_editor(vid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = s.get(FrameworkVersion, vid)
+        if not v: raise HTTPException(404, "version not found")
+        return editor_json(s, v)
+    class MetaIn(BaseModel):
+        version: str | None = None; building_types: list[str] | None = None; levels: list[dict] | None = None; validity_years: int | None = None; clear_validity: bool = False; requires_technical_review: bool | None = None
+    @app.put("/framework-versions/{vid}/meta")
+    def fw_meta(vid: int, i: MetaIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = draft_of(s, vid)
+        if i.version is not None:
+            nv = i.version.strip()
+            if not nv: raise HTTPException(422, "version label is required")
+            if s.query(FrameworkVersion).filter(FrameworkVersion.framework_id == v.framework_id, FrameworkVersion.version == nv, FrameworkVersion.id != v.id).count(): raise HTTPException(409, "that version label is already used")
+            v.version = nv
+        if i.building_types is not None: v.building_types = [b.strip() for b in i.building_types if b.strip()]
+        if i.levels is not None:
+            if any(not isinstance(l, dict) for l in i.levels): raise HTTPException(422, "levels must be objects with name and min_points")
+            v.levels = [{"name": str(l.get("name", "")).strip(), "min_points": l.get("min_points")} for l in i.levels]
+        if i.clear_validity: v.validity_years = None
+        elif i.validity_years is not None: v.validity_years = i.validity_years
+        if i.requires_technical_review is not None: v.requires_technical_review = i.requires_technical_review
+        log(s, u.email, "framework.meta.edit", f"version:{vid}"); s.commit(); return editor_json(s, v)
+    class CreditNew(BaseModel): code: str; category: str; name: str; mandatory: bool = False; max_points: float = 0
+    @app.post("/framework-versions/{vid}/credits")
+    def fw_credit_add(vid: int, i: CreditNew, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = draft_of(s, vid); code = i.code.strip()
+        if not code or not i.name.strip() or not i.category.strip(): raise HTTPException(422, "code, category and name are required")
+        if i.max_points < 0: raise HTTPException(422, "max points must be 0 or more")
+        if any(c.code == code for c in v.credits): raise HTTPException(409, "another credit already has that code")
+        c = Credit(version_id=vid, code=code, category=i.category.strip(), name=i.name.strip(), mandatory=i.mandatory, max_points=0 if i.mandatory else i.max_points); s.add(c); s.flush()
+        log(s, u.email, "framework.credit.add", f"credit:{c.id}", {"code": code}); s.commit(); return editor_json(s, v)
+    @app.delete("/framework-versions/{vid}/credits/{cid}")
+    def fw_credit_del(vid: int, cid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = draft_of(s, vid); c = s.get(Credit, cid)
+        if not c or c.version_id != vid: raise HTTPException(404)
+        s.delete(c); log(s, u.email, "framework.credit.remove", f"credit:{cid}", {"code": c.code}); s.commit(); s.expire(v); return editor_json(s, v)
+    class CloneIn(BaseModel): version: str
+    @app.post("/framework-versions/{vid}/clone")
+    def fw_clone(vid: int, i: CloneIn, u=Depends(user), s=Depends(db)):
+        """Copy any version (published or not) into a new draft of the same framework, to be edited and published separately."""
+        need(u, "admin"); v = s.get(FrameworkVersion, vid); nv = i.version.strip()
+        if not v: raise HTTPException(404, "version not found")
+        if not nv: raise HTTPException(422, "version label is required")
+        if s.query(FrameworkVersion).filter_by(framework_id=v.framework_id, version=nv).count(): raise HTTPException(409, "that version label is already used")
+        n = FrameworkVersion(framework_id=v.framework_id, version=nv, building_types=list(v.building_types or []), levels=[dict(l) for l in v.levels or []], validity_years=v.validity_years, requires_technical_review=v.requires_technical_review)
+        s.add(n); s.flush()
+        for c in v.credits: s.add(Credit(version_id=n.id, code=c.code, category=c.category, name=c.name, mandatory=c.mandatory, max_points=c.max_points))
+        log(s, u.email, "framework.clone", f"version:{n.id}", {"from": vid}); s.commit(); return {"version_id": n.id}
+    @app.delete("/framework-versions/{vid}")
+    def fw_discard(vid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = draft_of(s, vid)
+        if s.query(Application).filter_by(version_id=vid).count() or s.query(FrameworkAddendum).filter((FrameworkAddendum.base_version_id == vid) | (FrameworkAddendum.result_version_id == vid)).count(): raise HTTPException(409, "this draft is referenced by applications or addenda")
+        log(s, u.email, "framework.discard", f"version:{vid}", {"version": v.version}); s.delete(v); s.commit(); return {"ok": True}
+
     @app.get("/frameworks")
     def list_fw(u=Depends(user), s=Depends(db)):
         need(u, "admin")
@@ -333,7 +406,6 @@ def create_app(db_url=None):
 
     # ---- framework addenda and effective dates ----
     from . import frameworks as FW
-    def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]
     def v_child(s, v): return s.query(FrameworkVersion).filter_by(parent_version_id=v.id, published=True).order_by(FrameworkVersion.id.desc()).first()
     def latest_in_chain(s, v):
         while True:

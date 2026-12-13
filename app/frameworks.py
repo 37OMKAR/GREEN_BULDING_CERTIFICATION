@@ -98,3 +98,49 @@ def preview_application(old_credits_db, old_levels, assessments, new_credits, ne
     return {"old": {"points": old["total_points"], "rating": old["rating"], "prerequisites_met": old["prerequisites_met"]},
             "new": {"points": new["total_points"], "rating": new["rating"], "prerequisites_met": new["prerequisites_met"] and not unmet},
             "points_lost_to_removed_credits": lost, "claims_capped": capped, "new_mandatory_credits": unmet, "rating_changes": old["rating"] != new["rating"]}
+
+
+# ---------------------------------------------------------------- editor support
+def validate(meta, credits):
+    """Check a framework version's content as the visual editor shows it. Returns (problems, summary). Errors block publishing; warnings do not."""
+    P = []
+    def err(m, code=None): P.append({"level": "error", "message": m, "credit": code})
+    def warn(m, code=None): P.append({"level": "warning", "message": m, "credit": code})
+    if not credits: err("the version has no credits")
+    seen = {}
+    for c in credits:
+        code = (c.get("code") or "").strip()
+        if not code: err("a credit has no code"); continue
+        if code in seen: err(f"credit code {code} is used more than once", code)
+        seen[code] = c
+        if not (c.get("name") or "").strip(): err("credit has no name", code)
+        if not (c.get("category") or "").strip(): err("credit has no category", code)
+        mp = c.get("max_points")
+        if not isinstance(mp, (int, float)) or isinstance(mp, bool) or mp < 0: err("max points must be a number of 0 or more", code); continue
+        if c.get("mandatory") and mp != 0: warn("a prerequisite does not earn points; its max points are ignored in scoring", code)
+        if not c.get("mandatory") and mp == 0: warn("this credit can never earn points", code)
+    avail = sum(c["max_points"] for c in credits if not c.get("mandatory") and isinstance(c.get("max_points"), (int, float)) and c["max_points"] > 0)
+    if credits and not any(c.get("mandatory") for c in credits): warn("no prerequisites (mandatory credits) are defined")
+    if not meta.get("building_types"): err("choose at least one building type")
+    y = meta.get("validity_years")
+    if y is not None and (not isinstance(y, int) or y <= 0 or y > 50): err("validity must be a whole number of years between 1 and 50, or empty for no expiry")
+    lv = meta.get("levels") or []
+    if not lv: err("define at least one rating level")
+    names = set()
+    for l in lv:
+        n = (l.get("name") or "").strip()
+        if not n: err("a rating level has no name"); continue
+        if n in names: err(f"rating level {n} appears twice")
+        names.add(n)
+        m = l.get("min_points")
+        if not isinstance(m, (int, float)) or isinstance(m, bool) or m < 0: err(f"level {n}: minimum points must be 0 or more"); continue
+        if m > avail: err(f"level {n} needs {m:g} points but only {avail:g} can be earned, so it can never be awarded")
+        if m == 0: warn(f"level {n} starts at 0 points, so anyone meeting the prerequisites gets it")
+    mins = sorted(l["min_points"] for l in lv if isinstance(l.get("min_points"), (int, float)))
+    if len(mins) != len(set(mins)): err("two rating levels have the same minimum points")
+    cats = {}
+    for c in credits:
+        if not c.get("mandatory") and isinstance(c.get("max_points"), (int, float)): cats[c.get("category") or "(none)"] = cats.get(c.get("category") or "(none)", 0) + c["max_points"]
+    summary = {"credits": len(credits), "prerequisites": sum(1 for c in credits if c.get("mandatory")), "points_available": avail, "by_category": cats,
+               "levels": [{"name": l.get("name"), "min_points": l.get("min_points"), "percent_of_available": round(100 * l["min_points"] / avail, 1) if avail and isinstance(l.get("min_points"), (int, float)) else None} for l in sorted(lv, key=lambda l: l.get("min_points") if isinstance(l.get("min_points"), (int, float)) else 0)]}
+    return P, summary
