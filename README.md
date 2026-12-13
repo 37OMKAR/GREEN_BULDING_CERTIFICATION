@@ -24,6 +24,14 @@
 |:--:|:--:|:--:|:--:|:--:|:--:|
 | framework definitions | UI modules | API routes | DB migrations | user roles | screens captured |
 
+## 📈 The numbers
+
+<p align="center"><img src="docs/charts/quality_tiles.svg" alt="Quality tiles" width="740"></p>
+<p align="center"><img src="docs/charts/frameworks_by_status.svg" alt="Frameworks by family and status" width="740"></p>
+<p align="center"><img src="docs/charts/credits_by_family.svg" alt="Credit entries per family" width="740"></p>
+
+<sub>Framework and credit figures are counted from `data/frameworks/*.json`; test figures are from the last full runs (commit `cfacf11`).</sub>
+
 ## ✨ Features
 
 ### 🏢 Certification workflow
