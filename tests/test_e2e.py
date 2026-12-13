@@ -2261,3 +2261,20 @@ def test_construction_monitoring(c):
     assert c.put(f"/inspection-schedule/{s1}", json=dict(status="done", inspection_id=ins), headers=o).status_code == 200 and c.put(f"/inspection-schedule/{s1}", json=dict(status="bogus"), headers=o).status_code == 422
     assert not c.get(f"/buildings/{bid}/construction", headers=o).json()["inspections"][0]["overdue"]
     mkuser(c, "ext@else2", role="owner", org="Else Org3"); assert c.get(f"/buildings/{bid}/construction", headers=H("ext@else2")).status_code == 404
+
+def test_map_views(c):
+    o = H("own@abc"); a = c.post("/buildings", json=dict(name="Map A", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json()["id"]
+    b = c.post("/buildings", json=dict(name="Map B", category="commercial", **{**LL(), "lat": 19.2, "lon": 73.0}, built_up_area=500, floors=1), headers=o).json()["id"]
+    ring = [[72.80, 19.00], [72.81, 19.00], [72.81, 19.01], [72.80, 19.01]]
+    assert c.post(f"/buildings/{a}/boundary", json={"ring": ring}, headers=o).status_code == 200
+    c.post(f"/buildings/{a}/climate", json=dict(hazard="flood", level="high", evidence_type="modelled", source="atlas", source_date="2026-01-01"), headers=o)
+    c.post(f"/buildings/{a}/climate", json=dict(hazard="heat", level="low", evidence_type="observed", source="imd", source_date="2026-01-01"), headers=o)
+    m = c.get("/portfolio/map", headers=o).json(); ids = {p["id"]: p for p in m["points"]}
+    assert a in ids and b in ids and ids[a]["highest_hazard"] == {"level": "high", "hazard": "flood"} and ids[b]["highest_hazard"] is None
+    assert m["bounds"]["south"] <= m["bounds"]["north"] and m["unplaced"] == []
+    d = c.get(f"/buildings/{a}/map", headers=o).json(); assert d["boundary"] and d["site_area_m2"] > 0 and d["hazards"] == {"flood": "high", "heat": "low"} and any(n["id"] == b for n in d["neighbours"])
+    assert c.get(f"/buildings/{b}/map", headers=o).json()["boundary"] is None
+    mkuser(c, "ext@map", role="owner", org="Map Org"); assert c.get(f"/buildings/{a}/map", headers=H("ext@map")).status_code == 404
+    assert all(p["id"] not in (a, b) for p in c.get("/portfolio/map", headers=H("ext@map")).json()["points"])
+    assert c.get("/map/config", headers=o).json() == {"tile_url": "", "attribution": ""}
+    assert any(p["id"] == a for p in c.get("/portfolio/map", headers=H("admin@platform")).json()["points"])

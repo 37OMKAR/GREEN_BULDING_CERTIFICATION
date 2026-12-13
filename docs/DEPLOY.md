@@ -38,3 +38,5 @@ Scanning: the compose file runs ClamAV (`clamav` service, about 1.5 GB of memory
 - Back up the `pgdata` and `uploads` volumes (for example nightly `pg_dump` plus a copy of `uploads`) and test a restore.
 - Replace the invented SAMPLE framework with authorised framework content.
 - Decide whether uploads use the volume or a bucket, and review the retention periods (Admin → Data retention).
+
+Optional map basemap: set `MAP_TILE_URL` (e.g. `https://tiles.example/{z}/{x}/{y}.png`) and `MAP_ATTRIBUTION`; leave unset for the plain offline map.

@@ -172,3 +172,6 @@ Living file. **Update the checkboxes after every work step** so context is never
 
 ## Construction monitoring (done)
 Migration 0024; `app/construction.py`; milestones, stage checklists, inspection schedule; Construction tab; test `test_construction_monitoring`.
+
+## Map views (done)
+`/portfolio/map`, `/buildings/{id}/map`, `/map/config`; Map tab (SVG, optional tile basemap via MAP_TILE_URL); test `test_map_views`.

@@ -57,7 +57,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Campus, floors hierarchy (REG-004) | DONE | Campuses group buildings; floors with areas |
 | Ownership change history (REG-005) | DONE | Admin-only transfer, full history |
 | CSV bulk import (REG-006) | DONE | Dry run, row-level errors, 500 rows max |
-| Map view (REG-007) | NOT STARTED | Boundary is stored, but no map is drawn |
+| Map view (REG-007) | DONE | Map tab: site boundary drawn to scale with climate hazards; no external service needed. Optional street/satellite basemap by setting MAP_TILE_URL (e.g. a `{z}/{x}/{y}` tile server) and MAP_ATTRIBUTION. No in-map boundary drawing or editing (boundary is entered as coordinates) |
 | Edit building after creation | DONE | Field-level history; core fields lock during assessment |
 
 ### 03 Project lifecycle
@@ -133,10 +133,10 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Site boundary validation, area, centroid | DONE | |
 | Climate indicators with evidence types and sources | DONE | Manually entered |
 | Hazard profile with "requires assessment" | DONE | |
-| Interactive map, satellite layers | NOT STARTED | |
+| Interactive map, satellite layers | PARTIAL | Clickable markers and site boundary; basemap only through MAP_TILE_URL; no pan/zoom, no layers |
 | Live hazard/vegetation/heat datasets | NOT STARTED | Needs approved sources |
 | Site climate risk score, resilience assessment, adaptation planner | NOT STARTED | |
-| GIS portfolio map | NOT STARTED | |
+| GIS portfolio map | DONE | Portfolio map coloured by certificate status, with highest hazard, EUI and open non-conformances per building; no clustering |
 
 ### 13 Construction monitoring
 | Feature | Status | Note |

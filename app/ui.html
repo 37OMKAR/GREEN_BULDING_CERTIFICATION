@@ -106,10 +106,10 @@ ssoInit();
 async function logout(){try{await fetch('/logout',{method:'POST',headers:{'Authorization':'Bearer '+(window.tok||'')}})}catch(e){}window.tok=null;window.role=null;document.body.classList.remove('authed');$('pw').value='';$('out').innerHTML=''}
 function gate(){document.querySelectorAll('[data-r]').forEach(e=>e.classList.toggle('hide',!e.dataset.r.split(',').includes(window.role)))}
 new MutationObserver(gate).observe(document.getElementById('out'),{childList:true,subtree:true});
-const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['met','Meters'],['ww','Water &amp; waste'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['calc','Calculators'],['con','Construction'],['insp','Inspections']]],['Account',[['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
+const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['map','Map'],['met','Meters'],['ww','Water &amp; waste'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['calc','Calculators'],['con','Construction'],['insp','Inspections']]],['Account',[['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
 function go(t){tab=t;const nv=NAV();$('nav').innerHTML=nv.map(([g,items])=>`<div class=grp>${g}</div>`+items.map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')).join('');
  $('crumb').innerHTML=Object.fromEntries(nv.flatMap(x=>x[1]))[t]||'';
- ({dash,calc,con,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
+ ({dash,map:mapv,calc,con,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -250,6 +250,35 @@ async function runSave(){const r=await api('/energy/savings','POST',{building_id
  if(r)$('sres').innerHTML=`<p>Savings <b>${r.savings_kwh.toFixed(0)} kWh (${r.savings_pct.toFixed(1)}%)</b><br><small>${esc(r.status)}</small></p>`}
 async function hist(){const h=await api(`/buildings/${bid}/calculations`)||[];
  $('hist').innerHTML='<h4>Stored results</h4>'+h.map(r=>`<div class=card>${esc(r.indicator)}: <b>${(+r.value).toFixed(2)} ${esc(r.unit)}</b> <span class=tag>${esc(r.basis)}</span> <small>${esc(r.period)}</small></div>`).join('')}
+// ---- map ----
+const mx=lon=>(lon+180)/360,my=lat=>{const r=lat*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2};
+const HZC={low:'#4C9A6A',moderate:'#E0A526',high:'#D9622B',very_high:'#B3261E'};
+function mapSvg(pts,rings,cfg,W,H){ // pts: [{lat,lon,color,label,id}], rings: [[lon,lat]...]
+ const xs=[],ys=[];pts.forEach(p=>{xs.push(mx(p.lon));ys.push(my(p.lat))});rings.forEach(r=>r.forEach(q=>{xs.push(mx(q[0]));ys.push(my(q[1]))}));
+ let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);const pad=Math.max(x1-x0,y1-y0,rings.length?0.00001:0.0004)*0.25+(rings.length?0.000002:0.0002);x0-=pad;x1+=pad;y0-=pad;y1+=pad;
+ const k=Math.min(W/(x1-x0),H/(y1-y0)),ox=(W-(x1-x0)*k)/2,oy=(H-(y1-y0)*k)/2,X=v=>ox+(v-x0)*k,Y=v=>oy+(v-y0)*k;
+ let tiles='';if(cfg&&cfg.tile_url){const z=Math.max(1,Math.min(18,Math.floor(Math.log2(k/256)))),n=2**z;
+  for(let tx=Math.floor(x0*n);tx<=Math.floor(x1*n);tx++)for(let ty=Math.floor(y0*n);ty<=Math.floor(y1*n);ty++){if(ty<0||ty>=n)continue;const u=cfg.tile_url.replace('{z}',z).replace('{x}',((tx%n)+n)%n).replace('{y}',ty);
+   tiles+=`<image href="${esc(u)}" x="${X(tx/n)}" y="${Y(ty/n)}" width="${k/n+0.6}" height="${k/n+0.6}"/>`}}
+ const poly=rings.map(r=>`<polygon points="${r.map(q=>X(mx(q[0])).toFixed(1)+','+Y(my(q[1])).toFixed(1)).join(' ')}" fill="#1F6B4A33" stroke="#1F6B4A" stroke-width="2"/>`).join('');
+ const dots=pts.map(p=>`<g style="cursor:pointer" onclick="mapPick(${p.id})"><circle cx="${X(mx(p.lon)).toFixed(1)}" cy="${Y(my(p.lat)).toFixed(1)}" r="${p.r||11}" fill="${p.color}" stroke="#fff" stroke-width="2.5"/><text x="${(X(mx(p.lon))+16).toFixed(1)}" y="${(Y(my(p.lat))+4).toFixed(1)}" font-size="15" font-weight="600" fill="#12362A" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(p.label||'')}</text></g>`).join('');
+ return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;border-radius:14px;background:#E9EFE7;border:1px solid var(--line)">${tiles}${poly}${dots}</svg>${cfg&&cfg.attribution?`<small>${esc(cfg.attribution)}</small>`:''}`}
+let MAPD=null;
+async function mapv(){const pick=await buildingPicker();const [cfg,pm,bm]=await Promise.all([qapi('/map/config'),api('/portfolio/map'),api(`/buildings/${bid}/map`)]);if(!pm)return;MAPD=pm;
+ const colr=p=>!p.certificate?'#8A948E':p.certificate.status=='Active'?'#1F6B4A':'#D9622B';
+ const pts=pm.points.map(p=>({...p,color:colr(p),label:p.name}));
+ let site='';if(bm){const one=[{lat:bm.building.lat,lon:bm.building.lon,id:bm.building.id,color:'#1F6B4A',label:bm.building.name,r:7}].concat(bm.neighbours.map(n=>({lat:n.lat,lon:n.lon,id:n.id,color:'#8A948E',label:n.name,r:5})));
+  site=`<div class=cardhead><h4>${esc(bm.building.name)} · site</h4><small>${bm.site_area_m2?bm.site_area_m2.toLocaleString()+' m² boundary':'no boundary drawn yet'}</small></div>
+  <div class=card>${bm.building.lat==null?'<small>This building has no coordinates.</small>':mapSvg(bm.boundary?[one[0]]:one.slice(0,1),bm.boundary?[bm.boundary]:[],cfg,900,420)}
+  <p>${Object.keys(bm.hazards).length?Object.entries(bm.hazards).map(([h,l])=>`<span class=chip style="background:${HZC[l]}22;color:${HZC[l]}">${esc(h.replace('_',' '))}: ${esc(l.replace('_',' '))}</span>`).join(' '):'<small>No climate hazards assessed — see Climate.</small>'}</p></div>`}
+ $('out').innerHTML=pick+`<div class=pagehead><div><h2>Map</h2><small>${esc(pm.scope)} · ${pm.points.length} placed${pm.unplaced.length?' · '+pm.unplaced.length+' without coordinates':''}</small></div></div>
+ <div class=cols><section style="flex:2 1 560px"><div class=card>${pts.length?mapSvg(pts,[],cfg,900,520):'<small>No buildings with coordinates yet.</small>'}
+ <p><span class=chip style="background:#1F6B4A22;color:#1F6B4A">● active certificate</span> <span class=chip style="background:#D9622B22;color:#D9622B">● lapsed or suspended</span> <span class=chip style="background:#8A948E22;color:#4A5A51">● not certified</span></p></div>${site}</section>
+ <section style="flex:1 1 300px"><div class=cardhead><h4>Buildings</h4></div><div id=mapinfo class=card><small>Click a marker to see its details.</small></div></section></div>`}
+function mapPick(id){const p=MAPD.points.find(x=>x.id==id);if(!p)return;bid=id;
+ $('mapinfo').innerHTML=`<b>${esc(p.name)}</b><br><small>${esc(p.code)} · ${esc(p.category)} · ${esc(p.stage)}${p.city?' · '+esc(p.city):''}</small>
+ <p>${p.certificate?`<span class=chip style="background:#E3F3EA;color:#14492F">${esc(p.certificate.rating)} · ${esc(p.certificate.status)}</span>`:'<small>No certificate</small>'} ${p.application_status?chip(p.application_status):''}</p>
+ <p><small>EUI: ${p.eui??'n/a'} · open NCs: ${p.open_non_conformances}${p.highest_hazard?' · top hazard: '+esc(p.highest_hazard.hazard)+' ('+esc(p.highest_hazard.level)+')':''}</small></p><button onclick="mapv()">Show site</button>`}
 // ---- construction ----
 const CSTATE={planned:'#ECE9DF|#4A5A51',"in progress":'#DDEAF8|#12406E',delayed:'#FDECEA|#8A1C12',done:'#E3F3EA|#14492F',"done late":'#FFF0D4|#7A4B00',overdue:'#FDECEA|#8A1C12',scheduled:'#ECE9DF|#4A5A51'};
 const cchip=k=>{const [bg,fg]=(CSTATE[k]||CSTATE.planned).split('|');return `<span class=chip style="background:${bg};color:${fg}">${esc(k)}</span>`};

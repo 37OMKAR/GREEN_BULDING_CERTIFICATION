@@ -1444,6 +1444,36 @@ def create_app(db_url=None):
     @app.get("/dashboard/portfolio")
     def dash_portfolio(org_id: int | None = None, u=Depends(user), s=Depends(db)):
         sc = portfolio_scope(u, org_id, s); return PF.build(s, sc[0], extra_building_ids=sc[1])
+    @app.get("/map/config")
+    def map_config(u=Depends(user)): return {"tile_url": os.environ.get("MAP_TILE_URL", ""), "attribution": os.environ.get("MAP_ATTRIBUTION", "")}
+    @app.get("/portfolio/map")
+    def portfolio_map(org_id: int | None = None, u=Depends(user), s=Depends(db)):
+        sc = portfolio_scope(u, org_id, s); d = PF.build(s, sc[0], extra_building_ids=sc[1]); ids = [r["id"] for r in d["buildings"]]
+        coords = {b.id: (b.lat, b.lon) for b in s.query(Building).filter(Building.id.in_(ids or [-1]))}
+        haz = {}
+        for r in s.query(ClimateIndicator).filter(ClimateIndicator.building_id.in_(ids or [-1])):
+            cur = haz.get(r.building_id)
+            if cur is None or LEVELS.index(r.level) > LEVELS.index(cur[0]): haz[r.building_id] = (r.level, r.hazard)
+        pts = []; missing = []
+        for r in d["buildings"]:
+            la, lo = coords.get(r["id"], (None, None))
+            if la is None or lo is None: missing.append(r["name"]); continue
+            h = haz.get(r["id"])
+            pts.append({"id": r["id"], "code": r["code"], "name": r["name"], "lat": la, "lon": lo, "category": r["category"], "stage": r["stage"], "city": r["city"],
+                        "certificate": r["certificate"], "application_status": r["application"]["status"] if r["application"] else None,
+                        "eui": r["indicators"].get("eui", [None])[0], "highest_hazard": ({"level": h[0], "hazard": h[1]} if h else None),
+                        "open_non_conformances": r["open_non_conformances"]})
+        return {"scope": d["scope"], "points": pts, "unplaced": missing,
+                "bounds": ({"south": min(p["lat"] for p in pts), "north": max(p["lat"] for p in pts), "west": min(p["lon"] for p in pts), "east": max(p["lon"] for p in pts)} if pts else None)}
+    @app.get("/buildings/{bid}/map")
+    def building_map(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first()
+        haz = {}
+        for r in s.query(ClimateIndicator).filter_by(building_id=bid):
+            if r.hazard not in haz or LEVELS.index(r.level) > LEVELS.index(haz[r.hazard]): haz[r.hazard] = r.level
+        sib = [{"id": x.id, "name": x.name, "lat": x.lat, "lon": x.lon} for x in s.query(Building).filter(Building.org_id == b.org_id, Building.id != bid) if x.lat is not None and x.lon is not None] if b.org_id == u.org_id or u.role in OVERSIGHT else []
+        return {"building": {"id": b.id, "name": b.name, "code": b.code, "lat": b.lat, "lon": b.lon}, "boundary": (bnd.ring if bnd else None), "site_area_m2": (round(bnd.area_m2, 1) if bnd else None),
+                "hazards": haz, "neighbours": sib}
     @app.get("/reports/portfolio.pdf")
     def rep_pf_pdf(org_id: int | None = None, u=Depends(user), s=Depends(db)):
         sc = portfolio_scope(u, org_id, s); d = PF.build(s, sc[0], extra_building_ids=sc[1]); log(s, u.email, "report.portfolio.pdf", f"org:{org_id or u.org_id or 'all'}"); s.commit()
