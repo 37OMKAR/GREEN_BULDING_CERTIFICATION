@@ -202,3 +202,6 @@ Migration 0031; `app/carbonplan.py`; Carbon tab chart; test `test_carbon_target_
 
 ## Green finance readiness and marketplace (done)
 Migration 0032; `app/finance.py`, `app/marketplace.py`; Green finance and Marketplace tabs; test `test_finance_readiness_and_marketplace`.
+
+## Verification: full PostgreSQL run (migrations 0024-0032)
+Complete suite under the restricted `gb_app` role with row-level security: **103 passed** (SQLite: 101 passed, 2 skipped, the PG-only tests). Alembic round trips and `alembic check` clean through 0032.
