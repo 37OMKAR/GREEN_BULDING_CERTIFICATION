@@ -939,6 +939,15 @@ def create_app(db_url=None):
     TERMINAL_APP = ("Certificate issued", "Rejected", "Withdrawn")
     def move_app(s, a, to, reason, u):
         s.add(AppStatusHistory(application_id=a.id, from_status=a.status, to_status=to, reason=reason, by=u.email)); a.status = to
+    def audience(s, b):
+        """Who hears about a building: the owning organisation's owners/consultants plus its project-team members from any organisation."""
+        users = list(org_users(s, b.org_id)); have = {x.id for x in users}
+        def team(): return [x.user_id for x in s.query(ProjectMember).filter_by(building_id=b.id)]
+        for uid in as_system(s, team):
+            if uid not in have:
+                m = as_system(s, lambda: s.get(User, uid))
+                if m and m.is_active: users.append(m); have.add(uid)
+        return users
     def org_users(s, org_id, roles=("owner", "consultant")): return s.query(User).filter(User.org_id == org_id, User.role.in_(roles)).all()
     class ReasonIn(BaseModel): reason: str
     def need_reason(r):
@@ -949,7 +958,7 @@ def create_app(db_url=None):
         need(u, "authority"); a = get_app(s, aid, u); reason = need_reason(r)
         if a.status != "Ready for approval": raise HTTPException(409, f"only applications ready for approval can be rejected (now {a.status})")
         b = s.get(Building, a.building_id); move_app(s, a, "Rejected", reason, u)
-        for usr in org_users(s, b.org_id): notify(s, usr.id, "application_rejected", f"Application #{aid} for {b.name} was rejected: {reason}", f"app:{aid}", f"reject:{aid}:{usr.id}")
+        for usr in audience(s, b): notify(s, usr.id, "application_rejected", f"Application #{aid} for {b.name} was rejected: {reason}", f"app:{aid}", f"reject:{aid}:{usr.id}")
         log(s, u.email, "application.reject", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/withdraw")
     def withdraw(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
@@ -1344,7 +1353,7 @@ def create_app(db_url=None):
             x.status = "Reassessment granted"; a.assessor_id = None; a.reviewer_id = None
             for asm in a.assessments: asm.decision, asm.awarded_points = "Pending", 0     # a fresh assessment; the earlier decisions stay in the audit log
             move_app(s, a, "Submitted", "appeal granted, reassessment by a different assessor: " + i.note.strip(), u); kind, text = "appeal_granted", f"The appeal on application #{a.id} was granted. It will be reassessed by a different assessor."
-        for usr in org_users(s, b.org_id): notify(s, usr.id, kind, text, f"app:{a.id}", f"{kind}:{x.id}:{usr.id}")
+        for usr in audience(s, b): notify(s, usr.id, kind, text, f"app:{a.id}", f"{kind}:{x.id}:{usr.id}")
         log(s, u.email, "appeal.decide", f"app:{a.id}", {"appeal": x.id, "outcome": i.outcome}); s.commit(); return appeal_dict(x)
     # ---- SLA timers ----
     SLA_DEFAULT = {"Submitted": 3, "Under review": 30, "Clarification requested": 14, "Technical review": 7, "Ready for approval": 7, "Appealed": 14}
@@ -1404,6 +1413,24 @@ def create_app(db_url=None):
     def my_notes(u=Depends(user), s=Depends(db)):
         return [{"id": n.id, "kind": n.kind, "message": n.message, "ref": n.ref, "read": n.read, "created": str(n.created)}
                 for n in s.query(Notification).filter_by(user_id=u.id).order_by(Notification.id.desc())]
+    @app.get("/notifications/team")
+    def team_feed(u=Depends(user), s=Depends(db)):
+        """Organisation-wide feed: events sent to colleagues about this organisation's buildings and applications (read-only; de-duplicated)."""
+        need(u, *APPLICANT_SIDE)
+        def q():
+            mates = [x.id for x in s.query(User).filter(User.org_id == u.org_id, User.id != u.id)]
+            if not mates: return []
+            bids = {b.id for b in s.query(Building).filter_by(org_id=u.org_id)}
+            aids = {a.id for a in s.query(Application).filter(Application.building_id.in_(bids))} if bids else set()
+            out, seen = [], set()
+            for n in s.query(Notification).filter(Notification.user_id.in_(mates)).order_by(Notification.id.desc()).limit(500):
+                r = n.ref or ""; k, _, v = r.partition(":")
+                ok = (k == "app" and v.isdigit() and int(v) in aids) or (k == "building" and v.isdigit() and int(v) in bids)
+                key = (n.kind, r, n.message)
+                if ok and key not in seen:
+                    seen.add(key); out.append({"kind": n.kind, "message": n.message, "ref": r, "created": str(n.created)})
+            return out[:100]
+        return as_system(s, q)
     @app.post("/notifications/{nid}/read")
     def read_note(nid: int, u=Depends(user), s=Depends(db)):
         n = s.get(Notification, nid)
@@ -1421,7 +1448,7 @@ def create_app(db_url=None):
         c.status, c.reason = to, reason
         a = s.get(Application, c.application_id); b = s.get(Building, a.building_id)
         hid = s.query(CertStatusHistory).filter_by(certificate_number=num).count()
-        for usr in org_users(s, b.org_id): notify(s, usr.id, f"certificate_{to.lower()}", f"Certificate {num} for {b.name} is now {to}: {reason}", num, f"cert:{num}:{hid}:{usr.id}")
+        for usr in audience(s, b): notify(s, usr.id, f"certificate_{to.lower()}", f"Certificate {num} for {b.name} is now {to}: {reason}", num, f"cert:{num}:{hid}:{usr.id}")
         log(s, u.email, f"certificate.{action}", num, {"reason": reason}); s.commit(); return {"status": c.status}
     @app.post("/certificates/{num}/suspend")
     def suspend(num: str, reason: str = "", u=Depends(user), s=Depends(db)): return cert_action(s, u, num, "suspend", reason)
@@ -1631,7 +1658,7 @@ def create_app(db_url=None):
         try:
             with s.begin_nested(): s.add(Alert(rule_id=rule.id, building_id=rule.building_id, meter_id=m.id, message=text, dedupe=key)); s.flush()
         except IntegrityError: return 0
-        for x in org_users(s, b.org_id): notify(s, x.id, "meter_alert", f"{b.name}: {text}", f"building:{b.id}", f"alert:{key}:{x.id}")
+        for x in audience(s, b): notify(s, x.id, "meter_alert", f"{b.name}: {text}", f"building:{b.id}", f"alert:{key}:{x.id}")
         return 1
     def evaluate_alerts(s, building_id, now_utc=None, kinds=("daily_max", "daily_spike", "no_data")):
         now_utc = now_utc or MT.utcnow(); raised = 0
@@ -2346,7 +2373,7 @@ def create_app(db_url=None):
                 with s.begin_nested(): s.add(OpsReport(building_id=bid, month=month, data=data)); s.flush()
             except IntegrityError: continue
             made += 1
-            for x in org_users(s, b.org_id): notify(s, x.id, "ops_report", f"Operations report for {b.name}, {month} is ready.", f"building:{bid}", f"opsreport:{bid}:{month}:{x.id}")
+            for x in audience(s, b): notify(s, x.id, "ops_report", f"Operations report for {b.name}, {month} is ready.", f"building:{bid}", f"opsreport:{bid}:{month}:{x.id}")
         log(s, u.email, "ops_reports.run", f"month:{month}", {"created": made}); s.commit(); return {"month": month, "created": made}
     @app.post("/admin/run-monthly-reports")
     def run_monthly_reports(month: str | None = None, u=Depends(user), s=Depends(db)):

@@ -205,3 +205,8 @@ Migration 0032; `app/finance.py`, `app/marketplace.py`; Green finance and Market
 
 ## Verification: full PostgreSQL run (migrations 0024-0032)
 Complete suite under the restricted `gb_app` role with row-level security: **103 passed** (SQLite: 101 passed, 2 skipped, the PG-only tests). Alembic round trips and `alembic check` clean through 0032.
+
+## Team notification feed (gap 1 of the final list)
+- Project-team members (any organisation) now receive the same building notices as the owning organisation (rejection, appeals, certificate changes, meter alerts, operations reports) via `audience()`.
+- `GET /notifications/team`: organisation-wide read-only feed of colleagues' notices about the organisation's buildings and applications; "Team activity" section on the Notifications screen.
+- Test `test_team_notification_feed` (SQLite and PostgreSQL).

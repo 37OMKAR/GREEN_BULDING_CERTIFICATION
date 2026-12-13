@@ -2533,3 +2533,20 @@ def test_finance_readiness_and_marketplace(c):
     assert c.get(f"/listings/{lid}/enquiries", headers=H("buyer@mk")).status_code == 404
     assert c.put(f"/listings/{lid}/active?active=false", headers=H("buyer@mk")).status_code == 404 and c.put(f"/listings/{lid}/active?active=false", headers=o).status_code == 200
     assert all(x["id"] != lid for x in c.get("/listings", headers=H("buyer@mk")).json()) and any(x["id"] == lid for x in c.get("/listings?mine=true", headers=o).json()) and E(H("buyer@mk")).status_code == 404
+
+def test_team_notification_feed(c):
+    o = H("own@abc"); au = H("auth@cb"); a = H("admin@platform")
+    b, aid, cr = to_ready(c, "feed")
+    oid = c.get("/me", headers=o).json()["org_id"]
+    c.post("/users", json={"email": "mate@abc", "role": "consultant", "org_id": oid, "password": "long-enough-pw1"}, headers=a)
+    mkuser(c, "ext@xyz", role="consultant", org="Ext Org"); mkuser(c, "nope@xyz", role="owner", org="Ext Org")
+    assert c.post(f"/buildings/{b['id']}/team", json={"email": "ext@xyz", "access": "view"}, headers=o).status_code == 200
+    assert c.get("/notifications/team", headers=H("asr@cb")).status_code == 403
+    assert c.post(f"/applications/{aid}/reject", json={"reason": "Energy model not credible"}, headers=au).json()["status"] == "Rejected"
+    kinds = lambda e: [n["kind"] for n in c.get("/notifications", headers=H(e)).json()]
+    assert "application_rejected" in kinds("ext@xyz")          # project-team member hears about the building
+    assert "application_rejected" not in kinds("nope@xyz")     # unrelated organisation does not
+    assert "application_rejected" in kinds("mate@abc")         # organisation colleague
+    feed = c.get("/notifications/team", headers=o).json()
+    assert any(f["kind"] == "application_rejected" for f in feed)   # owner sees what colleagues were told
+    assert c.get("/notifications/team", headers=H("nope@xyz")).json() == []
