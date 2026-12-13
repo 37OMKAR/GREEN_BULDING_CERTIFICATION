@@ -3077,3 +3077,36 @@ def test_embodied_carbon_uses_registry_factors(c):
     m = post([dict(name="Steel", quantity=1000, factor_kg_per_unit=2.0)]).json(); assert m["manual_factor_lines"] == 1 and "unverified" in m["data_quality_note"]
     c.put(f"/emission-factors/{f3}/status", json={"status": "retired", "note": "withdrawn"}, headers=a)
     assert post([dict(name="Cement", quantity=1, factor_id=f3)]).status_code == 422                        # retired
+
+
+def test_energy_water_performance_baselines_and_leak_screening(c):
+    import datetime as dt
+    from app.models import set_ctx, MeterSample, Building
+    o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    with c.app.state.session_factory() as s:
+        set_ctx(s, "system"); s.get(Building, bid).occupancy_capacity = 100; s.commit()
+    # water volumes for 12 months: 1200 kL fresh, 10,000 m2 -> 120 L/m2/year; 100 occupants -> 32.9 L/person/day
+    for m in range(1, 13): c.put(f"/buildings/{bid}/water/2025-{m:02d}", json={"values": {"municipal": 100, "flushing": 90, "domestic": 10}}, headers=o)
+    p = c.get(f"/buildings/{bid}/performance/water", headers=o).json()
+    assert p["months_covered"] == 12 and p["litres_per_person_day"] == 32.9 and p["unaccounted_pct"] == 0.0 and p["reduction_vs_baseline_pct"] is None
+    assert c.put(f"/buildings/{bid}/baselines/bogus", json={"value": 1}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/baselines/water_intensity", json={"value": 0}, headers=o).status_code == 422
+    base = c.put(f"/buildings/{bid}/baselines/water_intensity", json={"value": p["freshwater_intensity_l_m2_year"] * 1.25, "period": "2023", "basis": "measured"}, headers=o); assert base.status_code == 200, base.text
+    p = c.get(f"/buildings/{bid}/performance/water", headers=o).json(); assert p["reduction_vs_baseline_pct"] == 20.0 and p["baseline"]["period"] == "2023"
+    c.put(f"/buildings/{bid}/baselines/water_intensity", json={"value": p["freshwater_intensity_l_m2_year"] * 2}, headers=o)
+    assert c.get(f"/buildings/{bid}/performance/water", headers=o).json()["reduction_vs_baseline_pct"] == 50.0 and len(c.get(f"/buildings/{bid}/baselines", headers=o).json()) == 2   # history kept, latest wins
+    # leak screening: a water meter with 10 days of hourly samples and a constant night floor
+    wm = c.post(f"/buildings/{bid}/meters", json=dict(name="Mains", kind="water"), headers=o).json()["id"]
+    t0 = dt.datetime(2025, 1, 1)
+    with c.app.state.session_factory() as s:
+        set_ctx(s, "system")
+        for i in range(24 * 10):
+            h = t0 + dt.timedelta(hours=i); s.add(MeterSample(meter_id=wm, ts=h.isoformat(), value=5.0 if 6 <= h.hour < 22 else 2.0))
+        s.commit()
+    ls = c.get(f"/buildings/{bid}/performance/water", headers=o).json()["leak_screening"]
+    assert ls and ls[0]["suspected_continuous_flow"] is True and ls[0]["night_floor_pct_of_average"] > 10
+    e = c.get(f"/buildings/{bid}/performance/energy", headers=o).json(); assert e["eui_kwh_m2_year"] is None and any("coverage" in n for n in e["notes"])
+    assert c.get(f"/buildings/{bid}/performance/water", headers=H("pf@x")).status_code in (401, 403, 404)
+    from app import performance as PF
+    assert PF.reduction(100, 80) == 20.0 and PF.reduction(0, 5) is None
+    assert PF.base_load([100, 100, 100, 100, 100, 50])["lowest_share_pct"] == 54.5

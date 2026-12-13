@@ -29,3 +29,10 @@
 - 0040 marked every existing factor 'approved' only by column default. 0041 converts rows with no approver to 'legacy' (history preserved, historical CalcResults untouched, unusable until approved).
 - Fresh PostgreSQL database (UTF8): upgrade to 0040, insert a pre-governance row, upgrade head (row became 'legacy'), downgrade to 0038, upgrade head, `alembic check`: clean; `alembic current` = 0041.
 - Carbon page tested in a real browser (Playwright, 16 checks): add draft, refused approval without https URL, approve, supersede (old retired with history), retire with reason, legacy labelled, draft/legacy/retired absent from the calculation list and refused by the API (422).
+
+## Phase 4: energy and water performance
+- `app/performance.py` + migration 0042 (`baselines`, history, RLS). Endpoints: `PUT/GET /buildings/{id}/baselines`, `GET /buildings/{id}/performance/energy|water`.
+- Energy: EUI from metered data, renewable share (on-site generation / total, export not netted), base load, reduction vs baseline. NOT weather-normalised (no degree-day or regression model yet).
+- Water: freshwater intensity, litres/person/day (design capacity, labelled), unaccounted %, reduction vs baseline, night-flow leak screening of water meters with interval samples (UTC window, indicative only).
+- UI page "Energy & water performance" (browser-checked: renders, baseline saved, no JS errors; `tests/ui/performance_page.js`). Test: `test_energy_water_performance_baselines_and_leak_screening`.
+- CI run #44 (commit cc1164e): sqlite, postgres and docker jobs all success.

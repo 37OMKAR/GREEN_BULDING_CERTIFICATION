@@ -2916,6 +2916,54 @@ def create_app(db_url=None):
                              inputs={"generated_kl": d["totals"]["wastewater_generated"], "reused_kl": d["totals"]["treated_reused"]}, method="treated water reused / wastewater generated, from water balance")); out["water_reuse"] = x["value"]
         if not out: raise HTTPException(409, "not enough data for an indicator (needs freshwater volumes and a built-up area)")
         log(s, u.email, "water.record", f"building:{bid}", {"period": per, **out}); s.commit(); return {"period": per, "recorded": out, "notes": d["notes"]}
+    # ---- energy and water performance: baselines, reductions, leak screening ----
+    from . import performance as PF
+    class BaselineIn(BaseModel): value: float; period: str | None = None; basis: str = "measured"; note: str | None = None
+    def baseline_out(x): return {"id": x.id, "kind": x.kind, "value": x.value, "unit": x.unit, "period": x.period, "basis": x.basis, "note": x.note, "set_by": x.set_by, "created": x.created.isoformat() if x.created else None}
+    def latest_baseline(s, bid, kind): return s.query(Baseline).filter_by(building_id=bid, kind=kind).order_by(Baseline.id.desc()).first()
+    @app.put("/buildings/{bid}/baselines/{kind}")
+    def put_baseline(bid: int, kind: str, i: BaselineIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); get_b(s, u, bid)
+        if kind not in PF.BASELINE_KINDS: raise HTTPException(422, f"kind must be one of {sorted(PF.BASELINE_KINDS)}")
+        if not 0 < i.value < 1e7: raise HTTPException(422, "value must be positive")
+        if i.basis not in ("measured", "estimated", "design"): raise HTTPException(422, "basis must be measured, estimated or design")
+        x = Baseline(building_id=bid, kind=kind, value=i.value, unit=PF.BASELINE_KINDS[kind], period=i.period, basis=i.basis, note=i.note, set_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "baseline.set", f"building:{bid}", {"kind": kind, "value": i.value}); s.commit(); return baseline_out(x)
+    @app.get("/buildings/{bid}/baselines")
+    def get_baselines(bid: int, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return [baseline_out(x) for x in s.query(Baseline).filter_by(building_id=bid).order_by(Baseline.id.desc())]
+    @app.get("/buildings/{bid}/performance/energy")
+    def energy_performance(bid: int, u=Depends(user), s=Depends(db)):
+        """Annual energy use intensity from metered data (12-month window), change against the baseline, renewable share and base load. Not weather-normalised."""
+        b = get_b(s, u, bid); sm, _ = consumption(s, b, 12); ind = MT.indicators(sm, b.built_up_area); notes = ["Not weather-normalised: a mild or severe year changes the result."]
+        out = {"building": {"id": b.id, "area_m2": b.built_up_area}, "window": sm.get("window"), "eui_kwh_m2_year": None, "renewable_share_pct": None, "base_load": None, "baseline": None, "reduction_vs_baseline_pct": None, "notes": notes}
+        if "eui" in ind: out["eui_kwh_m2_year"] = round(ind["eui"]["annual_kwh"] / b.built_up_area, 1)
+        else: notes.append("EUI needs 90% meter coverage for electricity (and solar/gas where metered) and a built-up area.")
+        if "renewable_share" in ind: r = ind["renewable_share"]; out["renewable_share_pct"] = round(100 * r["renewable_kwh"] / r["total_kwh"], 1) if r["total_kwh"] else None; notes.append("Renewable share = on-site generation metered as 'solar' / total energy; export to the grid is not netted.")
+        el = sm.get("kinds", {}).get("electricity")
+        if el: out["base_load"] = PF.base_load([x["value"] for x in (el.get("series") or [])[1:-1]]); notes.append("Base load excludes the first and last (usually partial) month.")
+        bl = latest_baseline(s, bid, "energy_eui")
+        if bl: out["baseline"] = baseline_out(bl); out["reduction_vs_baseline_pct"] = PF.reduction(bl.value, out["eui_kwh_m2_year"])
+        return out
+    @app.get("/buildings/{bid}/performance/water")
+    def water_performance(bid: int, frm: str | None = None, to: str | None = None, u=Depends(user), s=Depends(db)):
+        """Freshwater intensity, litres per person per day (design capacity), change against the baseline, unaccounted water and night-flow leak screening of water meters with interval samples."""
+        b = get_b(s, u, bid); by = water_months(s, bid, frm, to); d = WT.balance(b.built_up_area, by); notes = list(d["notes"])
+        out = {"building": {"id": b.id, "area_m2": b.built_up_area, "occupancy_capacity": b.occupancy_capacity}, "months_covered": d["months_covered"], "freshwater_intensity_l_m2_year": None, "litres_per_person_day": None,
+               "unaccounted_pct": None, "baseline": None, "reduction_vs_baseline_pct": None, "leak_screening": [], "flags": d["flags"], "notes": notes}
+        fi = d["indicators"].get("freshwater_intensity")
+        if fi: out["freshwater_intensity_l_m2_year"] = fi["value"]
+        out["litres_per_person_day"] = PF.per_occupant_litres_per_day(d["fresh_kl"], d["months_covered"], b.occupancy_capacity)
+        if out["litres_per_person_day"] is not None: notes.append("Per-person figure uses the building's design occupancy capacity, not counted occupants.")
+        sup = d["supply_kl"]
+        if sup > 0: out["unaccounted_pct"] = round(100 * (sup - d["use_kl"]) / sup, 1); notes.append("Unaccounted = (recorded supply - recorded use) / supply; negative means use exceeds recorded supply.")
+        bl = latest_baseline(s, bid, "water_intensity")
+        if bl and out["freshwater_intensity_l_m2_year"] is not None: out["baseline"] = baseline_out(bl); out["reduction_vs_baseline_pct"] = PF.reduction(bl.value, out["freshwater_intensity_l_m2_year"])
+        for m in s.query(Meter).filter_by(building_id=bid, kind="water", active=True):
+            smp = [(x.ts, x.value) for x in s.query(MeterSample).filter_by(meter_id=m.id).order_by(MeterSample.ts.desc()).limit(24 * 28)]
+            try: out["leak_screening"].append({"meter_id": m.id, "meter": m.name, **PF.night_flow(smp)})
+            except PF.PerfError as e: out["leak_screening"].append({"meter_id": m.id, "meter": m.name, "status": "not screened", "reason": str(e)})
+        return out
     class WasteIn(BaseModel):
         date: str; phase: str; stream: str; destination: str; kg: float
         hauler: str | None = None; facility: str | None = None; ticket_ref: str | None = None; note: str | None = None

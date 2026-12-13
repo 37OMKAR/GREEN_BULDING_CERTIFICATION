@@ -106,10 +106,10 @@ ssoInit();
 async function logout(){try{await fetch('/logout',{method:'POST',headers:{'Authorization':'Bearer '+(window.tok||'')}})}catch(e){}window.tok=null;window.role=null;document.body.classList.remove('authed');$('pw').value='';$('out').innerHTML=''}
 function gate(){document.querySelectorAll('[data-r]').forEach(e=>e.classList.toggle('hide',!e.dataset.r.split(',').includes(window.role)))}
 new MutationObserver(gate).observe(document.getElementById('out'),{childList:true,subtree:true});
-const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['map','Map'],['met','Meters'],['twin','Live twin'],['ww','Water &amp; waste'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['feas','Feasibility'],['evc','Evidence checks'],['calc','Calculators'],['con','Construction'],['rec','Improve'],['insp','Inspections']]],['Ecosystem',[['fin','Green finance'],['mkt','Marketplace']]],['Account',[['org','Organisation'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
+const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['map','Map'],['met','Meters'],['twin','Live twin'],['ww','Water &amp; waste'],['perf','Energy &amp; water performance'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['feas','Feasibility'],['evc','Evidence checks'],['calc','Calculators'],['con','Construction'],['rec','Improve'],['insp','Inspections']]],['Ecosystem',[['fin','Green finance'],['mkt','Marketplace']]],['Account',[['org','Organisation'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
 function go(t){tab=t;const nv=NAV();$('nav').innerHTML=nv.map(([g,items])=>`<div class=grp>${g}</div>`+items.map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')).join('');
  $('crumb').innerHTML=Object.fromEntries(nv.flatMap(x=>x[1]))[t]||'';
- ({feas,evc,org,dash,twin,map:mapv,fin,mkt,calc,con,rec,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
+ ({perf,feas,evc,org,dash,twin,map:mapv,fin,mkt,calc,con,rec,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -471,6 +471,17 @@ async function openPdf(path){const r=await fetch(path,{headers:{'Authorization':
 async function pdf(n){const r=await fetch('/certificates/'+encodeURIComponent(n)+'/pdf',{headers:{'Authorization':'Bearer '+window.tok}});
  if(!r.ok)return alert('Download failed');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank')}
 
+
+async function perf(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
+ const [e,w,bl]=await Promise.all([api('/buildings/'+bid+'/performance/energy'),api('/buildings/'+bid+'/performance/water'),api('/buildings/'+bid+'/baselines')]);if(!e||!w)return;
+ const f=(v,u)=>v==null?'<i>not available</i>':v+' '+u;
+ $('out').innerHTML=pick+`<h3>Energy and water performance</h3><small>Indicative screening from metered and recorded data. Not weather-normalised and not a certification result.</small>
+ <div class=card><b>Energy</b><br>EUI: ${f(e.eui_kwh_m2_year,'kWh/m²/year')}<br>Renewable share: ${f(e.renewable_share_pct,'%')}<br>Base load (lowest month / average): ${e.base_load?e.base_load.lowest_share_pct+' %':'<i>needs 6+ months</i>'}<br>Change vs baseline: ${f(e.reduction_vs_baseline_pct,'%')}${e.notes.map(n=>`<br><small>${esc(n)}</small>`).join('')}</div>
+ <div class=card><b>Water</b><br>Freshwater intensity: ${f(w.freshwater_intensity_l_m2_year,'L/m²/year')}<br>Per person: ${f(w.litres_per_person_day,'L/person/day')}<br>Unaccounted: ${f(w.unaccounted_pct,'%')}<br>Change vs baseline: ${f(w.reduction_vs_baseline_pct,'%')}
+ ${w.leak_screening.map(l=>`<br>Meter ${esc(l.meter)}: ${l.status?esc(l.status)+' - '+esc(l.reason):(l.suspected_continuous_flow?'<b>night flow suspected</b>':'no continuous night flow')+' (floor '+l.night_floor_pct_of_average+'% of average)'}`).join('')}${w.notes.map(n=>`<br><small>${esc(n)}</small>`).join('')}</div>
+ <div class=card><b>Baselines</b> ${bl.map(x=>`<div><small>${esc(x.kind)}: ${x.value} ${esc(x.unit)} · ${esc(x.period||'')} · ${esc(x.basis)} · ${esc(x.set_by)}</small></div>`).join('')||'<small>none set</small>'}
+ <br><select id=blk><option value=energy_eui>Energy EUI (kWh/m²/year)</option><option value=water_intensity>Water (L/m²/year)</option></select><input id=blv type=number step=any placeholder=value><input id=blp placeholder="period e.g. 2023"><button onclick="blSet()">Set baseline</button></div>`}
+async function blSet(){if(await api('/buildings/'+bid+'/baselines/'+$('blk').value,'PUT',{value:+$('blv').value,period:$('blp').value||null}))perf()}
 async function feas(){$('out').innerHTML=`<h3>Feasibility screening</h3><div class=card><small>Indicative only. This never gives a rating or certificate.</small><br>
  Category <input id=fc value=commercial> Built-up area (m²) <input id=fa type=number> Floors <input id=ff type=number> Expected share of points (%) <input id=fe type=number> <button onclick="feasRun()">Screen</button></div><div id=fr></div>`}
 async function feasRun(){const n=id=>$(id).value===''?null:Number($(id).value);const r=await api('/feasibility','POST',{category:$('fc').value.trim(),built_up_area:n('fa'),floors:n('ff'),expected_share:n('fe')});if(!r)return;

@@ -152,6 +152,13 @@ class Extraction(Base):
     words = Column(Integer, nullable=True); text = Column(Text, nullable=True); figures = Column(JSON, nullable=True); expiry_candidates = Column(JSON, nullable=True)
     suggestions = Column(JSON, nullable=True); error = Column(Text, nullable=True); created_by = Column(String, nullable=True); created = Column(DateTime, default=now)
 
+class Baseline(Base):
+    """A building's reference level for energy or water, kept as history (the latest row is current)."""
+    __tablename__ = "baselines"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    kind = Column(String); value = Column(Float); unit = Column(String); period = Column(String, nullable=True)   # period e.g. "2023" or "2023-04..2024-03"
+    basis = Column(String, default="measured"); note = Column(Text, nullable=True); set_by = Column(String); created = Column(DateTime, default=now)
+
 class Observation(Base):
     __tablename__ = "observations"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
