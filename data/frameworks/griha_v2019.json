@@ -1,6 +1,6 @@
 {
  "_source": "GRIHA V.2019 manual, Volume 1 (Introduction to National Rating System - GRIHA), Table 6 'Rating structure' and Table 7 'Percentile thresholds for achieving stars', GRIHA Council / TERI, 3rd edition 2021, https://www.grihaindia.org/sites/default/files/pdf/Manuals/griha-manual-vol1.pdf",
- "_note": "Criterion names, maximum points, mandatory flags and star thresholds only. Criteria 27 and 29 are fully mandatory (0 points). Criteria marked 'Partly Mandatory' in Table 6 also contain mandatory appraisals described in Volumes 2-4; those are NOT modelled here and must be checked against the manual. Appraisal-level detail and wording belong to GRIHA Council (copyright) and are deliberately not reproduced. Scoring is percentile-based: not-applicable credits leave the denominator; Innovation (5) is bonus.",
+ "_note": "Criterion names, maximum points, mandatory flags and star thresholds only. Criteria 27 and 29 are fully mandatory (0 points). The mandatory appraisals of 'Partly Mandatory' criteria identified in the manual are modelled as 0-point prerequisite credits GRIHA-<criterion>-M<appraisal>, with short own-words labels; wording, thresholds and methods belong to GRIHA Council (copyright) and are not reproduced. Where an appraisal is 'Mandatory + points' (7.1.4, 7.1.5, 8.1.1, 10.1.2) only the mandatory baseline is a prerequisite here; the points stay in the parent criterion. NOT resolved: criteria 6, 13 and 17 (appraisals 17.1.2-17.1.4) are 'Partly Mandatory' in Table 6 but the appraisal text carries no explicit mandatory marker; 6.1.2 says its note is 'not a mandatory appraisal'. Verify against the manual / GRIHA Council before relying on them. Scoring is percentile-based: not-applicable credits leave the denominator; Innovation (5) is bonus.",
  "code": "GRIHA",
  "name": "GRIHA (Green Rating for Integrated Habitat Assessment)",
  "version": "2019",
@@ -251,6 +251,160 @@
    "name": "Innovation",
    "mandatory": false,
    "max_points": 5
+  },
+  {
+   "code": "GRIHA-01-M1.1.1",
+   "category": "Sustainable Site Planning",
+   "name": "Mandatory 1.1.1: Site plan conforms to the development / master plan",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-01-M1.1.2",
+   "category": "Sustainable Site Planning",
+   "name": "Mandatory 1.1.2: Tree preservation measures",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-04-M4.1.1",
+   "category": "Construction Management",
+   "name": "Mandatory 4.1.1: Minimum construction-phase pollution-control measures",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-07-M7.1.1",
+   "category": "Energy Optimization",
+   "name": "Mandatory 7.1.1: Compliance with the mandatory requirements of the energy code",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-07-M7.1.4",
+   "category": "Energy Optimization",
+   "name": "Mandatory 7.1.4: Minimum EPI performance against the GRIHA benchmark (baseline level)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-07-M7.1.5",
+   "category": "Energy Optimization",
+   "name": "Mandatory 7.1.5: Star-labelled / equivalent equipment (baseline level)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-08-M8.1.1",
+   "category": "Energy Optimization",
+   "name": "Mandatory 8.1.1: Minimum renewable-energy provision (baseline level)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-09-M9.1.1",
+   "category": "Energy Optimization",
+   "name": "Mandatory 9.1.1: Insulation: ozone-depletion / global-warming potential",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-09-M9.1.2",
+   "category": "Energy Optimization",
+   "name": "Mandatory 9.1.2: Refrigerant selection",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-09-M9.1.3",
+   "category": "Energy Optimization",
+   "name": "Mandatory 9.1.3: Fire-suppression agent selection",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-10-M10.1.1",
+   "category": "Occupant Comfort",
+   "name": "Mandatory 10.1.1: Daylight (DA) or WWR / visible-light-transmittance compliance",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-10-M10.1.2",
+   "category": "Occupant Comfort",
+   "name": "Mandatory 10.1.2: Fenestration SHGC compliance",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-10-M10.1.3",
+   "category": "Occupant Comfort",
+   "name": "Mandatory 10.1.3: Skylight ratio and SHGC compliance",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-10-M10.1.5",
+   "category": "Occupant Comfort",
+   "name": "Mandatory 10.1.5: Artificial lighting design within limits",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-11-M11.1.1",
+   "category": "Occupant Comfort",
+   "name": "Mandatory 11.1.1: Thermal comfort compliance",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-12-M12.1.4",
+   "category": "Occupant Comfort",
+   "name": "Mandatory 12.1.4: Low-VOC interior finishes",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-16-M16.1.1",
+   "category": "Water Management",
+   "name": "Mandatory 16.1.1: Water quality norms",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-17-M17.1.1",
+   "category": "Solid Waste Management",
+   "name": "Mandatory 17.1.1: Compliance with waste-management rules",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-23-M23.1.1",
+   "category": "Socio-Economic Strategies",
+   "name": "Mandatory 23.1.1: Worker safety and sanitation (construction)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-26-M26.1.3",
+   "category": "Socio-Economic Strategies",
+   "name": "Mandatory 26.1.3: Tobacco-smoke control (post-occupancy)",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-26-M26.1.4",
+   "category": "Socio-Economic Strategies",
+   "name": "Mandatory 26.1.4: Smoking prohibited on site during construction",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "GRIHA-28-M28.1.1",
+   "category": "Performance Metering and Monitoring",
+   "name": "Mandatory 28.1.1: Source metering",
+   "mandatory": true,
+   "max_points": 0
   }
  ]
 }

@@ -2817,6 +2817,9 @@ def test_real_framework_files_load_and_score(c):
     credits = [C(id=i, code=x["code"], category=x["category"], mandatory=x["mandatory"], max_points=x["max_points"], paths=None) for i, x in enumerate(loaded["GRIHA"][1]["credits"])]
     byc = {x.code: x for x in credits}
     ass = [C(credit_id=byc[k].id, decision="Accepted", awarded_points=v, claimed_points=v, path=None) for k, v in (("GRIHA-27", 0), ("GRIHA-29", 0), ("GRIHA-07", 12), ("GRIHA-08", 5), ("GRIHA-28", 7))]
+    mand = [x for x in credits if x.mandatory and x.code not in ("GRIHA-27", "GRIHA-29")]
+    assert len(mand) == 22                                                    # mandatory appraisals of the partly-mandatory criteria
+    ass += [C(credit_id=x.id, decision="Accepted", awarded_points=0, claimed_points=0, path=None) for x in mand]
     ass += [C(credit_id=byc[f"GRIHA-{n:02d}"].id, decision="Accepted", awarded_points=m, claimed_points=m, path=None) for n, m in ((1, 5), (2, 5), (10, 4), (12, 6), (13, 4), (15, 5), (17, 4), (19, 5), (22, 5))]
     r = scoring.score(credits, ass, loaded["GRIHA"][1]["levels"], True)
     assert r["total_points"] == 12 + 5 + 7 + 5 + 5 + 4 + 6 + 4 + 5 + 4 + 5 + 5 == 67 and r["percentile"] == 67.0 and r["rating"] == "3 Star"
@@ -2825,4 +2828,6 @@ def test_real_framework_files_load_and_score(c):
     assert r2["applicable_points"] == 95 and r2["percentile"] == round(62 / 95 * 100, 2) and r2["rating"] == "3 Star"
     r3 = scoring.score(credits, [x for x in ass if x.credit_id != byc["GRIHA-27"].id], loaded["GRIHA"][1]["levels"], True)
     assert r3["rating"] is None and not r3["prerequisites_met"]                 # mandatory commissioning missing
+    r4 = scoring.score(credits, [x for x in ass if x.credit_id != byc["GRIHA-10-M10.1.2"].id], loaded["GRIHA"][1]["levels"], True)
+    assert r4["rating"] is None and not r4["prerequisites_met"]                # one missing mandatory appraisal blocks the star rating
     assert aid and cr["GRIHA-30"]["max_points"] == 5
