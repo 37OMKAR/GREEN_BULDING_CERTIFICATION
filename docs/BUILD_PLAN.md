@@ -196,3 +196,6 @@ Migration 0030; templates and pass/fail/n-a results per inspection; test `test_i
 
 ## Carbon targets and scenarios (done)
 Migration 0031; `app/carbonplan.py`; Carbon tab chart; test `test_carbon_target_and_scenarios`.
+
+## Assistant and evidence suggestions (done)
+`app/assistant.py`; test `test_assistant_and_evidence_suggestions`.

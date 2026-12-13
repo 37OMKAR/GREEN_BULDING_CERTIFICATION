@@ -40,3 +40,6 @@ Scanning: the compose file runs ClamAV (`clamav` service, about 1.5 GB of memory
 - Decide whether uploads use the volume or a bucket, and review the retention periods (Admin → Data retention).
 
 Optional map basemap: set `MAP_TILE_URL` (e.g. `https://tiles.example/{z}/{x}/{y}.png`) and `MAP_ATTRIBUTION`; leave unset for the plain offline map.
+
+## Optional assistant
+Set `ASSISTANT_ENABLED=1` and `ANTHROPIC_API_KEY` (as a secret, never in a committed file) to switch on the question box on the Improve tab. `ASSISTANT_MODEL` chooses the model. Building facts (no names of people) are sent to the provider with each question; get your organisation's approval before enabling it. Each question is audit-logged.

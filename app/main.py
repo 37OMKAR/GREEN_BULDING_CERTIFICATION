@@ -2109,6 +2109,37 @@ def create_app(db_url=None):
         act = CP.actuals(s.query(CalcResult).filter_by(building_id=bid, indicator="operational_carbon").all())
         return {"building": {"id": b.id, "name": b.name, "area_m2": b.built_up_area}, "target": {"baseline_year": t.baseline_year, "baseline_tco2e": t.baseline_tco2e, "target_year": t.target_year, "target_pct_reduction": t.target_pct_reduction, "target_tco2e": t.target_tco2e},
                 "scenarios": scs, "pathway": CP.pathway(t, act, sc, horizon_end=max(t.target_year, max((m["from_year"] for x in ([sc] if sc else []) for m in x["measures"]), default=0)))}
+    # ---- assistant and evidence suggestions ----
+    from . import assistant as AI
+    @app.get("/assistant/status")
+    def assistant_status(u=Depends(user)): return {"enabled": AI.enabled(), "model": AI.model() if AI.enabled() else None,
+                                                  "privacy": "Questions and a summary of the selected building's recorded data are sent to the model provider. Nothing else leaves the platform."}
+    class AskIn(BaseModel): question: str; application_id: int | None = None
+    def building_facts(s, u, b, app_id):
+        latest = {}
+        for r in s.query(CalcResult).filter_by(building_id=b.id).order_by(CalcResult.id): latest[r.indicator] = {"value": round(r.value, 2), "unit": r.unit, "basis": r.basis, "period": r.period}
+        f = {"building": {"name": b.name, "category": b.category, "stage": b.stage, "built_up_area_m2": b.built_up_area, "floors": b.floors, "city": b.city, "climate_zone": b.climate_zone},
+             "latest_results": latest, "climate_highest_levels": highest_levels(s, b.id)}
+        a = s.get(Application, app_id) if app_id else s.query(Application).filter_by(building_id=b.id).order_by(Application.id.desc()).first()
+        if a and a.building_id == b.id:
+            rep = AR.build(s, a); sc = rep["score"]
+            f["application"] = {"id": a.id, "status": a.status, "indicative_points": sc["indicative"]["total_points"], "indicative_rating": sc["indicative"]["rating"], "next_level": sc["next_level_indicative"],
+                                "evidence_gaps": [{"credit": g["credit"], "severity": g["severity"], "message": g["message"]} for g in rep["gaps"]][:25],
+                                "credits": [{"code": r["code"], "name": r["name"], "claimed": r["claimed"], "max": r["max"], "decision": r["decision"], "evidence": r["evidence_state"]} for r in rep["credits"]]}
+        return f
+    @app.post("/buildings/{bid}/assistant")
+    def assistant(bid: int, i: AskIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin", "assessor", "facility_manager"); b = get_b(s, u, bid)
+        if not AI.enabled(): raise HTTPException(503, "the assistant is not enabled on this platform")
+        try: ans = AI.ask(i.question, building_facts(s, u, b, i.application_id))
+        except AI.AssistantError as e: raise HTTPException(422 if "question of" in str(e) else 502, str(e))
+        log(s, u.email, "assistant.ask", f"building:{bid}", {"q": i.question.strip()[:200], "model": AI.model()}); s.commit(); return {"answer": ans, "model": AI.model(), "note": "AI-generated from your recorded data; check it before relying on it."}
+    class SuggestIn(BaseModel): title: str = ""; filename: str = ""
+    @app.post("/applications/{aid}/evidence-suggestions")
+    def evidence_suggestions(aid: int, i: SuggestIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "contractor"); a = get_app(s, aid, u); v = s.get(FrameworkVersion, a.version_id)
+        na = {x.credit_id for x in a.assessments if x.decision == "Not applicable"}
+        return {"suggestions": AI.suggest_credits(i.title, i.filename, [c for c in v.credits if c.id not in na]), "method": "word overlap between the title / file name and credit names; a suggestion, not a decision"}
     # ---- utility bills and tariffs ----
     from . import tariffs as TF, storage as ST2
     class BillIn(BaseModel):

@@ -2479,3 +2479,26 @@ def test_carbon_target_and_scenarios(c):
     assert c.get(f"/buildings/{bid}/carbon-pathway?scenario_id=999", headers=o).status_code == 404
     mkuser(c, "ext@carb", role="owner", org="Carb Org"); assert c.get(f"/buildings/{bid}/carbon-pathway", headers=H("ext@carb")).status_code == 404 and c.delete(f"/carbon-scenarios/{sid}", headers=H("ext@carb")).status_code == 404
     assert c.delete(f"/carbon-scenarios/{sid}", headers=o).status_code == 200
+
+def test_assistant_and_evidence_suggestions(c, monkeypatch):
+    from app import assistant as AIm
+    o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    assert c.get("/assistant/status", headers=o).json()["enabled"] is False
+    assert c.post(f"/buildings/{bid}/assistant", json={"question": "How are we doing?"}, headers=o).status_code == 503
+    seen = {}
+    def fake(url, headers, body):
+        seen.update(url=url, key=headers["x-api-key"], body=body); return 200, {"content": [{"type": "text", "text": "You need accepted evidence for EN-001."}]}
+    monkeypatch.setenv("ASSISTANT_ENABLED", "1"); monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key"); monkeypatch.setattr(AIm, "http_post", fake)
+    assert c.get("/assistant/status", headers=o).json()["enabled"] is True
+    r = c.post(f"/buildings/{bid}/assistant", json={"question": "What evidence is missing?"}, headers=o).json(); assert r["answer"].startswith("You need accepted evidence")
+    facts = seen["body"]["messages"][0]["content"]; assert "ABC Tower" in facts and "EN-001" in facts and "Answer ONLY" in seen["body"]["system"] and seen["key"] == "test-key"
+    assert "own@abc" not in facts and "test-key" not in facts                                            # no user identities or secrets in what is sent
+    assert c.post(f"/buildings/{bid}/assistant", json={"question": "x"}, headers=o).status_code == 422 and c.post(f"/buildings/{bid}/assistant", json={"question": "y" * 1001}, headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/assistant", json={"question": "hello there"}, headers=H("auth@cb")).status_code == 403
+    monkeypatch.setattr(AIm, "http_post", lambda *a: (429, {})); assert c.post(f"/buildings/{bid}/assistant", json={"question": "hello there"}, headers=o).status_code == 502
+    assert any(x["action"] == "assistant.ask" for x in c.get("/audit", headers=H("admin@platform")).json())
+    mkuser(c, "ext@ai", role="owner", org="AI Org"); assert c.post(f"/buildings/{bid}/assistant", json={"question": "hello there"}, headers=H("ext@ai")).status_code == 404
+    # rule-based credit suggestions for an evidence file
+    s1 = c.post(f"/applications/{aid}/evidence-suggestions", json={"title": "Water efficiency calculation", "filename": "water_balance.pdf"}, headers=o).json()["suggestions"]; assert s1 and s1[0]["credit"] == "WA-001"
+    s2 = c.post(f"/applications/{aid}/evidence-suggestions", json={"title": "Waste management plan", "filename": "x.pdf"}, headers=o).json()["suggestions"]; assert s2[0]["credit"] == "WS-001"
+    assert c.post(f"/applications/{aid}/evidence-suggestions", json={"title": "zzz", "filename": "q.pdf"}, headers=o).json()["suggestions"] == []
