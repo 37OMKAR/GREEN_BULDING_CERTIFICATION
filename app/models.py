@@ -591,3 +591,8 @@ class Enquiry(Base):
     __tablename__ = "enquiries"
     id = Column(Integer, primary_key=True); listing_id = Column(Integer, ForeignKey("listings.id"), index=True); from_user_id = Column(Integer, ForeignKey("users.id")); from_org_id = Column(Integer, ForeignKey("orgs.id"))
     message = Column(Text); created = Column(DateTime, default=now)
+
+class MailTemplate(Base):   # admin-editable subject/body for the e-mail copy of one notification kind
+    __tablename__ = "mail_templates"
+    id = Column(Integer, primary_key=True); kind = Column(String, nullable=False); subject = Column(String); body = Column(Text); updated_by = Column(String); updated = Column(DateTime, default=now)
+    __table_args__ = (UniqueConstraint("kind", name="uq_mail_templates_kind"),)

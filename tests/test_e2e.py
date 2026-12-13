@@ -2550,3 +2550,21 @@ def test_team_notification_feed(c):
     feed = c.get("/notifications/team", headers=o).json()
     assert any(f["kind"] == "application_rejected" for f in feed)   # owner sees what colleagues were told
     assert c.get("/notifications/team", headers=H("nope@xyz")).json() == []
+
+def test_admin_mail_templates(c, mail):
+    a = H("admin@platform"); o = H("own@abc")
+    assert c.get("/admin/mail-templates", headers=o).status_code == 403
+    assert c.put("/admin/mail-templates/assigned", json={"subject": "Task", "body": "no placeholder"}, headers=a).status_code == 422
+    assert c.put("/admin/mail-templates/assigned", json={"subject": "{bogus}", "body": "{message}"}, headers=a).status_code == 422
+    r = c.put("/admin/mail-templates/assigned", json={"subject": "Review needed: {kind_label}", "body": "Hello,\n{message}\nSign in: {link}\n-- Cert Body"}, headers=a)
+    assert r.status_code == 200
+    under_review(c, c.vid, "tpl1")
+    items = c.get("/admin/outbox", headers=a).json()["items"]
+    mine = [m for m in items if m["to"] == "asr@cb" and m["kind"] == "assigned"][0]
+    assert mine["subject"] == "Review needed: Assigned"
+    full = [m for m in c.get("/admin/outbox", headers=a).json()["items"] if m["kind"] == "assigned"]
+    assert full
+    lst = c.get("/admin/mail-templates", headers=a).json()
+    assert lst["templates"][0]["kind"] == "assigned" and "assigned" in lst["known_kinds"]
+    assert c.delete("/admin/mail-templates/assigned", headers=a).status_code == 200
+    assert c.delete("/admin/mail-templates/assigned", headers=a).status_code == 404

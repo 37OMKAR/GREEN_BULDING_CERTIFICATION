@@ -210,3 +210,6 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 - Project-team members (any organisation) now receive the same building notices as the owning organisation (rejection, appeals, certificate changes, meter alerts, operations reports) via `audience()`.
 - `GET /notifications/team`: organisation-wide read-only feed of colleagues' notices about the organisation's buildings and applications; "Team activity" section on the Notifications screen.
 - Test `test_team_notification_feed` (SQLite and PostgreSQL).
+
+## Admin e-mail templates (gap 2)
+- Migration 0033 `mail_templates` (admin-only RLS). `/admin/mail-templates` list/PUT/DELETE; per-kind or `*` default; placeholders `{message} {link} {kind} {kind_label}`; body must contain `{message}`; unknown placeholders rejected. Used by `queue_mail`. Admin screen card. Test `test_admin_mail_templates`; PG round trip + `alembic check` clean.

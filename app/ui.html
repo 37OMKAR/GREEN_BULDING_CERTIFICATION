@@ -466,6 +466,18 @@ async function chpw(){const r=await api('/password','POST',{current:$('pw0').val
 async function endSess(id){await api('/sessions/'+id,'DELETE');sec()}
 async function logoutAll(){await api('/logout-all','POST');window.tok='';$('out').innerHTML='Signed out everywhere.'}
 const ROLES=['admin','owner','consultant','assessor','reviewer','authority','contractor','facility_manager','regulator','investor'];
+async function mailTplAdm(){const r=await api('/admin/mail-templates');if(!r)return'';
+ const by=Object.fromEntries(r.templates.map(x=>[x.kind,x])),kinds=['*',...r.known_kinds];
+ setTimeout(()=>{if($('mtk'))mailTplPick()},60);return `<h3>E-mail templates</h3><div class=card><small>Wording of the e-mail copy of each notification. Placeholders: ${r.tokens.map(x=>'{'+x+'}').join(' ')}. The body must contain {message}. Kind <b>*</b> is the default for every kind without its own template.</small><br>
+ <select id=mtk onchange="mailTplPick()">${kinds.map(k=>`<option ${by[k]?'style="font-weight:bold"':''}>${esc(k)}${by[k]?' (custom)':''}</option>`).join('')}</select>
+ <input id=mts placeholder="subject" style="width:90%"><textarea id=mtb rows=5 style="width:90%" placeholder="body"></textarea>
+ <button onclick="mailTplSave()">Save template</button> <button onclick="mailTplReset()">Reset to built-in</button></div>
+ <script type="application/json" id=mtdata>${esc(JSON.stringify({by,def:r.default}))}<\/script>`}
+function mailTplData(){return JSON.parse($('mtdata').textContent)}
+function mailTplKind(){return $('mtk').value.replace(' (custom)','')}
+function mailTplPick(){const d=mailTplData(),x=d.by[mailTplKind()]||d.def;$('mts').value=x.subject;$('mtb').value=x.body}
+async function mailTplSave(){const r=await api('/admin/mail-templates/'+encodeURIComponent(mailTplKind()),'PUT',{subject:$('mts').value,body:$('mtb').value});if(r){alert('Saved');adm()}}
+async function mailTplReset(){if(!confirm('Reset this template to the built-in wording?'))return;const r=await api('/admin/mail-templates/'+encodeURIComponent(mailTplKind()),'DELETE');if(r)adm()}
 async function feesAdm(){const [fs,iv]=await Promise.all([qapi('/fee-schedules'),qapi('/invoices')]);if(!fs)return '';
  return `<h3>Fees and invoices</h3><div class=card>${fs.map(f=>`<div class=todo><span><b>${esc(f.name)}</b> <small>${f.base_amount} + ${f.per_m2}/m² + ${f.tax_pct}% tax · ${esc(f.currency)}${f.building_category?' · '+esc(f.building_category):''}</small> ${f.active?'':'(off)'}</span> <button onclick="feeOn(${f.id},${!f.active})">${f.active?'Turn off':'Turn on'}</button></div>`).join('')||'<small>No fee schedules: applications are not invoiced.</small>'}
   <details><summary>Add fee schedule</summary><label>Name</label><input id=fn><label>Base amount</label><input id=fb type=number value=0><label>Per m²</label><input id=fm type=number value=0><label>Tax %</label><input id=ft type=number value=0><label>Currency</label><input id=fc value=INR size=4><label>Building category (optional)</label><input id=fcat><br><button onclick="feeAdd()">Add</button></details>
@@ -474,7 +486,7 @@ async function feeAdd(){if(await api('/fee-schedules','POST',{name:$('fn').value
 async function feeOn(id,v){await api(`/fee-schedules/${id}/active?active=${v}`,'PUT');adm()}
 async function adm(){const [os,us,fs,au,ob,sc,sso,rt,sg,sto]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30'),api('/admin/outbox?limit=15'),api('/admin/scheduler'),api('/admin/sso-providers'),api('/admin/retention'),api('/admin/signing'),api('/admin/storage')]);if(!os)return;
  const ro=r=>ROLES.map(x=>`<option ${x==r?'selected':''}>${x}</option>`).join(''),oo=v=>os.map(o=>`<option value=${o.id} ${o.id==v?'selected':''}>${esc(o.name)}</option>`).join('');
- const feeBox=await feesAdm();
+ const feeBox=await feesAdm()+await mailTplAdm();
  $('out').innerHTML=feeBox+`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}
  <div class=card><input id=on placeholder="new organisation name"><select id=ot><option>developer</option><option>consultancy</option><option>authority</option></select><button onclick="addOrg()">Add organisation</button></div>
  <h3>Users</h3>${us.map(x=>`<div class=card ${x.active?'':'style="opacity:.55"'}><b>${esc(x.email)}</b> ${x.mfa?'<span class=tag>MFA</span>':''}${x.active?'':' <span class=tag>disabled</span>'}<br>

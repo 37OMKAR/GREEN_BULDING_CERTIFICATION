@@ -2925,6 +2925,45 @@ def create_app(db_url=None):
     def nn(): return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)      # naive UTC for scheduler / outbox timestamps
     def base_url(): return os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
     def kind_label(k): return (k or "notification").replace("_", " ").capitalize()
+    MAIL_DEFAULT = ("[Green Building] {kind_label}", "{message}\n\nOpen {link} to respond.\n\nYou can switch these e-mails off in the Security tab.")
+    MAIL_TOKENS = ("message", "link", "kind", "kind_label")
+    def render_mail(s, kind, message, link):
+        """Subject and body for a notification e-mail: the administrator's template for this kind (or the '*' default template), else the built-in text."""
+        def find():
+            rows = {x.kind: x for x in s.query(MailTemplate).filter(MailTemplate.kind.in_([kind, "*"]))}
+            return rows.get(kind) or rows.get("*")
+        tpl = as_system(s, lambda: (lambda x: (x.subject, x.body) if x else None)(find()))
+        subj, body = tpl or MAIL_DEFAULT
+        vals = {"message": message, "link": link, "kind": kind, "kind_label": kind_label(kind)}
+        for k, v in vals.items(): subj = (subj or MAIL_DEFAULT[0]).replace("{%s}" % k, v); body = (body or MAIL_DEFAULT[1]).replace("{%s}" % k, v)
+        return subj.replace("\n", " ")[:200], body
+    class MailTplIn(BaseModel): subject: str; body: str
+    @app.get("/admin/mail-templates")
+    def mail_tpl_list(u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        kinds = sorted({n.kind for n in s.query(Notification.kind).distinct() if n.kind})
+        rows = {x.kind: x for x in s.query(MailTemplate)}
+        return {"tokens": list(MAIL_TOKENS), "default": {"subject": MAIL_DEFAULT[0], "body": MAIL_DEFAULT[1]},
+                "templates": [dict(kind=k, subject=x.subject, body=x.body, updated_by=x.updated_by, updated=str(x.updated)) for k, x in sorted(rows.items())],
+                "known_kinds": sorted(set(kinds) | {k for k in rows if k != "*"})}
+    @app.put("/admin/mail-templates/{kind}")
+    def mail_tpl_put(kind: str, i: MailTplIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin")
+        if not i.subject.strip() or not i.body.strip(): raise HTTPException(422, "subject and body are required")
+        if len(i.subject) > 200 or len(i.body) > 5000: raise HTTPException(422, "subject up to 200 and body up to 5000 characters")
+        if "{message}" not in i.body: raise HTTPException(422, "the body must contain {message}, otherwise recipients would not see what happened")
+        import re as _re
+        bad = [x for x in _re.findall(r"\{(\w+)\}", i.subject + i.body) if x not in MAIL_TOKENS]
+        if bad: raise HTTPException(422, f"unknown placeholder(s): {sorted(set(bad))}; allowed: {list(MAIL_TOKENS)}")
+        x = s.query(MailTemplate).filter_by(kind=kind).first()
+        if not x: x = MailTemplate(kind=kind); s.add(x)
+        x.subject = i.subject.strip(); x.body = i.body; x.updated_by = u.email; x.updated = now()
+        log(s, u.email, "mailtemplate.put", f"kind:{kind}", {}); s.commit(); return {"kind": kind, "ok": True}
+    @app.delete("/admin/mail-templates/{kind}")
+    def mail_tpl_del(kind: str, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.query(MailTemplate).filter_by(kind=kind).first()
+        if not x: raise HTTPException(404)
+        s.delete(x); log(s, u.email, "mailtemplate.reset", f"kind:{kind}", {}); s.commit(); return {"ok": True}
     def queue_mail(s, user_id, kind, message, dedupe):
         """Queue an e-mail copy of a notification (nothing happens unless a mail backend is configured). Honours the recipient's preferences."""
         if not mailer.enabled(): return
@@ -2932,10 +2971,11 @@ def create_app(db_url=None):
         info = as_system(s, lambda: (lambda x: None if not x else (x.email, x.is_active, x.email_notifications, list(x.email_muted or [])))(s.get(User, user_id)))
         if not info or not info[1] or info[2] is False or kind in info[3]: return
         link = f"{base_url()}/ui" if base_url() else "the platform"
+        subject, body = render_mail(s, kind, message, link)
         try:
             with s.begin_nested():
-                s.add(EmailOutbox(user_id=user_id, to_email=info[0], subject=f"[Green Building] {kind_label(kind)}", kind=kind, status="queued", attempts=0, next_attempt=nn(), created=nn(),
-                                  body=f"{message}\n\nOpen {link} to respond.\n\nYou can switch these e-mails off in the Security tab.", dedupe=f"n:{dedupe}" if dedupe else None)); s.flush()
+                s.add(EmailOutbox(user_id=user_id, to_email=info[0], subject=subject, kind=kind, status="queued", attempts=0, next_attempt=nn(), created=nn(),
+                                  body=body, dedupe=f"n:{dedupe}" if dedupe else None)); s.flush()
         except IntegrityError: pass
     def enqueue_direct(s, user, kind, subject, body):
         """Account e-mails (invites, resets): not subject to notification preferences."""
