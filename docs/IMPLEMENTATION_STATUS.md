@@ -38,3 +38,8 @@ Legend: COMPLETE (implemented and covered by tests) / PARTIAL / NOT IMPLEMENTED 
 | L | Docker/Caddy/ClamAV production files | PARTIAL | not built or run in this session (no Docker daemon in the cloud container) |
 | L | Production bootstrap without demo data | VALIDATION REQUIRED | check existing first-run behaviour |
 | L | Backup and restore demonstrated | NOT IMPLEMENTED (demonstrated) | |
+
+| 4 | Emission-factor registry governance (status, provenance, validity, scope, history, legacy handling) | COMPLETE | migrations 0040-0041; `test_emission_factor_registry_governance`, `test_legacy_factors_stay_visible_but_unusable`; browser test `tests/ui/carbon_factors.js` (16/16) |
+| 4 | Embodied carbon from registry factors | COMPLETE (manual factors still allowed, flagged) | `test_embodied_carbon_uses_registry_factors` |
+| 3 | Org registration, feasibility, evidence checks, stored document extraction with human-decided suggestions | COMPLETE (no OCR, no LLM mapping, no confidence/page refs) | migrations 0038-0039; tests in TEST_REPORT |
+| CI | Checkout of SHA-256 repository | FIXED in workflow (runs 42+ pass checkout) | `.github/workflows/ci.yml` |

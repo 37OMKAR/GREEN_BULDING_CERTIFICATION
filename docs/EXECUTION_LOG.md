@@ -22,3 +22,10 @@
 - Migration 0040: factor status (draft/approved/retired), source URL, validity dates, scope, approver, supersedes, notes. New factors are drafts; only approved factors can be used in carbon calculations; approval needs a source URL or full citation and retires a superseded factor; duplicates refused; calculation results store factor value and source used.
 - The platform ships NO emission-factor values; an administrator must enter them from cited sources.
 - Existing tests that created factors now approve them first (behaviour change, not a hidden defect). Targeted tests pass; full SQLite/PG re-runs pending.
+
+## Phase 4 hardening (review of 0040)
+- CI run #41 failure: root cause = repository object format is SHA-256; actions/checkout inits SHA-1 and fetches a 64-hex id -> "couldn't find remote ref". Fixed with an explicit SHA-256-aware checkout step that fails if the checked-out commit differs from the triggering commit. After the fix the sqlite and docker jobs passed; the postgres job then failed because the restricted role had no password under the CI server's password auth (pre-existing, previously masked); fixed by giving gb_app a password from TEST_APP_DATABASE_URL in the test fixture.
+- Framework counts reconciled to the data: 10 validated / 27 under validation; test `test_docs_framework_counts_match_data` guards the three docs.
+- 0040 marked every existing factor 'approved' only by column default. 0041 converts rows with no approver to 'legacy' (history preserved, historical CalcResults untouched, unusable until approved).
+- Fresh PostgreSQL database (UTF8): upgrade to 0040, insert a pre-governance row, upgrade head (row became 'legacy'), downgrade to 0038, upgrade head, `alembic check`: clean; `alembic current` = 0041.
+- Carbon page tested in a real browser (Playwright, 16 checks): add draft, refused approval without https URL, approve, supersede (old retired with history), retire with reason, legacy labelled, draft/legacy/retired absent from the calculation list and refused by the API (422).
