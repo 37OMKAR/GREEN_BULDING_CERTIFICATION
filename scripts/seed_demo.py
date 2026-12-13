@@ -71,7 +71,7 @@ def main():
     call("POST", f"/applications/{app1}/assign", params={"assessor_email": "engineer@demo"}, tok=auth)
     call("POST", f"/applications/{app1}/conflict-declaration", {"conflict": False}, tok=eng)
     for e in call("GET", f"/applications/{app1}/evidence", tok=eng): call("POST", f"/evidence/{e['id']}/status", params={"status": "Accepted"}, tok=eng)
-    for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 18), ("WA-001", 12), ("WS-001", 6)): call("POST", f"/applications/{app1}/decisions", dict(credit_id=cr[k], decision="Accepted", awarded_points=p), tok=eng)
+    for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 18), ("WA-001", 12), ("WS-001", 6)): call("POST", f"/applications/{app1}/decisions", dict(credit_id=cr[k], decision="Accepted", awarded_points=p, comment="Demo review: evidence checked against the claim"), tok=eng)
     call("POST", f"/applications/{app1}/recommend", tok=eng); call("POST", f"/applications/{app1}/approve", tok=auth)
     # --- operations data for Demo Plaza (facility manager) ---
     m = {k: call("POST", f"/buildings/{b1}/meters", dict(name=n, kind=k), tok=fm)["id"] for k, n in (("electricity", "Grid"), ("solar", "Rooftop PV"), ("water", "Mains"))}

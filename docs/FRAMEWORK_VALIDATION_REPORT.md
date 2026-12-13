@@ -2,6 +2,8 @@
 
 Generated from `data/frameworks/*.json` (fields `lifecycle`, `validation`, `provenance`). **Validated** here means structural validation only: credit names, point allocations, mandatory flags and certification thresholds were checked against the published checklist, and the calculated point total equals the source total. It does not mean the requirement text has been verified, and it is not an authorisation to issue an official rating.
 
+**Summary:** 37 versions: 10 validated, 27 under validation (counted from `data/frameworks/*.json`; asserted by `test_docs_framework_counts_match_data`).
+
 Lifecycle states: imported, under_validation, validated, suspended, superseded. A version is published into the catalogue regardless of state, but new certification applications are accepted only for **validated** versions that are in force (`app/frameworks.py: enabled`). A version cannot be moved to validated while it records unresolved issues, has no provenance, or its integrity report is unclean (`PUT /framework-versions/{id}/lifecycle`).
 
 | Code | Name | Version | Credits | Prereqs | Source total | Calculated | Discrepancy | Validity (yrs) | Lifecycle | Apps enabled | Unresolved |

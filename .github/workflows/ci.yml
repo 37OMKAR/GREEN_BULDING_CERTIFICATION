@@ -6,7 +6,25 @@ jobs:
   sqlite:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses the SHA-256 git object format (64-hex commit ids). actions/checkout runs `git init` in the default SHA-1 format
+      # and then fails with "couldn't find remote ref <sha>". Check out with the matching format and verify the exact triggering commit.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          git --version
+          git init --object-format=sha256 -q .
+          git remote add origin "https://github.com/${REPO}"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c "http.extraheader=${AUTH}" fetch --no-tags --depth=1 origin "+refs/heads/${REF}:refs/remotes/origin/${REF}"
+          git checkout -q --detach "refs/remotes/origin/${REF}"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "$HEAD_SHA" != "$SHA" ]; then echo "::error::checked out ${HEAD_SHA} but the run was triggered by ${SHA}"; exit 1; fi
+          echo "checked out ${HEAD_SHA} on ${REF}"
       - uses: actions/setup-python@v5
         with: {python-version: "3.13", cache: pip}
       - run: pip install -r requirements-dev.txt
@@ -24,7 +42,25 @@ jobs:
       TEST_DATABASE_URL: postgresql://gb:gb@127.0.0.1:5432/gb
       TEST_APP_DATABASE_URL: postgresql://gb_app@127.0.0.1:5432/gb
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses the SHA-256 git object format (64-hex commit ids). actions/checkout runs `git init` in the default SHA-1 format
+      # and then fails with "couldn't find remote ref <sha>". Check out with the matching format and verify the exact triggering commit.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          git --version
+          git init --object-format=sha256 -q .
+          git remote add origin "https://github.com/${REPO}"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c "http.extraheader=${AUTH}" fetch --no-tags --depth=1 origin "+refs/heads/${REF}:refs/remotes/origin/${REF}"
+          git checkout -q --detach "refs/remotes/origin/${REF}"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "$HEAD_SHA" != "$SHA" ]; then echo "::error::checked out ${HEAD_SHA} but the run was triggered by ${SHA}"; exit 1; fi
+          echo "checked out ${HEAD_SHA} on ${REF}"
       - uses: actions/setup-python@v5
         with: {python-version: "3.13", cache: pip}
       - run: pip install -r requirements-dev.txt
@@ -42,5 +78,23 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses the SHA-256 git object format (64-hex commit ids). actions/checkout runs `git init` in the default SHA-1 format
+      # and then fails with "couldn't find remote ref <sha>". Check out with the matching format and verify the exact triggering commit.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          git --version
+          git init --object-format=sha256 -q .
+          git remote add origin "https://github.com/${REPO}"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c "http.extraheader=${AUTH}" fetch --no-tags --depth=1 origin "+refs/heads/${REF}:refs/remotes/origin/${REF}"
+          git checkout -q --detach "refs/remotes/origin/${REF}"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          if [ "$HEAD_SHA" != "$SHA" ]; then echo "::error::checked out ${HEAD_SHA} but the run was triggered by ${SHA}"; exit 1; fi
+          echo "checked out ${HEAD_SHA} on ${REF}"
       - run: docker build -t gb-app .

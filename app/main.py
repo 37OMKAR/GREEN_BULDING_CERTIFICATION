@@ -3146,32 +3146,59 @@ def create_app(db_url=None):
     class EFIn(BaseModel):
         activity: str; unit: str; kg_co2e_per_unit: float; source: str; version: str; year: int; region: str = "IN"; gwp_basis: str = "AR5"
         source_url: str | None = None; valid_from: str | None = None; valid_to: str | None = None; scope: int | None = None; supersedes_id: int | None = None; notes: str | None = None
+    PLACEHOLDER_SOURCES = {"test", "sample", "todo", "tbd", "n/a", "na", "none", "unknown", "x", "source", "default", "xxx", "-"}
+    def iso_date(v, name):
+        try: return dt.date.fromisoformat(v) if v else None
+        except ValueError: raise HTTPException(422, f"{name} must be an ISO date (YYYY-MM-DD)")
     def ef_out(e): return {"id": e.id, "activity": e.activity, "unit": e.unit, "kg_co2e_per_unit": e.kg_co2e_per_unit, "source": e.source, "version": e.version, "year": e.year, "region": e.region, "gwp_basis": e.gwp_basis,
-                           "status": e.status, "source_url": e.source_url, "valid_from": e.valid_from, "valid_to": e.valid_to, "scope": e.scope, "approved_by": e.approved_by, "supersedes_id": e.supersedes_id, "notes": e.notes}
-    @app.post("/emission-factors")
-    def mk_ef(e: EFIn, u=Depends(user), s=Depends(db)):
-        """New factors start as drafts. Only approved factors can be used in a calculation. The platform ships no factor values: an administrator enters them from a cited source."""
-        need(u, "admin")
+                           "status": e.status, "source_url": e.source_url, "valid_from": e.valid_from, "valid_to": e.valid_to, "scope": e.scope, "approved_by": e.approved_by, "approved_at": e.approved_at.isoformat() if e.approved_at else None,
+                           "supersedes_id": e.supersedes_id, "notes": e.notes, "created_by": e.created_by, "history": e.history or [], "usable": ef_usable(e) is None,
+                           "legacy": e.status == "legacy"}
+    def ef_usable(e):
+        """None when the factor may be used in a new calculation, else the reason it may not."""
+        if e.status != "approved": return f"emission factor {e.id} is {e.status}; only approved factors can be used in new calculations"
+        today = dt.date.today()
+        if e.valid_from and dt.date.fromisoformat(e.valid_from) > today: return f"emission factor {e.id} is not valid until {e.valid_from}"
+        if e.valid_to and dt.date.fromisoformat(e.valid_to) < today: return f"emission factor {e.id} expired on {e.valid_to}"
+        return None
+    def ef_hist(x, frm, to, by, note=""): x.history = (x.history or []) + [{"at": now().isoformat(), "by": by, "from": frm, "to": to, "note": note[:300]}]
+    def ef_check_fields(e):
         if e.kg_co2e_per_unit < 0: raise HTTPException(422, "a factor cannot be negative")
         if e.scope is not None and e.scope not in (1, 2, 3): raise HTTPException(422, "scope must be 1, 2 or 3")
-        if e.valid_from and e.valid_to and e.valid_to < e.valid_from: raise HTTPException(422, "valid_to is before valid_from")
+        vf, vt = iso_date(e.valid_from, "valid_from"), iso_date(e.valid_to, "valid_to")
+        if vf and vt and vt < vf: raise HTTPException(422, "valid_to is before valid_from")
         if not e.source.strip(): raise HTTPException(422, "a source is required")
+    @app.post("/emission-factors")
+    def mk_ef(e: EFIn, u=Depends(user), s=Depends(db)):
+        """New factors start as drafts. Only approved factors inside their validity window can be used in a new calculation. The platform ships no factor values: an administrator enters them from a cited source."""
+        need(u, "admin"); ef_check_fields(e)
         if s.query(EmissionFactor).filter_by(activity=e.activity, unit=e.unit, region=e.region, year=e.year, version=e.version).first(): raise HTTPException(409, "this factor (activity, unit, region, year, version) already exists")
         if e.supersedes_id and not s.get(EmissionFactor, e.supersedes_id): raise HTTPException(404, "superseded factor not found")
-        x = EmissionFactor(**e.model_dump(), status="draft"); s.add(x); s.flush()
+        x = EmissionFactor(**e.model_dump(), status="draft", created_by=u.email); ef_hist(x, None, "draft", u.email, "created"); s.add(x); s.flush()
         log(s, u.email, "ef.create", f"ef:{x.id}"); s.commit(); return {"id": x.id, "status": x.status}
     class EFDecision(BaseModel): status: str; note: str = ""
     @app.put("/emission-factors/{fid}/status")
     def ef_status(fid: int, i: EFDecision, u=Depends(user), s=Depends(db)):
-        """approve (needs a source URL or a citation of at least 10 characters, and a second administrator is not required but the approver is recorded) or retire."""
+        """Approve (needs a citation of at least 15 characters that is not a placeholder, an https source URL, a scope and a validity start date) or retire. Every change is kept in the factor's history."""
         need(u, "admin"); x = s.get(EmissionFactor, fid)
         if not x: raise HTTPException(404)
         if i.status not in ("approved", "retired", "draft"): raise HTTPException(422, "status must be draft, approved or retired")
+        if i.status == "draft" and x.status == "approved": raise HTTPException(422, "an approved factor cannot go back to draft; retire it and create a new version")
+        if i.status == "retired" and not i.note.strip(): raise HTTPException(422, "retiring a factor needs a reason in the note")
         if i.status == "approved":
-            if not (x.source_url or len(x.source or "") >= 10): raise HTTPException(422, "approval needs a source URL or a full citation")
+            cite = (x.source or "").strip()
+            if len(cite) < 15 or cite.lower() in PLACEHOLDER_SOURCES: raise HTTPException(422, "approval needs a full citation (at least 15 characters, not a placeholder)")
+            if not (x.source_url or "").lower().startswith("https://"): raise HTTPException(422, "approval needs an https source URL")
+            if x.scope not in (1, 2, 3): raise HTTPException(422, "approval needs the factor's scope (1, 2 or 3)")
+            vf = iso_date(x.valid_from, "valid_from")
+            if not vf: raise HTTPException(422, "approval needs valid_from")
+            vt = iso_date(x.valid_to, "valid_to")
+            if vt and vt < vf: raise HTTPException(422, "valid_to is before valid_from")
             x.approved_by, x.approved_at = u.email, now()
-            if x.supersedes_id and (old := s.get(EmissionFactor, x.supersedes_id)) and old.status == "approved": old.status = "retired"
-        x.status = i.status; log(s, u.email, "ef.status", f"ef:{fid}", {"status": i.status, "note": i.note[:200]}); s.commit(); return ef_out(x)
+            if x.supersedes_id and (old := s.get(EmissionFactor, x.supersedes_id)) and old.status == "approved":
+                ef_hist(old, old.status, "retired", u.email, f"superseded by factor {x.id}"); old.status = "retired"
+        ef_hist(x, x.status, i.status, u.email, i.note); x.status = i.status
+        log(s, u.email, "ef.status", f"ef:{fid}", {"status": i.status, "note": i.note[:200]}); s.commit(); return ef_out(x)
     @app.get("/emission-factors")
     def list_ef(status: str | None = None, u=Depends(user), s=Depends(db)):
         q = s.query(EmissionFactor)
@@ -3187,7 +3214,9 @@ def create_app(db_url=None):
         for l in i.lines:
             f = s.get(EmissionFactor, l.factor_id)
             if not f: raise HTTPException(404, f"emission factor {l.factor_id}")
-            if f.status != "approved": raise HTTPException(422, f"emission factor {l.factor_id} is {f.status}; only approved factors can be used")
+            why = ef_usable(f)
+            if why: raise HTTPException(422, why)
+            if f.scope != l.scope: raise HTTPException(422, f"emission factor {f.id} is a scope {f.scope} factor and cannot be used on a scope {l.scope} line")
             if l.scope not in (1, 2, 3): raise HTTPException(422, "scope must be 1, 2 or 3")
             items.append({"activity": f.activity, "quantity": l.quantity, "factor_kg_per_unit": f.kg_co2e_per_unit, "scope": f"scope{l.scope}"})
         try: g = C.ghg(items); rep = C.carbon_report(g["gross_tco2e"], i.reductions_tco2e, i.offsets_tco2e)

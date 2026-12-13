@@ -5,7 +5,7 @@ Legend: COMPLETE (implemented and covered by tests) / PARTIAL / NOT IMPLEMENTED 
 | Part | Requirement | Status | Where / notes |
 |---|---|---|---|
 | B | Framework lifecycle (imported / under validation / validated / suspended / superseded), enabled for applications only when validated | COMPLETE | migration 0036; `app/frameworks.py: enabled, integrity`; `PUT /framework-versions/{id}/lifecycle`; test `test_framework_lifecycle_provenance_and_caps` |
-| B | All 37 framework versions published into the catalogue with actual status | COMPLETE | `scripts/load_frameworks.py --publish`; `docs/FRAMEWORK_VALIDATION_REPORT.md` (13 validated, 24 under validation) |
+| B | All 37 framework versions published into the catalogue with actual status | COMPLETE | `scripts/load_frameworks.py --publish`; `docs/FRAMEWORK_VALIDATION_REPORT.md` (10 validated, 27 under validation) |
 | B | Source provenance per version | PARTIAL | `provenance` JSON on each version; no per-credit page references; publication year missing for several IGBC guides |
 | B | Village discrepancy stored (source 100, calculated 98) | COMPLETE | `validation` record; blocks validation |
 | B | Logistics shared-list question | VALIDATION REQUIRED | needs the full IGBC guide |
