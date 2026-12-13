@@ -433,6 +433,30 @@ class FrameworkAddendum(Base):
     result_version_id = Column(Integer, ForeignKey("framework_versions.id"), nullable=True)
     created_by = Column(String); created = Column(DateTime, default=now); published_by = Column(String, nullable=True); published_at = Column(DateTime, nullable=True)
 
+class SsoProvider(Base):
+    """An OpenID Connect identity provider. Users who sign in through it are matched by verified e-mail, or created on first sign-in when enabled."""
+    __tablename__ = "sso_providers"
+    id = Column(Integer, primary_key=True); name = Column(String, unique=True); issuer = Column(String); client_id = Column(String); client_secret_enc = Column(String)
+    scopes = Column(String, default="openid email profile"); allowed_domains = Column(JSON, default=list)       # e-mail domains that may use it; must not be empty
+    org_id = Column(Integer, ForeignKey("orgs.id"), nullable=True)           # organisation new users are created in (when auto-create is on)
+    auto_create = Column(Boolean, default=False, nullable=False, server_default="0"); default_role = Column(String, default="owner")
+    allow_privileged = Column(Boolean, default=False, nullable=False, server_default="0")   # may sign in admin / authority / assessor / reviewer accounts
+    trust_idp_mfa = Column(Boolean, default=False, nullable=False, server_default="0")      # skip the platform's own second factor
+    enabled = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
+
+class SsoState(Base):
+    """One pending sign-in (state, nonce, PKCE verifier). Single use, 10 minutes."""
+    __tablename__ = "sso_states"
+    id = Column(Integer, primary_key=True); provider_id = Column(Integer, ForeignKey("sso_providers.id")); state_hash = Column(String, unique=True)
+    nonce = Column(String); verifier = Column(String); expires = Column(DateTime); created = Column(DateTime, default=now)
+
+class SsoIdentity(Base):
+    """Links a provider's stable subject id to a user, so a changed e-mail address at the provider cannot take over another account."""
+    __tablename__ = "sso_identities"
+    __table_args__ = (UniqueConstraint("provider_id", "subject", name="uq_sso_identities_provider_subject"),)
+    id = Column(Integer, primary_key=True); provider_id = Column(Integer, ForeignKey("sso_providers.id")); subject = Column(String)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True); linked = Column(DateTime, default=now); last_login = Column(DateTime, nullable=True)
+
 def set_ctx(session, role, org_id=None, uid=None):
     """Tell PostgreSQL row-level security who is asking. Applies to the open transaction and to every later one on this session."""
     session.info["ctx"] = {"role": role, "org_id": org_id, "uid": uid}

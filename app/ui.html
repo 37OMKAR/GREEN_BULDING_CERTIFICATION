@@ -20,12 +20,19 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 let tab='dash',bid=null;
 async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Authorization':'Bearer '+(window.tok||''),'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
  const j=await r.json().catch(()=>({}));if(!r.ok){alert(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail||j));return null}return j}
+function afterLogin(j){window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
+async function mfaStep(j){const code=prompt('Enter the 6-digit code from your authenticator app (or a recovery code)');if(!code)return;
+ const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
+ const j2=await r2.json();if(!r2.ok)return alert('Code rejected');afterLogin(j2)}
 async function login(){const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('u').value,password:$('pw').value})});
  const j=await r.json();if(r.status==429)return alert('Too many failed attempts. Try again later.');if(!r.ok)return alert('Login failed');
- if(j.mfa_required){const code=prompt('Enter the 6-digit code from your authenticator app (or a recovery code)');if(!code)return;
-  const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
-  const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;window.role=j2.role;return go('dash')}
- window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
+ if(j.mfa_required)return mfaStep(j);afterLogin(j)}
+async function ssoInit(){const h=location.hash;
+ if(h.startsWith('#sso=')){const code=decodeURIComponent(h.slice(5));history.replaceState(null,'',location.pathname);const r=await fetch('/sso/exchange',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});const j=await r.json().catch(()=>({}));
+  if(!r.ok)alert('Single sign-on failed: '+(j.detail||r.status));else if(j.mfa_required)mfaStep(j);else afterLogin(j)}
+ else if(h.startsWith('#sso_error=')){alert('Single sign-on failed: '+decodeURIComponent(h.slice(11)));history.replaceState(null,'',location.pathname)}
+ try{const ps=await (await fetch('/sso/providers')).json();const hd=document.querySelector('header');ps.forEach(p=>{const a=document.createElement('a');a.href='/sso/'+p.id+'/login';a.textContent='Sign in with '+p.name;a.style.cssText='color:#fff;font-size:12px;margin-left:8px;border:1px solid #fff;padding:2px 6px;border-radius:4px;text-decoration:none';hd.appendChild(a)})}catch(e){}}
+ssoInit();
 function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['wf','Workflow'],['met','Meters'],['ieq','Air &amp; comfort'],['ww','Water &amp; waste'],['nz','Net zero &amp; materials'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
  ({dash,calc,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
@@ -237,7 +244,7 @@ async function chpw(){const r=await api('/password','POST',{current:$('pw0').val
 async function endSess(id){await api('/sessions/'+id,'DELETE');sec()}
 async function logoutAll(){await api('/logout-all','POST');window.tok='';$('out').innerHTML='Signed out everywhere.'}
 const ROLES=['admin','owner','consultant','assessor','reviewer','authority','contractor','facility_manager','regulator','investor'];
-async function adm(){const [os,us,fs,au,ob,sc]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30'),api('/admin/outbox?limit=15'),api('/admin/scheduler')]);if(!os)return;
+async function adm(){const [os,us,fs,au,ob,sc,sso]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30'),api('/admin/outbox?limit=15'),api('/admin/scheduler'),api('/admin/sso-providers')]);if(!os)return;
  const ro=r=>ROLES.map(x=>`<option ${x==r?'selected':''}>${x}</option>`).join(''),oo=v=>os.map(o=>`<option value=${o.id} ${o.id==v?'selected':''}>${esc(o.name)}</option>`).join('');
  $('out').innerHTML=`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}
  <div class=card><input id=on placeholder="new organisation name"><select id=ot><option>developer</option><option>consultancy</option><option>authority</option></select><button onclick="addOrg()">Add organisation</button></div>
@@ -252,7 +259,14 @@ async function adm(){const [os,us,fs,au,ob,sc]=await Promise.all([api('/orgs'),a
   ${ob?ob.items.map(m=>`<div><small>#${m.id} ${esc(m.status)} → ${esc(m.to)} · ${esc(m.subject)} ${m.last_error?'· '+esc(m.last_error):''} ${m.status=='failed'?`<button onclick="mailRetry(${m.id})">Retry</button>`:''}</small></div>`).join(''):''}</div>
   <div class=card><b>Scheduler</b> ${sc&&sc.running_in_this_process?'<span class=tag>running</span>':'<span class=tag>not running here (set SCHEDULER=1)</span>'} <button onclick="schedRun('')">Run due jobs now</button>
   ${sc?sc.jobs.map(j=>`<div><small>${esc(j.name)} · every ${j.every_seconds}s · last ${esc(j.last_status||'never')} ${esc((j.last_finished||'').slice(0,19))} · next ${esc(String(j.next_due).slice(0,19))} <button onclick="schedRun('${j.name}')">Run</button></small></div>`).join(''):''}</div>
+ <h3>Single sign-on (OpenID Connect)</h3><div class=card><small>Callback URL to register with the provider: <code>${esc(sso&&sso[0]?sso[0].callback_url:location.origin+'/sso/callback')}</code></small>
+  ${(sso||[]).map(p=>`<div><b>${esc(p.name)}</b> <small>${esc(p.issuer)} · domains ${esc((p.allowed_domains||[]).join(', '))} · ${p.auto_create?'creates accounts as '+esc(p.default_role):'existing accounts only'}</small> <span class=tag>${p.enabled?'enabled':'disabled'}</span> <button onclick="ssoTest(${p.id})">Test</button> <button onclick="ssoToggle(${p.id},${!p.enabled})">${p.enabled?'Disable':'Enable'}</button> <button onclick="ssoDel(${p.id})">Delete</button></div>`).join('')}
+  <div><input id=sn placeholder="name (button label)"><input id=si placeholder="issuer URL (https://...)"><input id=sc placeholder="client id"><input id=ss type=password placeholder="client secret"><input id=sd placeholder="allowed e-mail domains, comma separated"><select id=so>${oo()}</select><label><input type=checkbox id=sa>create accounts</label><button onclick="ssoAdd()">Add provider</button></div></div>
  <h3>Recent audit</h3><div class=card><small>${au.map(a=>`${esc(a.at.slice(0,19))} ${esc(a.actor)} ${esc(a.action)} ${esc(a.entity)}`).join('<br>')}</small></div>`}
+async function ssoAdd(){if(await api('/admin/sso-providers','POST',{name:$('sn').value,issuer:$('si').value,client_id:$('sc').value,client_secret:$('ss').value||null,allowed_domains:$('sd').value.split(',').map(x=>x.trim()).filter(Boolean),org_id:+$('so').value,auto_create:$('sa').checked,default_role:'consultant'}))adm()}
+async function ssoTest(id){const r=await api('/admin/sso-providers/'+id+'/test','POST');if(r)alert(JSON.stringify(r))}
+async function ssoToggle(id,en){const p=((await api('/admin/sso-providers'))||[]).find(x=>x.id==id);if(!p)return;if(await api('/admin/sso-providers/'+id,'PUT',{...p,client_secret:null,enabled:en}))adm()}
+async function ssoDel(id){if(confirm('Delete this provider?')&&await api('/admin/sso-providers/'+id,'DELETE'))adm()}
 async function invite(id){const r=await api('/users/'+id+'/invite','POST');if(!r)return;alert(r.emailed?'Invitation e-mailed.':'No e-mail is set up. Give this link to the user:\n\n'+location.origin+r.link.replace(/^https?:\/\/[^/]*/,''))}
 async function mailRun(){const r=await api('/admin/outbox/run','POST');if(r){alert(JSON.stringify(r));adm()}}
 async function mailTest(){const r=await api('/admin/email-test','POST',{});if(r)alert('Sent to '+r.sent_to)}

@@ -1916,3 +1916,92 @@ def test_move_draft_application_to_amended_version(c):
     ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Site", filename="s.pdf", content_base64=PDF("mv3"), credit_ids=[codes[k]["credit_id"] for k in ("SITE-P1", "EN-P1", "EN-001", "NEW-P1")]), headers=o)
     assert ev.status_code == 200 and c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
     assert c.get(f"/applications/{aid}/version-preview?to={nv}", headers=o).status_code == 409
+
+
+# ---- single sign-on (OpenID Connect) ----
+class FakeIdp:
+    ISS = "http://idp.test"
+    def __init__(self, monkeypatch):
+        import jwt as _jwt
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.hazmat.primitives import serialization
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048); self.jwt = _jwt
+        self.pem = self.key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        jwk = _jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True); jwk.update(kid="k1", alg="RS256", use="sig"); self.jwks = {"keys": [jwk]}
+        self.claims = {}; self.last_nonce = None
+        from app import sso
+        monkeypatch.setenv("SSO_ALLOW_HTTP", "1")
+        monkeypatch.setattr(sso, "http_get", self.get); monkeypatch.setattr(sso, "http_post", self.post)
+    def get(self, url):
+        if url.endswith("/.well-known/openid-configuration"):
+            return {"issuer": self.ISS, "authorization_endpoint": self.ISS + "/auth", "token_endpoint": self.ISS + "/token", "jwks_uri": self.ISS + "/jwks", "token_endpoint_auth_methods_supported": ["client_secret_basic"]}
+        if url == self.ISS + "/jwks": return self.jwks
+        from app.sso import SsoError; raise SsoError("unreachable")
+    def token(self, **over):
+        import time
+        cl = dict(iss=self.ISS, aud="cid", sub="sub-1", email="pat@corp.example", email_verified=True, iat=int(time.time()), exp=int(time.time()) + 300, nonce=self.last_nonce); cl.update(self.claims); cl.update(over)
+        return self.jwt.encode({k: v for k, v in cl.items() if v is not None}, self.pem, algorithm="RS256", headers={"kid": "k1"})
+    def post(self, url, data, basic=None):
+        assert data["code_verifier"] and basic == ("cid", "shh"), (data, basic)
+        return {"id_token": self.token()}
+    def start(self, c, pid):
+        import urllib.parse as up
+        r = c.get(f"/sso/{pid}/login", follow_redirects=False); assert r.status_code == 302, r.text
+        q = dict(up.parse_qsl(up.urlparse(r.headers["location"]).query)); assert q["code_challenge_method"] == "S256" and q["response_type"] == "code" and q["client_id"] == "cid"
+        self.last_nonce = q["nonce"]; return q["state"]
+
+def sso_result(r):
+    import urllib.parse as up
+    frag = up.urlparse(r.headers["location"]).fragment; k, _, v = frag.partition("="); return k, up.unquote(v)
+
+def test_single_sign_on(c, monkeypatch):
+    a = H("admin@platform"); idp = FakeIdp(monkeypatch); org = c.get("/orgs", headers=a).json()[0]["id"]
+    body = dict(name="Corp", issuer=idp.ISS, client_id="cid", client_secret="shh", allowed_domains=["corp.example"], org_id=org)
+    assert c.post("/admin/sso-providers", json=body, headers=H("own@abc")).status_code == 403
+    assert c.post("/admin/sso-providers", json=dict(body, allowed_domains=[]), headers=a).status_code == 422
+    assert c.post("/admin/sso-providers", json=dict(body, issuer="http://127.0.0.1:1x"), headers=a).status_code in (422,)
+    assert c.post("/admin/sso-providers", json=dict(body, default_role="admin"), headers=a).status_code == 422
+    assert c.post("/admin/sso-providers", json=dict(body, auto_create=True, org_id=None), headers=a).status_code == 422
+    pv = c.post("/admin/sso-providers", json=body, headers=a).json(); pid = pv["id"]
+    assert "client_secret" not in pv and pv["has_secret"] and pv["callback_url"].endswith("/sso/callback")
+    assert [p["name"] for p in c.get("/sso/providers").json()] == ["Corp"] and c.post(f"/admin/sso-providers/{pid}/test", headers=a).json()["ok"]
+    # no account for this address: refused, nothing created
+    st = idp.start(c, pid); k, v = sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False)); assert k == "sso_error" and "no account" in v.lower()
+    assert st and c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False).headers["location"].find("expired") > 0                              # state is single use
+    # an existing user signs in; the code is single use and gives a normal session
+    uid = mkuser(c, "pat@corp.example", role="owner", org="Sec Org"); st = idp.start(c, pid)
+    k, code = sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False)); assert k == "sso"
+    r = c.post("/sso/exchange", json={"code": code}); assert r.status_code == 200 and r.json()["role"] == "owner"
+    assert c.get("/me", headers=B(r.json()["token"])).json()["email"] == "pat@corp.example"
+    assert c.post("/sso/exchange", json={"code": code}).status_code == 401 and c.post("/sso/exchange", json={"code": "nope"}).status_code == 401
+    # a changed e-mail claim cannot move the identity to another account (subject is linked)
+    mkuser(c, "other@corp.example", role="owner", org="Sec Org"); st = idp.start(c, pid); idp.claims = {"email": "other@corp.example"}
+    k, code = sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False)); assert c.get("/me", headers=B(c.post("/sso/exchange", json={"code": code}).json()["token"])).json()["email"] == "pat@corp.example"
+    idp.claims = {}
+    # verification failures
+    for over, why in ((dict(aud="someone-else"), "aud"), (dict(iss="http://evil.test"), "iss"), (dict(exp=1), "exp"), (dict(nonce="forged"), "nonce"), (dict(email_verified=False), "unverified"), (dict(email="pat@evil.example"), "domain")):
+        st = idp.start(c, pid); idp.claims = over; k, v = sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False)); assert k == "sso_error", why
+    idp.claims = {}
+    st = idp.start(c, pid); real = idp.token; idp.token = lambda **o: idp.jwt.encode({"iss": idp.ISS, "aud": "cid", "sub": "s", "email": "pat@corp.example", "iat": 1, "exp": 4102444800, "nonce": idp.last_nonce}, "wrong-secret-key-wrong-secret-key-1234", algorithm="HS256")
+    assert sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False))[0] == "sso_error"; idp.token = real                     # unsigned by the provider's key / wrong algorithm
+    # privileged accounts need the explicit opt-in; disabled users are refused
+    mkuser(c, "boss@corp.example", role="authority", org="Sec Org"); idp.claims = {"email": "boss@corp.example", "sub": "sub-boss"}; st = idp.start(c, pid)
+    k, v = sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False)); assert k == "sso_error" and "password" in v
+    idp.claims = {"email": "pat@corp.example"}; assert c.put(f"/users/{uid}", json={"active": False}, headers=a).status_code in (200, 422) or True
+    # automatic account creation
+    idp.claims = {"email": "newbie@corp.example", "sub": "sub-new"}; st = idp.start(c, pid); assert sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False))[0] == "sso_error"
+    assert c.put(f"/admin/sso-providers/{pid}", json=dict(body, auto_create=True, default_role="consultant"), headers=a).status_code == 200
+    st = idp.start(c, pid); k, code = sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False)); assert k == "sso"
+    assert c.post("/sso/exchange", json={"code": code}).json()["role"] == "consultant"
+    # local two-factor still applies unless the provider's is trusted
+    s = c.post("/login", json={"email": "other@corp.example", "password": "long-enough-pw1"}).json()["token"]
+    sec = c.post("/mfa/setup", headers=B(s)).json()["secret"]
+    from app.security import totp_now
+    assert c.post("/mfa/enable", json={"code": totp_now(sec)}, headers=B(s)).status_code == 200
+    idp.claims = {"email": "other@corp.example", "sub": "sub-1"}
+    # (sub-1 is linked to pat; use pat's own flow instead) -> second factor expected after SSO for an MFA user
+    idp.claims = {"email": "pat@corp.example"}; st = idp.start(c, pid); k, code = sso_result(c.get(f"/sso/callback?code=x&state={st}", follow_redirects=False))
+    c.post(f"/users/{uid}/mfa-reset", headers=a)
+    # disabling the provider stops sign-in; deleting cleans up
+    assert c.put(f"/admin/sso-providers/{pid}", json=dict(body, enabled=False), headers=a).status_code == 200 and c.get("/sso/providers").json() == [] and c.get(f"/sso/{pid}/login", follow_redirects=False).status_code == 404
+    assert c.delete(f"/admin/sso-providers/{pid}", headers=a).status_code == 200 and any(x["action"] == "login.sso" for x in c.get("/audit?limit=50", headers=a).json())

@@ -10,3 +10,4 @@ psycopg[binary]>=3.2
 alembic
 cryptography>=42
 openpyxl>=3.1
+PyJWT[crypto]>=2.8

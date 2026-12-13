@@ -2461,6 +2461,118 @@ def create_app(db_url=None):
         if i.job and i.job not in JOB_DEFS: raise HTTPException(422, f"job must be one of {sorted(JOB_DEFS)}")
         log(s, u.email, "scheduler.run", "system", {"job": i.job}); s.commit()
         return {"results": scheduler_tick(i.job, force=bool(i.job))}
+    # ---- single sign-on (OpenID Connect) ----
+    from . import sso as SSO
+    from fastapi.responses import RedirectResponse
+    from sqlalchemy import func as _f
+    class SsoIn(BaseModel):
+        name: str; issuer: str; client_id: str; client_secret: str | None = None; scopes: str = "openid email profile"; allowed_domains: list[str]
+        org_id: int | None = None; auto_create: bool = False; default_role: str = "owner"; allow_privileged: bool = False; trust_idp_mfa: bool = False; enabled: bool = True
+    def sso_json(p): return {"id": p.id, "name": p.name, "issuer": p.issuer, "client_id": p.client_id, "has_secret": bool(p.client_secret_enc), "scopes": p.scopes, "allowed_domains": p.allowed_domains, "org_id": p.org_id,
+                              "auto_create": p.auto_create, "default_role": p.default_role, "allow_privileged": p.allow_privileged, "trust_idp_mfa": p.trust_idp_mfa, "enabled": p.enabled, "callback_url": sso_redirect_uri(None)}
+    def sso_redirect_uri(req): return (base_url() or (str(req.base_url).rstrip("/") if req else "http://<your-host>")) + "/sso/callback"
+    def sso_validate(i, s, creating):
+        try: SSO.check_issuer(i.issuer)
+        except SSO.SsoError as e: raise HTTPException(422, str(e))
+        doms = [d.strip().lower().lstrip("@") for d in i.allowed_domains if d.strip()]
+        if not doms or any("." not in d or " " in d for d in doms): raise HTTPException(422, "list the e-mail domains allowed to sign in through this provider (for example example.com)")
+        if i.default_role not in SSO.SAFE_ROLES: raise HTTPException(422, f"default_role must be one of {SSO.SAFE_ROLES}")
+        if i.auto_create and not (i.org_id and s.get(Org, i.org_id)): raise HTTPException(422, "automatic account creation needs the organisation new users join (org_id)")
+        if creating and not i.client_secret: raise HTTPException(422, "client_secret is required")
+        return doms
+    @app.post("/admin/sso-providers")
+    def sso_add(i: SsoIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); doms = sso_validate(i, s, True)
+        if s.query(SsoProvider).filter_by(name=i.name).first(): raise HTTPException(409, "a provider with this name exists")
+        try: SSO.discover(i.issuer)
+        except SSO.SsoError as e: raise HTTPException(422, f"discovery failed: {e}")
+        p = SsoProvider(name=i.name, issuer=i.issuer.rstrip("/"), client_id=i.client_id, client_secret_enc=enc_secret(i.client_secret), scopes=i.scopes, allowed_domains=doms, org_id=i.org_id,
+                        auto_create=i.auto_create, default_role=i.default_role, allow_privileged=i.allow_privileged, trust_idp_mfa=i.trust_idp_mfa, enabled=i.enabled); s.add(p); s.flush()
+        log(s, u.email, "sso.provider.create", f"sso:{p.id}", {"issuer": p.issuer, "domains": doms, "auto_create": p.auto_create, "allow_privileged": p.allow_privileged}); s.commit(); return sso_json(p)
+    @app.get("/admin/sso-providers")
+    def sso_list(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); return [sso_json(p) for p in s.query(SsoProvider).order_by(SsoProvider.id)]
+    @app.put("/admin/sso-providers/{pid}")
+    def sso_edit(pid: int, i: SsoIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); p = s.get(SsoProvider, pid)
+        if not p: raise HTTPException(404, "not found")
+        doms = sso_validate(i, s, False); changed = []
+        for k, v in (("issuer", i.issuer.rstrip("/")), ("client_id", i.client_id), ("scopes", i.scopes), ("allowed_domains", doms), ("org_id", i.org_id), ("auto_create", i.auto_create), ("default_role", i.default_role),
+                     ("allow_privileged", i.allow_privileged), ("trust_idp_mfa", i.trust_idp_mfa), ("enabled", i.enabled), ("name", i.name)):
+            if getattr(p, k) != v: setattr(p, k, v); changed.append(k)
+        if i.client_secret: p.client_secret_enc = enc_secret(i.client_secret); changed.append("client_secret")
+        log(s, u.email, "sso.provider.edit", f"sso:{pid}", {"changed": changed}); s.commit(); return sso_json(p)
+    @app.delete("/admin/sso-providers/{pid}")
+    def sso_del(pid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); p = s.get(SsoProvider, pid)
+        if not p: raise HTTPException(404, "not found")
+        s.query(SsoState).filter_by(provider_id=pid).delete(); s.query(SsoIdentity).filter_by(provider_id=pid).delete(); s.delete(p); log(s, u.email, "sso.provider.delete", f"sso:{pid}"); s.commit(); return {"ok": True}
+    @app.post("/admin/sso-providers/{pid}/test")
+    def sso_test(pid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); p = s.get(SsoProvider, pid)
+        if not p: raise HTTPException(404, "not found")
+        try: d = SSO.discover(p.issuer)
+        except SSO.SsoError as e: raise HTTPException(502, str(e))
+        return {"ok": True, "authorization_endpoint": d["authorization_endpoint"], "callback_url": sso_redirect_uri(None)}
+    @app.get("/sso/providers")
+    def sso_public(s=Depends(db)):
+        set_ctx(s, "auth"); return [{"id": p.id, "name": p.name} for p in s.query(SsoProvider).filter_by(enabled=True).order_by(SsoProvider.id)]
+    @app.get("/sso/{pid}/login")
+    def sso_login(pid: int, req: Request, s=Depends(db)):
+        set_ctx(s, "auth"); p = s.get(SsoProvider, pid)
+        if not p or not p.enabled: raise HTTPException(404, "unknown sign-in provider")
+        try: doc = SSO.discover(p.issuer)
+        except SSO.SsoError: raise HTTPException(502, "the identity provider is not reachable right now")
+        state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32); ver, ch = SSO.pkce()
+        s.query(SsoState).filter(SsoState.expires < nn()).delete()
+        s.add(SsoState(provider_id=pid, state_hash=th(state), nonce=nonce, verifier=ver, expires=nn() + dt.timedelta(minutes=10), created=nn())); s.commit()
+        return RedirectResponse(SSO.auth_url(doc, p.client_id, sso_redirect_uri(req), state, nonce, ch, p.scopes), status_code=302)
+    def sso_fail(req, msg, detail=None):
+        if detail: pass
+        return RedirectResponse(f"{base_url() or str(req.base_url).rstrip('/')}/ui#sso_error={urllib.parse.quote(msg)}", status_code=302)
+    import urllib.parse
+    @app.get("/sso/callback")
+    def sso_callback(req: Request, code: str | None = None, state: str | None = None, error: str | None = None, s=Depends(db)):
+        set_ctx(s, "system"); ip = client_ip(req)
+        if error or not code or not state: return sso_fail(req, "Sign-in was cancelled or refused by the identity provider.")
+        st = s.query(SsoState).filter_by(state_hash=th(state)).first()
+        if not st or st.expires < nn(): return sso_fail(req, "This sign-in link has expired. Start again.")
+        s.delete(st); s.flush(); p = s.get(SsoProvider, st.provider_id)
+        if not p or not p.enabled: s.commit(); return sso_fail(req, "This sign-in provider is not available.")
+        try:
+            doc = SSO.discover(p.issuer); tok = SSO.exchange(doc, p.client_id, dec_secret(p.client_secret_enc), code, sso_redirect_uri(req), st.verifier)
+            claims = SSO.verify_id_token(doc, tok, p.client_id, st.nonce, p.issuer); email, amr = SSO.email_of(claims)
+        except SSO.SsoError as e:
+            log(s, "sso", "sso.login.failed", f"sso:{p.id}", {"reason": str(e)[:200], "ip": ip}); s.commit(); return sso_fail(req, "Sign-in failed: the identity provider's answer could not be verified.")
+        if email.split("@")[-1] not in (p.allowed_domains or []):
+            log(s, email, "sso.login.refused", f"sso:{p.id}", {"reason": "domain not allowed", "ip": ip}); s.commit(); return sso_fail(req, "Your e-mail domain is not allowed to sign in with this provider.")
+        ident = s.query(SsoIdentity).filter_by(provider_id=p.id, subject=str(claims["sub"])).first()
+        u = s.get(User, ident.user_id) if ident else s.query(User).filter(_f.lower(User.email) == email).first()
+        if not u:
+            if not (p.auto_create and p.org_id and p.default_role in SSO.SAFE_ROLES):
+                log(s, email, "sso.login.refused", f"sso:{p.id}", {"reason": "no account", "ip": ip}); s.commit(); return sso_fail(req, "There is no account for this e-mail address. Ask an administrator to invite you.")
+            u = User(email=email, role=p.default_role, org_id=p.org_id, password_hash=None); s.add(u); s.flush(); log(s, email, "user.create.sso", f"user:{u.id}", {"provider": p.name, "role": u.role})
+        if not u.is_active: log(s, email, "sso.login.refused", f"sso:{p.id}", {"reason": "disabled"}); s.commit(); return sso_fail(req, "This account is disabled.")
+        if u.role not in SSO.SAFE_ROLES and not p.allow_privileged:
+            log(s, email, "sso.login.refused", f"sso:{p.id}", {"reason": "privileged role"}); s.commit(); return sso_fail(req, f"Accounts with the {u.role} role must sign in with their password and two-factor code.")
+        if not ident: s.add(SsoIdentity(provider_id=p.id, subject=str(claims["sub"]), user_id=u.id, linked=nn()))
+        else: ident.last_login = nn()
+        raw = secrets.token_urlsafe(32); s.add(AuthToken(user_id=u.id, kind=f"sso_login:{p.id}", token_hash=th(raw), expires=nn() + dt.timedelta(minutes=2), created=nn()))
+        log(s, u.email, "login.sso", f"user:{u.id}", {"provider": p.name, "amr": amr, "ip": ip}); s.commit()
+        return RedirectResponse(f"{base_url() or str(req.base_url).rstrip('/')}/ui#sso={raw}", status_code=302)
+    class SsoExchange(BaseModel): code: str
+    @app.post("/sso/exchange")
+    def sso_exchange(i: SsoExchange, req: Request, s=Depends(db)):
+        set_ctx(s, "auth"); t = s.query(AuthToken).filter(AuthToken.token_hash == th(i.code or ""), AuthToken.kind.like("sso_login:%")).first()
+        if not t or t.used_at is not None or t.expires < nn(): raise HTTPException(401, "this sign-in has expired; start again")
+        t.used_at = nn(); u = s.get(User, t.user_id); p = s.get(SsoProvider, int(t.kind.split(":")[1]))
+        if not u or not u.is_active or not p: s.commit(); raise HTTPException(401, "this sign-in has expired; start again")
+        trust = bool(p.trust_idp_mfa)
+        if u.mfa_enabled and not trust: s.commit(); return {"mfa_required": True, "mfa_token": make_token(u.email, 300, scope="mfa_pending")}
+        r = start_session(s, u, req); log(s, u.email, "login", f"user:{u.id}", {"via": "sso"}); s.commit()
+        need_mfa = [x.strip() for x in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if x.strip()]
+        if u.role in need_mfa and not trust: r["mfa_setup_required"] = True
+        return r
     @app.get("/ui", response_class=HTMLResponse)
     def ui(): return (pathlib.Path(__file__).parent / "ui.html").read_text()
     return app
