@@ -26,8 +26,8 @@ async function login(){const r=await fetch('/login',{method:'POST',headers:{'Con
   const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
   const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;window.role=j2.role;return go('dash')}
  window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['wf','Workflow'],['met','Meters'],['ieq','Air &amp; comfort'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim,carb,port,wf,met,ieq,cert,note,sec,adm})[t]()}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['wf','Workflow'],['met','Meters'],['ieq','Air &amp; comfort'],['ww','Water &amp; waste'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb,port,wf,met,ieq,ww,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -311,6 +311,30 @@ async function addTariff(){const kind=prompt('Utility (electricity, gas, water, 
  if(await api(`/buildings/${bid}/tariffs`,'POST',{kind,name,effective_from,slabs,fixed_monthly,...extra}))met()}
 async function endTariff(id){const d=prompt('Last day this tariff applies (YYYY-MM-DD)');if(d&&await api(`/tariffs/${id}/end`,'POST',{effective_to:d}))met()}
 async function showCosts(){const r=await api(`/buildings/${bid}/costs`);if(!r)return;$('costout').innerHTML=`<div><b>${esc(r.from_month)} to ${esc(r.to_month)}: ${r.total}</b> ${r.cost_per_m2!=null?'('+r.cost_per_m2+' per m²)':''}</div>`+Object.entries(r.totals_by_utility).map(([k,v])=>`<div><small>${esc(k)}: ${v}</small></div>`).join('')+`<small>${esc(r.note)}</small>`}
+async function ww(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
+ const [wk,wb,sk,ws,wl]=await Promise.all([api('/water/kinds'),api(`/buildings/${bid}/water-balance`),api('/waste/kinds'),api(`/buildings/${bid}/waste-summary`),api(`/buildings/${bid}/waste`)]);if(!wb||!ws)return;
+ const mo=new Date().toISOString().slice(0,7),I=wb.indicators||{},wi=ws.indicator;
+ const grp=(t,o)=>`<b>${t}</b><br>`+Object.entries(o).map(([k,l])=>`<label style="display:inline-block;width:46%;font-size:12px">${esc(l)} <input id=wk_${k} type=number step=any style="width:70px"></label>`).join('');
+ $('out').innerHTML=pick+`<h3>Water balance</h3><div class=card>${wb.months_covered?`${wb.months_covered} month(s) · supply ${wb.supply_kl} kL · use ${wb.use_kl} kL · fresh ${wb.fresh_kl} kL
+  ${I.freshwater_intensity?`<span class=tag>freshwater ${I.freshwater_intensity.value} ${esc(I.freshwater_intensity.unit)}</span>`:''}${I.alternative_source_share_pct!=null?`<span class=tag>alternative sources ${I.alternative_source_share_pct}%</span>`:''}${I.wastewater_reuse?`<span class=tag>wastewater reuse ${I.wastewater_reuse.value}%</span>`:''}
+  ${wb.flags.map(f=>`<div class=high><small>${esc(f)}</small></div>`).join('')}${wb.notes.map(f=>`<div><small>${esc(f)}</small></div>`).join('')}
+  <table style="width:100%;font-size:12px"><tr><th align=left>Month</th><th>Supply</th><th>Use</th><th>Unaccounted</th></tr>${wb.months.map(m=>`<tr><td>${esc(m.month)}</td><td align=center>${m.supply_kl}</td><td align=center>${m.use_kl}</td><td align=center>${m.unaccounted_kl}</td></tr>`).join('')}</table>
+  <button onclick="recWater()">Save as indicators</button>`:'No water data yet.'}</div>
+ <div class=card><b>Enter a month (kL)</b> <input id=wmo value="${mo}" style="width:80px"><br>${grp('Sources',wk.sources)}<br>${grp('Uses',wk.uses)}<br>${grp('Wastewater',wk.wastewater)}<br><button onclick="saveWater()">Save month</button></div>
+ <h3>Waste register</h3><div class=card>${ws.entries?`${ws.total_kg} kg in ${ws.entries} consignment(s)${wi?` <span class=tag>diversion ${wi.value}%</span>`:''}${ws.hazardous_kg?` <span class=tag>hazardous ${ws.hazardous_kg} kg</span>`:''}
+  ${ws.flags.map(f=>`<div class=high><small>${esc(f)}</small></div>`).join('')}${ws.notes.map(f=>`<div><small>${esc(f)}</small></div>`).join('')}
+  <div>${Object.entries(ws.by_stream).map(([k,v])=>`<span class=tag>${esc(k)}: ${v.kg} kg${v.diversion_pct!=null?' ('+v.diversion_pct+'% diverted)':''}</span>`).join(' ')}</div>
+  <button onclick="recWaste()">Save as indicator</button> <button onclick="wasteCsv()">Download CSV</button>`:'No waste recorded yet.'}</div>
+ ${wl.slice(-15).reverse().map(x=>`<div class=card><small>${esc(x.date)} · ${esc(x.phase)} · <b>${esc(x.stream)}</b> → ${esc(x.destination)} · ${x.kg} kg · ${esc(x.hauler||'no hauler')} ${x.ticket_ref?'· '+esc(x.ticket_ref):''}</small> <button onclick="voidWaste(${x.id})">Void</button></div>`).join('')}
+ <div class=card><b>Add consignment</b><br><input id=wd type=date value="${new Date().toISOString().slice(0,10)}"> <select id=wph>${sk.phases.map(x=>`<option>${x}</option>`).join('')}</select>
+  <select id=wst>${Object.keys(sk.streams).map(x=>`<option value=${x}>${esc(sk.streams[x])}</option>`).join('')}</select> <select id=wde>${sk.destinations.map(x=>`<option>${x}</option>`).join('')}</select>
+  <input id=wkg type=number step=any placeholder="kg" style="width:80px"> <input id=wha placeholder="hauler"> <input id=wti placeholder="ticket / manifest"> <button onclick="addWaste()">Add</button></div>`}
+async function saveWater(){const values={};document.querySelectorAll('[id^=wk_]').forEach(e=>{if(e.value!=='')values[e.id.slice(3)]=+e.value});if(await api(`/buildings/${bid}/water/${$('wmo').value}`,'PUT',{values}))ww()}
+async function recWater(){const r=await api(`/buildings/${bid}/water-balance/record`,'POST');if(r)alert('Saved: '+JSON.stringify(r.recorded))}
+async function addWaste(){if(await api(`/buildings/${bid}/waste`,'POST',{date:$('wd').value,phase:$('wph').value,stream:$('wst').value,destination:$('wde').value,kg:+$('wkg').value,hauler:$('wha').value||null,ticket_ref:$('wti').value||null}))ww()}
+async function voidWaste(id){const reason=prompt('Reason for voiding (min 5 characters)');if(reason&&await api('/waste/'+id+'/void','POST',{reason}))ww()}
+async function recWaste(){const r=await api(`/buildings/${bid}/waste-summary/record`,'POST');if(r)alert('Diversion '+r.waste_diversion+'% saved')}
+async function wasteCsv(){const r=await fetch(`/buildings/${bid}/waste.csv`,{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('Download failed');const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download='waste-register.csv';a.click()}
 async function ieq(){const pick=await buildingPicker();if(!bid){$('out').innerHTML=pick;return}
  const [ss,r,lim]=await Promise.all([api(`/buildings/${bid}/sensors`),api(`/buildings/${bid}/ieq?days=${window.ieqDays||30}`),api(`/buildings/${bid}/ieq-limits`)]);if(!ss)return;
  const KS=Object.keys(lim||{}),bar=p=>`<div style="background:#eee;height:8px;border-radius:4px"><div style="width:${p}%;height:8px;border-radius:4px;background:${p>=95?'#1f6e4a':p>=80?'#e0a800':'#c33'}"></div></div>`;

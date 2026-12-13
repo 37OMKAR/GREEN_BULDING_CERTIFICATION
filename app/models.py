@@ -378,6 +378,23 @@ class JobRun(Base):
     last_started = Column(DateTime, nullable=True); last_finished = Column(DateTime, nullable=True)
     last_status = Column(String, nullable=True); last_detail = Column(Text, nullable=True)
 
+class WaterEntry(Base):
+    """One monthly volume (kilolitres) per flow kind: sources, uses and the wastewater chain."""
+    __tablename__ = "water_entries"
+    __table_args__ = (UniqueConstraint("building_id", "month", "kind", name="uq_water_entries_building_month_kind"),)
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    month = Column(String); kind = Column(String); kl = Column(Float); note = Column(String, nullable=True)
+    entered_by = Column(String); updated = Column(DateTime, default=now)
+
+class WasteEntry(Base):
+    """Waste register line: one consignment, with where it went and who took it. Voided, never deleted."""
+    __tablename__ = "waste_entries"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    date = Column(String, index=True); phase = Column(String); stream = Column(String); destination = Column(String); kg = Column(Float)
+    hauler = Column(String, nullable=True); facility = Column(String, nullable=True); ticket_ref = Column(String, nullable=True); note = Column(String, nullable=True)
+    voided = Column(Boolean, default=False, nullable=False, server_default="0"); void_reason = Column(String, nullable=True); voided_by = Column(String, nullable=True)
+    entered_by = Column(String); created = Column(DateTime, default=now)
+
 def set_ctx(session, role, org_id=None, uid=None):
     """Tell PostgreSQL row-level security who is asking. Applies to the open transaction and to every later one on this session."""
     session.info["ctx"] = {"role": role, "org_id": org_id, "uid": uid}

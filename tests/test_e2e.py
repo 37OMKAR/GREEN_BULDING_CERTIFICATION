@@ -1695,3 +1695,66 @@ def test_report_reflects_review_state(c):
     ev = next(e for x in r["credits"] for e in x["evidence"]); c.post(f"/evidence/{ev['id']}/status", params={"status": "Rejected"}, headers=asr)
     r2 = c.get(f"/applications/{aid}/evidence-gaps", headers=asr).json()
     assert any(x["type"] == "evidence_rejected" for x in r2["gaps"]) and not r2["ready_to_submit"]
+
+
+# ---- water balance and waste register ----
+def test_water_balance(c):
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="Water Tower", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json(); bid = b["id"]
+    assert c.get("/water/kinds", headers=o).json()["sources"]["rainwater"]
+    assert c.put(f"/buildings/{bid}/water/2026-01", json={"values": {"bogus": 1}}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/water/2026-01", json={"values": {"municipal": -1}}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/water/2999-01", json={"values": {"municipal": 1}}, headers=o).status_code == 422
+    assert c.put(f"/buildings/{bid}/water/2026-01", json={"values": {"municipal": 100}}, headers=H("asr@cb")).status_code == 403
+    for m in range(1, 5):
+        r = c.put(f"/buildings/{bid}/water/2026-0{m}", json={"values": {"municipal": 100, "rainwater": 20, "recycled_onsite": 30, "flushing": 70, "domestic": 40, "cooling": 25, "irrigation": 15,
+                                                                      "wastewater_generated": 90, "wastewater_treated": 90, "treated_reused": 30, "treated_discharged": 60}}, headers=o); assert r.status_code == 200
+    d = c.get(f"/buildings/{bid}/water-balance", headers=o).json()
+    assert d["months_covered"] == 4 and d["supply_kl"] == 600 and d["use_kl"] == 600 and d["flags"] == []
+    assert d["fresh_kl"] == 400 and d["indicators"]["alternative_source_share_pct"] == 33.3
+    assert d["indicators"]["freshwater_intensity"]["value"] == 400 * 1000 * 3 / 1000                      # 4 months scaled to a year
+    assert d["indicators"]["wastewater_reuse"]["value"] == round(100 * 30 / 90, 1) and any("Only 4 month" in n for n in d["notes"])
+    # an upsert changes a value; inconsistent months are flagged
+    c.put(f"/buildings/{bid}/water/2026-02", json={"values": {"municipal": 160, "treated_reused": 95}}, headers=o)
+    d = c.get(f"/buildings/{bid}/water-balance", headers=o).json(); fl = " ".join(d["flags"])
+    assert "2026-02" in fl and "possible leaks" in fl and "exceeds treated water" in fl
+    assert c.get(f"/buildings/{bid}/water-balance?frm=2026-03&to=2026-04", headers=o).json()["months_covered"] == 2
+    assert c.get(f"/buildings/{bid}/water-balance?frm=bad", headers=o).status_code == 422
+    rec = c.post(f"/buildings/{bid}/water-balance/record?frm=2026-03&to=2026-04", headers=o).json(); assert "water_intensity" in rec["recorded"] and rec["period"] == "2026-03..2026-04"
+    assert any(x["indicator"] == "water_intensity" and x["basis"] == "self_reported" for x in c.get(f"/buildings/{bid}/calculations", headers=o).json())
+    assert c.delete(f"/buildings/{bid}/water/2026-01/municipal", headers=o).status_code == 200 and c.delete(f"/buildings/{bid}/water/2026-01/municipal", headers=o).status_code == 404
+    mkuser(c, "wst@else", role="owner", org="Else Org2")
+    assert c.get(f"/buildings/{bid}/water-balance", headers=H("wst@else")).status_code == 404
+    assert c.post("/calculations", json={"building_id": bid, "indicator": "rainwater_potential", "inputs": {"catchment_m2": 500, "rainfall_mm": 900}}, headers=o).json()["value"] == 500 * 0.9 * 0.8 * 0.9
+
+def test_waste_register(c):
+    o = H("own@abc"); bid = c.post("/buildings", json=dict(name="Waste Tower", category="commercial", **LL(), built_up_area=2000, floors=2), headers=o).json()["id"]
+    def add(**k):
+        body = dict(date="2026-03-10", phase="construction", stream="concrete_masonry", destination="recycled", kg=1000, hauler="CleanCo", ticket_ref=None); body.update(k)
+        return c.post(f"/buildings/{bid}/waste", json=body, headers=o)
+    assert add(kg=0).status_code == 422 and add(stream="nope").status_code == 422 and add(destination="nope").status_code == 422 and add(date="2999-01-01").status_code == 422
+    assert add(stream="hazardous", destination="hazardous_treatment").status_code == 422                       # needs a manifest
+    assert add(stream="hazardous", destination="landfill", ticket_ref="M-1").status_code == 422
+    assert add(stream="hazardous", destination="hazardous_treatment", ticket_ref="M-1", kg=50).status_code == 200
+    assert add(ticket_ref="T-1").status_code == 200 and add(ticket_ref="T-1").status_code == 409              # same ticket twice
+    w = add(stream="wood", destination="landfill", kg=500, hauler=None).json()["id"]
+    add(stream="metals", destination="reused", kg=300, ticket_ref="T-2"); add(stream="mixed", destination="recovered", kg=200, ticket_ref="T-3", date="2026-04-02")
+    s = c.get(f"/buildings/{bid}/waste-summary?target_pct=90", headers=o).json()
+    assert s["total_kg"] == 2050 and s["indicator"]["value"] == round(100 * 1500 / 2050, 1) and s["hazardous_kg"] == 50
+    assert s["by_destination"]["landfill"] == 500 and s["by_stream"]["wood"]["diversion_pct"] == 0 and set(s["by_month"]) == {"2026-03", "2026-04"}
+    assert any("below the 90% target" in f for f in s["flags"]) and any("no hauler" in f for f in s["flags"])
+    assert c.post(f"/waste/{w}/void", json={"reason": "x"}, headers=o).status_code == 422
+    assert c.post(f"/waste/{w}/void", json={"reason": "entered twice by mistake"}, headers=o).status_code == 200 and c.post(f"/waste/{w}/void", json={"reason": "again please"}, headers=o).status_code == 409
+    assert c.get(f"/buildings/{bid}/waste-summary", headers=o).json()["total_kg"] == 1550
+    assert len(c.get(f"/buildings/{bid}/waste", headers=o).json()) == 4 and len(c.get(f"/buildings/{bid}/waste?voided=true", headers=o).json()) == 5
+    assert c.get(f"/buildings/{bid}/waste-summary?phase=operation", headers=o).json()["total_kg"] == 0
+    csvr = c.get(f"/buildings/{bid}/waste.csv", headers=o); assert csvr.status_code == 200 and "entered twice" in csvr.text and csvr.text.startswith("id,date")
+    rec = c.post(f"/buildings/{bid}/waste-summary/record", headers=o).json(); assert rec["waste_diversion"] == round(100 * 1500 / 1550, 1)
+    # contractors (project team) record construction waste only, and may void only their own lines
+    ow = H("own@abc"); orgs = {x["name"]: x["id"] for x in c.get("/orgs", headers=H("admin@platform")).json()}
+    ext = c.post("/orgs", json={"name": "Hauling Co"}, headers=H("admin@platform")).json()["id"]; mk(c, "con@haul", "contractor", ext, "contractor-pass-12")
+    assert c.post(f"/buildings/{bid}/team", json={"email": "con@haul", "access": "contribute"}, headers=ow).status_code == 200
+    cb = dict(date="2026-03-11", phase="construction", stream="glass", destination="recycled", kg=40, hauler="Hauling Co")
+    assert c.post(f"/buildings/{bid}/waste", json=cb, headers=H("con@haul")).status_code == 200
+    assert c.post(f"/buildings/{bid}/waste", json={**cb, "phase": "operation"}, headers=H("con@haul")).status_code == 403
+    assert c.post(f"/waste/{c.get(f'/buildings/{bid}/waste', headers=o).json()[0]['id']}/void", json={"reason": "not yours to void"}, headers=H("con@haul")).status_code == 403
+    assert c.post(f"/buildings/{bid}/waste", json=cb, headers=H("asr@cb")).status_code == 403

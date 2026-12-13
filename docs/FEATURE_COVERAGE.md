@@ -113,9 +113,9 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Operational carbon, scopes, versioned factors, offsets separate | DONE | No factor data shipped |
 | Embodied carbon by life-cycle stage | DONE | |
 | Meter readings, utility bill upload, time series | DONE (manual + CSV) | Meters per building, period readings with overlap checks, monthly allocation, coverage, spike/drop flags; no bill file upload, no live feed |
-| Water balance, rainwater and STP tools | NOT STARTED | |
+| Water balance, rainwater and STP tools | DONE | Monthly sources / uses / wastewater chain per building, supply-vs-use and STP consistency flags, freshwater intensity, alternative-source share, wastewater reuse, rainwater potential calculator; can be saved as indicators. No automatic link to water meters, no storage-tank sizing |
 | Material/supplier/EPD database | NOT STARTED | |
-| Waste register, contractor records | NOT STARTED | |
+| Waste register, contractor records | DONE | Consignments by phase, stream, destination, hauler, facility and ticket; hazardous waste needs a manifest and cannot go to landfill; void with reason; diversion rate, by stream / hauler / month; CSV export; contractors record construction waste only. No file upload of tickets, no bulk import |
 | Net-zero (energy/water/waste/carbon) evaluation | NOT STARTED | |
 | Carbon targets, scenarios, year-on-year | NOT STARTED | |
 | Calculation results saved in a general report | PARTIAL | Listed in UI; no report document |

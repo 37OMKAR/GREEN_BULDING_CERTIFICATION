@@ -1578,11 +1578,122 @@ def create_app(db_url=None):
     def run_monthly_reports(month: str | None = None, u=Depends(user), s=Depends(db)):
         """Run on the 1st-2nd of each month (cron). Idempotent: a building's month is snapshotted once and never overwritten."""
         need(u, "admin"); return job_monthly(s, u, month)
+    # ---- water balance and waste register ----
+    from . import water as WT, waste as WS
+    class WaterIn(BaseModel): values: dict[str, float]; note: str | None = None
+    @app.get("/water/kinds")
+    def water_kinds(u=Depends(user)): return {"sources": WT.SOURCES, "uses": WT.USES, "wastewater": WT.WASTE_CHAIN}
+    @app.put("/buildings/{bid}/water/{month}")
+    def put_water(bid: int, month: str, i: WaterIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); get_b(s, u, bid); check_month(month)
+        if not i.values: raise HTTPException(422, "give at least one value")
+        bad = [k for k in i.values if k not in WT.KINDS]
+        if bad: raise HTTPException(422, f"unknown kinds {bad}; use {sorted(WT.KINDS)}")
+        if any(v < 0 or v != v or v > 1e9 for v in i.values.values()): raise HTTPException(422, "volumes must be between 0 and 1,000,000,000 kL")
+        for k, v in i.values.items():
+            x = s.query(WaterEntry).filter_by(building_id=bid, month=month, kind=k).first()
+            if x: x.kl, x.entered_by, x.updated, x.note = v, u.email, now(), i.note or x.note
+            else: s.add(WaterEntry(building_id=bid, month=month, kind=k, kl=v, note=i.note, entered_by=u.email))
+        log(s, u.email, "water.put", f"building:{bid}", {"month": month, "kinds": sorted(i.values)}); s.commit(); return {"month": month, "saved": len(i.values)}
+    @app.delete("/buildings/{bid}/water/{month}/{kind}")
+    def del_water(bid: int, month: str, kind: str, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); get_b(s, u, bid); x = s.query(WaterEntry).filter_by(building_id=bid, month=month, kind=kind).first()
+        if not x: raise HTTPException(404, "not found")
+        s.delete(x); log(s, u.email, "water.delete", f"building:{bid}", {"month": month, "kind": kind, "kl": x.kl}); s.commit(); return {"ok": True}
+    def water_months(s, bid, frm, to):
+        for m in (frm, to):
+            if m:
+                try: MT.month_bounds(m)
+                except MT.MeterError as e: raise HTTPException(422, str(e))
+        q = s.query(WaterEntry).filter_by(building_id=bid)
+        if frm: q = q.filter(WaterEntry.month >= frm)
+        if to: q = q.filter(WaterEntry.month <= to)
+        by = {}
+        for x in q.order_by(WaterEntry.month): by.setdefault(x.month, {})[x.kind] = x.kl
+        if not frm and not to and len(by) > 12: by = {k: by[k] for k in sorted(by)[-12:]}      # default: latest 12 months with data
+        return by
+    @app.get("/buildings/{bid}/water-balance")
+    def water_balance(bid: int, frm: str | None = None, to: str | None = None, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); d = WT.balance(b.built_up_area, water_months(s, bid, frm, to)); d["building"] = {"id": b.id, "name": b.name, "area_m2": b.built_up_area}; return d
+    @app.post("/buildings/{bid}/water-balance/record")
+    def record_water(bid: int, frm: str | None = None, to: str | None = None, u=Depends(user), s=Depends(db)):
+        """Store the annualised intensity and reuse figures as indicators (they then feed portfolio and reports)."""
+        need(u, *OPS); b = get_b(s, u, bid); by = water_months(s, bid, frm, to); d = WT.balance(b.built_up_area, by)
+        if not d["months_covered"]: raise HTTPException(409, "no water data in this range")
+        per = f"{min(by)}..{max(by)}"; out = {}; f = d.get("annualisation_factor", 1)
+        if "freshwater_intensity" in d["indicators"]:
+            x = d["indicators"]["freshwater_intensity"]
+            s.add(CalcResult(building_id=bid, indicator="water_intensity", value=x["value"], unit=x["unit"], basis="measured" if d["months_covered"] >= 12 else "self_reported", period=per,
+                             inputs={"fresh_kl": d["fresh_kl"], "months": d["months_covered"], "area_m2": b.built_up_area}, method="freshwater (municipal+groundwater+tanker+other) / area, annualised, from water balance")); out["water_intensity"] = x["value"]
+        if "wastewater_reuse" in d["indicators"]:
+            x = d["indicators"]["wastewater_reuse"]
+            s.add(CalcResult(building_id=bid, indicator="water_reuse", value=x["value"], unit=x["unit"], basis="self_reported", period=per,
+                             inputs={"generated_kl": d["totals"]["wastewater_generated"], "reused_kl": d["totals"]["treated_reused"]}, method="treated water reused / wastewater generated, from water balance")); out["water_reuse"] = x["value"]
+        if not out: raise HTTPException(409, "not enough data for an indicator (needs freshwater volumes and a built-up area)")
+        log(s, u.email, "water.record", f"building:{bid}", {"period": per, **out}); s.commit(); return {"period": per, "recorded": out, "notes": d["notes"]}
+    class WasteIn(BaseModel):
+        date: str; phase: str; stream: str; destination: str; kg: float
+        hauler: str | None = None; facility: str | None = None; ticket_ref: str | None = None; note: str | None = None
+    @app.get("/waste/kinds")
+    def waste_kinds(u=Depends(user)): return {"phases": WS.PHASES, "streams": WS.STREAMS, "destinations": WS.DESTINATIONS, "diverted": WS.DIVERTED, "hazardous_streams": WS.HAZARDOUS}
+    @app.post("/buildings/{bid}/waste")
+    def add_waste(bid: int, i: WasteIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS, "contractor"); get_b(s, u, bid)
+        if u.role == "contractor" and i.phase == "operation": raise HTTPException(403, "contractors may record construction and demolition waste only")
+        try:
+            d = dt.date.fromisoformat(i.date)
+            if d > dt.date.today(): raise HTTPException(422, "date is in the future")
+            WS.validate(i.model_dump())
+        except ValueError as e: raise HTTPException(422, str(e))
+        if i.ticket_ref and s.query(WasteEntry).filter_by(building_id=bid, ticket_ref=i.ticket_ref.strip(), stream=i.stream, voided=False).first():
+            raise HTTPException(409, "a consignment with this ticket reference and stream is already registered")
+        x = WasteEntry(building_id=bid, date=i.date, phase=i.phase, stream=i.stream, destination=i.destination, kg=i.kg, hauler=(i.hauler or "").strip() or None,
+                       facility=(i.facility or "").strip() or None, ticket_ref=(i.ticket_ref or "").strip() or None, note=i.note, entered_by=u.email); s.add(x); s.flush()
+        log(s, u.email, "waste.add", f"building:{bid}", {"id": x.id, "stream": i.stream, "kg": i.kg}); s.commit(); return {"id": x.id}
+    def waste_rows(s, bid, frm, to, phase=None, include_voided=False):
+        for d in (frm, to):
+            if d:
+                try: dt.date.fromisoformat(d)
+                except ValueError: raise HTTPException(422, "dates must be YYYY-MM-DD")
+        q = s.query(WasteEntry).filter_by(building_id=bid)
+        if frm: q = q.filter(WasteEntry.date >= frm)
+        if to: q = q.filter(WasteEntry.date <= to)
+        if phase: q = q.filter_by(phase=phase)
+        if not include_voided: q = q.filter_by(voided=False)
+        return q.order_by(WasteEntry.date, WasteEntry.id).all()
+    def waste_json(x): return {"id": x.id, "date": x.date, "phase": x.phase, "stream": x.stream, "destination": x.destination, "kg": x.kg, "hauler": x.hauler, "facility": x.facility,
+                               "ticket_ref": x.ticket_ref, "note": x.note, "voided": x.voided, "void_reason": x.void_reason, "entered_by": x.entered_by}
+    @app.get("/buildings/{bid}/waste")
+    def list_waste(bid: int, frm: str | None = None, to: str | None = None, phase: str | None = None, voided: bool = False, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return [waste_json(x) for x in waste_rows(s, bid, frm, to, phase, voided)]
+    @app.get("/buildings/{bid}/waste.csv")
+    def waste_csv(bid: int, frm: str | None = None, to: str | None = None, phase: str | None = None, u=Depends(user), s=Depends(db)):
+        get_b(s, u, bid); return Response(WS.to_csv(waste_rows(s, bid, frm, to, phase, True)), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="waste-register-{bid}.csv"'})
+    @app.get("/buildings/{bid}/waste-summary")
+    def waste_summary(bid: int, frm: str | None = None, to: str | None = None, phase: str | None = None, target_pct: float | None = None, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); d = WS.summary(waste_rows(s, bid, frm, to, phase), b.built_up_area, target_pct); d["building"] = {"id": b.id, "name": b.name}; return d
+    class VoidIn(BaseModel): reason: str
+    @app.post("/waste/{wid}/void")
+    def void_waste(wid: int, i: VoidIn, u=Depends(user), s=Depends(db)):
+        need(u, *OPS, "contractor"); x = s.get(WasteEntry, wid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id)
+        if u.role == "contractor" and x.entered_by != u.email: raise HTTPException(403, "contractors can void only their own entries")
+        if x.voided: raise HTTPException(409, "already voided")
+        if len((i.reason or "").strip()) < 5: raise HTTPException(422, "a reason of at least 5 characters is required")
+        x.voided, x.void_reason, x.voided_by = True, i.reason.strip(), u.email; log(s, u.email, "waste.void", f"building:{x.building_id}", {"id": wid, "reason": x.void_reason}); s.commit(); return {"ok": True}
+    @app.post("/buildings/{bid}/waste-summary/record")
+    def record_waste(bid: int, frm: str | None = None, to: str | None = None, phase: str | None = None, u=Depends(user), s=Depends(db)):
+        need(u, *OPS); b = get_b(s, u, bid); d = WS.summary(waste_rows(s, bid, frm, to, phase), b.built_up_area)
+        if not d["indicator"]: raise HTTPException(409, "no waste recorded in this range")
+        x = d["indicator"]; per = f"{frm or 'start'}..{to or 'today'}" + (f" ({phase})" if phase else "")
+        s.add(CalcResult(building_id=bid, indicator="waste_diversion", value=x["value"], unit=x["unit"], basis="measured", period=per, inputs={"total_kg": d["total_kg"], "by_destination": d["by_destination"]}, method=x["method"] + " (from waste register)"))
+        log(s, u.email, "waste.record", f"building:{bid}", {"period": per, "value": x["value"]}); s.commit(); return {"period": per, "waste_diversion": x["value"]}
     # ---- calculators (Phase 2) ----
     from . import calculators as C
     class CalcIn(BaseModel): building_id: int; indicator: str; inputs: dict; basis: str = "design_estimate"; period: str = ""
     SIMPLE = {"eui": C.eui, "renewable_share": C.renewable_share, "water_intensity": C.water_intensity,
-              "water_reuse": C.water_reuse, "waste_diversion": C.waste_diversion, "green_cover": C.green_cover}
+              "water_reuse": C.water_reuse, "rainwater_potential": C.rainwater_potential, "waste_diversion": C.waste_diversion, "green_cover": C.green_cover}
     @app.post("/calculations")
     def calc(i: CalcIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "assessor", "admin"); b = s.get(Building, i.building_id)

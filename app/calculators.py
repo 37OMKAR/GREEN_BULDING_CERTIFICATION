@@ -79,3 +79,10 @@ def energy_savings(baseline_kwh, actual_kwh, drivers=None):
             "savings_kwh": saving, "savings_pct": 100 * saving / adjusted if adjusted else 0.0,
             "fixed_load_share": 1 - wsum, "drivers": detail,
             "status": "estimated (modelled adjustment), not metered savings"}
+
+
+def rainwater_potential(catchment_m2, rainfall_mm, runoff_coefficient=0.8, collection_efficiency=0.9):
+    _pos(catchment_m2=catchment_m2, rainfall_mm=rainfall_mm)
+    if not (0 < runoff_coefficient <= 1 and 0 < collection_efficiency <= 1): raise CalcError("runoff_coefficient and collection_efficiency must be in (0, 1]")
+    kl = catchment_m2 * rainfall_mm / 1000 * runoff_coefficient * collection_efficiency
+    return kl, "kL/year", "catchment area x rainfall x runoff coefficient x collection efficiency"
