@@ -284,6 +284,8 @@ Loaded as 37 JSON definitions in `data/frameworks/`:
 | **LEED v4.1 BD+C** | New Construction, Core and Shell, Schools, Retail, Hospitality, Data Centers, Warehouses, Healthcare |
 | **ECBC** | 2017 |
 
+> **IGBC coverage is partial.** The IGBC website lists 34 rating systems; 16 of the 32 I could name are loaded and 16 are not yet (for example Existing Buildings, NEST, Hotels, Cities, Schools, Net Zero Carbon). The full table is in [`docs/IGBC_COVERAGE.md`](docs/IGBC_COVERAGE.md).
+
 Lifecycle: `imported → under_validation → validated → suspended → superseded`. Today **10 are validated and 27 are under validation**; the counts are asserted against the data by a test.
 
 ## 🏗️ Architecture
