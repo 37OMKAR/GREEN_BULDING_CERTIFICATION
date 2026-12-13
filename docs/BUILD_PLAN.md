@@ -103,6 +103,8 @@ Living file. **Update the checkboxes after every work step** so context is never
 - [x] 9. Assessment report + evidence-gap analysis (`app/appreports.py`): per-credit evidence state (none/pending/rejected/expired/accepted), gap severities, score and next-level distance, PDF/Excel export, UI card on the application screen; no migration
 - [x] 10. Water balance (`app/water.py`) and waste register (`app/waste.py`): migration 0018 (water_entries, waste_entries, RLS), endpoints under `/buildings/{id}/water*`, `/waste*`, indicators saved to calc_results, UI tab 'Water & waste', rainwater_potential calculator
 - [x] 11. Material/EPD catalogue + bill of quantities (`app/materials.py`) and net-zero evaluation (`app/netzero.py`): migration 0019 (materials with org-or-platform RLS, building_materials, net_zero_evals), UI tab 'Net zero & materials'
+- [x] 12. Framework addenda + effective dates (`app/frameworks.py`, migration 0020): addendum = change set that publishes a new version, base never edited; effective-from/until gate new applications; impact preview per application; recertification defaults to the amended version. Still open: moving draft applications to the new version, visual credit editor
+- [x] 13. Production readiness: `APP_ENV=production` startup checks, `/healthz`, security headers, non-root Dockerfile, `docker-compose.prod.yml` + Caddy, restricted DB role init script, CI workflow, `docs/DEPLOY.md`. Hostinger web hosting cannot run Python: needs a VPS
 - [ ] 6g. MQTT/BACnet adapters, local-time day boundaries, OCR of bills, carbon cost
 - [ ] 7. Real framework content (needs client + authorised documents)
 
@@ -154,3 +156,4 @@ Living file. **Update the checkboxes after every work step** so context is never
 | 2026-12-13 | Assessment report and evidence-gap reports (JSON, PDF, Excel) + UI; 75 tests on PG under RLS | Pushed |
 | 2026-12-13 | Water balance and waste register + migration 0018; 77 tests on PG under RLS | Pushed |
 | 2026-12-13 | Material/EPD catalogue, bill of quantities, net-zero evaluation + migration 0019; 79 tests on PG under RLS | Pushed |
+| 2026-12-13 | Framework addenda, effective dates, production deployment files + CI; 82 tests on PG under RLS | Pushed |

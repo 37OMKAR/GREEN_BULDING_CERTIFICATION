@@ -1824,3 +1824,59 @@ def test_net_zero_evaluation(c):
     h = c.get(f"/buildings/{b}/net-zero/history", headers=o).json(); assert len(h) == 1 and h[0]["overall"] == "net_zero"
     mkuser(c, "nz@else", role="owner", org="Else Org4")
     assert c.get(f"/buildings/{b}/net-zero", headers=H("nz@else")).status_code == 404
+
+
+# ---- framework addenda and effective dates ----
+def test_framework_addenda_and_effective_dates(c):
+    import datetime as dt
+    a = H("admin@platform"); o = H("own@abc"); today = dt.date.today(); iso = lambda d: d.isoformat()
+    fw = dict(FW, code="ADD", name="Addendum FW", version="1.0", validity_years=3)
+    vid = c.post("/frameworks", json=fw, headers=a).json()["version_id"]; c.post(f"/framework-versions/{vid}/publish", headers=a)
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
+    b = c.post("/buildings", json=dict(name="Add Tower", category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()["id"]
+    aid = c.post("/applications", json={"building_id": b, "version_id": vid}, headers=o).json()["id"]
+    c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 20}, headers=o)
+    # effective dates gate new applications
+    assert c.put(f"/framework-versions/{vid}/effective", json={"effective_from": "2999-01-01"}, headers=a).json()["state"] == "scheduled"
+    b2 = c.post("/buildings", json=dict(name="Add Tower 2", category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()["id"]
+    assert c.post("/applications", json={"building_id": b2, "version_id": vid}, headers=o).status_code == 422
+    assert vid not in [x["id"] for x in c.get("/frameworks/available-versions", headers=o).json()]
+    assert c.put(f"/framework-versions/{vid}/effective", json={"effective_from": "bad"}, headers=a).status_code == 422
+    assert c.put(f"/framework-versions/{vid}/effective", json={"effective_from": "2026-05-01", "effective_until": "2026-01-01"}, headers=a).status_code == 422
+    assert c.put(f"/framework-versions/{vid}/effective", json={}, headers=a).json()["state"] == "in_force"
+    assert vid in [x["id"] for x in c.get(f"/frameworks/available-versions?building_id={b2}", headers=o).json()]
+    # an addendum: raise EN-001 cap's effect, add a mandatory credit, change levels
+    ch = [{"op": "edit_credit", "code": "EN-001", "max_points": 15}, {"op": "add_credit", "credit": {"code": "NEW-P1", "category": "Site", "name": "New prerequisite", "mandatory": True, "max_points": 0}},
+          {"op": "set_levels", "levels": [{"name": "Certified", "min_points": 10}, {"name": "Silver", "min_points": 25}, {"name": "Gold", "min_points": 40}]}]
+    body = dict(title="Energy cap and new prerequisite", rationale="Board resolution 12", effective_from=iso(today + dt.timedelta(days=30)), changes=ch)
+    assert c.post(f"/framework-versions/{vid}/addenda", json=body, headers=o).status_code == 403
+    assert c.post(f"/framework-versions/{vid}/addenda", json=dict(body, changes=[{"op": "edit_credit", "code": "ZZ", "max_points": 1}]), headers=a).status_code == 422
+    assert c.post(f"/framework-versions/{vid}/addenda", json=dict(body, changes=[{"op": "add_credit", "credit": {"code": "EN-001", "category": "x", "name": "x", "mandatory": False, "max_points": 1}}]), headers=a).status_code == 422
+    assert c.post(f"/framework-versions/{vid}/addenda", json=dict(body, changes=[]), headers=a).status_code == 422
+    ad = c.post(f"/framework-versions/{vid}/addenda", json=body, headers=a).json(); assert ad["number"] == 1
+    imp = c.get(f"/addenda/{ad['id']}/impact", headers=a).json()
+    kinds = {(d.get("credit"), d["change"]) for d in imp["diff"]}; assert ("EN-001", "edited") in kinds and ("NEW-P1", "added") in kinds and (None, "levels") in kinds
+    row = next(x for x in imp["applications"] if x["application_id"] == aid)
+    assert row["old"]["points"] == 20 and row["new"]["points"] == 15 and row["claims_capped"][0]["capped_to"] == 15 and row["new_mandatory_credits"] == ["NEW-P1"] and row["can_move"]
+    assert imp["summary"]["applications"] >= 1 and imp["summary"]["prerequisites_newly_unmet"] >= 0
+    # edit while draft, then publish; the date must not be in the past
+    assert c.put(f"/addenda/{ad['id']}", json=dict(body, effective_from="2020-01-01"), headers=a).status_code == 200
+    assert c.post(f"/addenda/{ad['id']}/publish", headers=a).status_code == 409
+    c.put(f"/addenda/{ad['id']}", json=body, headers=a)
+    pub = c.post(f"/addenda/{ad['id']}/publish", headers=a).json(); nv = pub["version_id"]; assert pub["version"] == "1.0.1"
+    assert c.put(f"/addenda/{ad['id']}", json=body, headers=a).status_code == 409 and c.delete(f"/addenda/{ad['id']}", headers=a).status_code == 409
+    new = c.get(f"/framework-versions/{nv}", headers=o).json(); codes = {x["code"]: x for x in new["credits"]}
+    assert codes["EN-001"]["max_points"] == 15 and "NEW-P1" in codes and new["levels"][1]["min_points"] == 25 and new["state"] == "scheduled"
+    old = c.get(f"/framework-versions/{vid}", headers=o).json(); assert old["effective_until"] == iso(today + dt.timedelta(days=29)) and old["state"] == "in_force"   # base is untouched except its end date
+    assert {x["code"]: x["max_points"] for x in old["credits"]}["EN-001"] == 20
+    assert c.post(f"/framework-versions/{vid}/addenda", json=body, headers=a).status_code == 409                   # amend the newest version instead
+    assert c.post("/applications", json={"building_id": b2, "version_id": nv}, headers=o).status_code == 422       # not in force yet
+    assert c.get(f"/framework-versions/{vid}/addenda", headers=a).json()[0]["status"] == "published"
+    assert any(f["code"] == "ADD" and len(f["versions"]) == 2 and f["versions"][1]["parent_version_id"] == vid for f in c.get("/frameworks", headers=a).json())
+    # the application already started keeps its version
+    assert c.get(f"/applications/{aid}", headers=o).json()["status"] == "Draft"
+
+
+def test_health_and_headers(c):
+    r = c.get("/healthz"); assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY"

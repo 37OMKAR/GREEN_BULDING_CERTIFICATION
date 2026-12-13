@@ -1,0 +1,42 @@
+# Production stack: Caddy (automatic HTTPS) -> app -> PostgreSQL. Copy .env.production.example to .env and fill it in, then:
+#   docker compose -f docker-compose.prod.yml up -d --build
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment: {POSTGRES_DB: gb, POSTGRES_USER: gb, POSTGRES_PASSWORD: "${DB_OWNER_PASSWORD:?set DB_OWNER_PASSWORD}", DB_APP_PASSWORD: "${DB_APP_PASSWORD:?set DB_APP_PASSWORD}"}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/db_init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U gb -d gb"], interval: 10s, timeout: 5s, retries: 10}
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      APP_ENV: production
+      MIGRATION_DATABASE_URL: "postgresql://gb:${DB_OWNER_PASSWORD}@db:5432/gb"        # schema owner: runs migrations only
+      DATABASE_URL: "postgresql://gb_app:${DB_APP_PASSWORD:?set DB_APP_PASSWORD}@db:5432/gb"   # restricted role: row-level security applies
+      APP_SECRET: "${APP_SECRET:?set APP_SECRET}"
+      PUBLIC_BASE_URL: "https://${DOMAIN:?set DOMAIN}"
+      TRUST_PROXY: "1"
+      UPLOAD_DIR: /data/uploads
+      SCHEDULER: "1"
+      REQUIRE_MFA_ROLES: "${REQUIRE_MFA_ROLES:-admin,authority,assessor}"
+      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-240}"
+      MAIL_BACKEND: "${MAIL_BACKEND:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+    volumes: [uploads:/data/uploads]
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*' --workers 2"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment: {DOMAIN: "${DOMAIN}"}
+    volumes: [./deploy/Caddyfile:/etc/caddy/Caddyfile:ro, caddy_data:/data, caddy_config:/config]
+volumes: {pgdata: {}, uploads: {}, caddy_data: {}, caddy_config: {}}

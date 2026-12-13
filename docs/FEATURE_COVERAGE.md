@@ -76,7 +76,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Applicability by building type | DONE | |
 | Project pinned to version | DONE | |
 | Credit attributes | PARTIAL | Has code, category, name, mandatory, max points. Missing objective, eligibility conditions, required calculations, evidence requirements, validation rules, review procedure, effective date |
-| Addenda, effective dates, migration with impact preview (FWK-003/004) | NOT STARTED | Only recertification can move to a newer version |
+| Addenda, effective dates, migration with impact preview (FWK-003/004) | PARTIAL | Addenda (edit / add / remove credits, levels, validity) publish as a new version with the base left untouched; effective-from/until dates; impact preview per application (score and rating before and after); recertification uses the amended version. Not built: moving a draft application to the new version, visual credit editor |
 | Admin UI for frameworks (FWK-005) | PARTIAL | Admin tab: list, create from JSON, publish; no visual credit editor |
 | Draft validation, bulk import (FWK-006/007) | NOT STARTED | |
 | Real IGBC/GRIHA/LEED/ECBC content | NOT STARTED | Needs authorised documents |

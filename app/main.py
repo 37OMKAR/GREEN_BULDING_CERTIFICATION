@@ -8,9 +8,33 @@ from .scoring import score
 from .security import *
 import os, re
 
+def production_checks():
+    """With APP_ENV=production the app refuses to start on unsafe settings."""
+    if os.environ.get("APP_ENV") != "production": return
+    bad = []
+    if len(os.environ.get("APP_SECRET", "")) < 32: bad.append("APP_SECRET must be set to a random value of at least 32 characters")
+    if os.environ.get("ALLOW_DEV_HEADER") == "1": bad.append("ALLOW_DEV_HEADER must not be 1 in production (it lets anyone act as any user)")
+    if not os.environ.get("PUBLIC_BASE_URL", "").startswith("https://"): bad.append("PUBLIC_BASE_URL must be an https:// address")
+    if os.environ.get("DATABASE_URL", "").startswith("sqlite") or not os.environ.get("DATABASE_URL"): bad.append("DATABASE_URL must point to PostgreSQL (restricted role, so row-level security applies)")
+    if bad: raise RuntimeError("unsafe production configuration: " + "; ".join(bad))
+
 def create_app(db_url=None):
-    app = FastAPI(title="Green Building Certification Platform")
+    production_checks()
+    app = FastAPI(title="Green Building Certification Platform", docs_url=None if os.environ.get("APP_ENV") == "production" else "/docs", redoc_url=None)
     S = make_session(db_url); app.state.session_factory = S
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        r = await call_next(request)
+        r.headers.setdefault("X-Content-Type-Options", "nosniff"); r.headers.setdefault("X-Frame-Options", "DENY"); r.headers.setdefault("Referrer-Policy", "same-origin")
+        return r
+    @app.get("/healthz")
+    def healthz():
+        from sqlalchemy import text
+        s = S()
+        try: s.execute(text("select 1")); return {"ok": True}
+        except Exception: raise HTTPException(503, "database unreachable")
+        finally: s.close()
 
     # coarse per-client request limiter (in-process, so per worker; login lockout below is database-backed and shared)
     import collections, time as _time
@@ -267,6 +291,7 @@ def create_app(db_url=None):
         log(s, u.email, "user.create", f"user:{x.id}"); s.commit(); return {"id": x.id}
 
     # ---- frameworks (FWK) ----
+    from .frameworks import state as FW_state
     class FwIn(BaseModel):
         code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None; requires_technical_review: bool = False
     @app.post("/frameworks")
@@ -298,13 +323,105 @@ def create_app(db_url=None):
     def list_fw(u=Depends(user), s=Depends(db)):
         need(u, "admin")
         return [dict(id=f.id, code=f.code, name=f.name, versions=[dict(id=v.id, version=v.version, published=v.published, credits=len(v.credits), validity_years=v.validity_years,
-                requires_technical_review=v.requires_technical_review) for v in s.query(FrameworkVersion).filter_by(framework_id=f.id).order_by(FrameworkVersion.id)]) for f in s.query(Framework).order_by(Framework.id)]
+                requires_technical_review=v.requires_technical_review, state=FW_state(v), effective_from=v.effective_from, effective_until=v.effective_until, parent_version_id=v.parent_version_id) for v in s.query(FrameworkVersion).filter_by(framework_id=f.id).order_by(FrameworkVersion.id)]) for f in s.query(Framework).order_by(Framework.id)]
     @app.get("/framework-versions/{vid}")
     def get_ver(vid: int, u=Depends(user), s=Depends(db)):
         v = s.get(FrameworkVersion, vid)
         if not v: raise HTTPException(404)
-        return {"id": v.id, "version": v.version, "published": v.published, "levels": v.levels,
+        return {"id": v.id, "version": v.version, "published": v.published, "state": FW_state(v), "effective_from": v.effective_from, "effective_until": v.effective_until, "levels": v.levels,
                 "credits": [{"id": c.id, "code": c.code, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]}
+
+    # ---- framework addenda and effective dates ----
+    from . import frameworks as FW
+    def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]
+    def v_child(s, v): return s.query(FrameworkVersion).filter_by(parent_version_id=v.id, published=True).order_by(FrameworkVersion.id.desc()).first()
+    def latest_in_chain(s, v):
+        while True:
+            ch = v_child(s, v)
+            if not ch: return v
+            v = ch
+    class EffIn(BaseModel): effective_from: str | None = None; effective_until: str | None = None
+    @app.put("/framework-versions/{vid}/effective")
+    def set_effective(vid: int, i: EffIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); v = s.get(FrameworkVersion, vid)
+        if not v: raise HTTPException(404)
+        try:
+            f = FW.check_date(i.effective_from, "effective_from") if i.effective_from else None; t_ = FW.check_date(i.effective_until, "effective_until") if i.effective_until else None
+        except ValueError as e: raise HTTPException(422, str(e))
+        if f and t_ and t_ < f: raise HTTPException(422, "effective_until is before effective_from")
+        v.effective_from, v.effective_until = i.effective_from or None, i.effective_until or None
+        log(s, u.email, "framework.effective", f"version:{vid}", i.model_dump()); s.commit(); return {"state": FW.state(v)}
+    @app.get("/frameworks/available-versions")
+    def available_versions(building_id: int | None = None, u=Depends(user), s=Depends(db)):
+        """Versions an application can be started on today: published and in force, and applicable to the building's category."""
+        cat = None
+        if building_id: cat = get_b(s, u, building_id).category
+        out = []
+        for v in s.query(FrameworkVersion).filter_by(published=True).order_by(FrameworkVersion.id):
+            if FW.state(v) != "in_force" or (cat and cat not in (v.building_types or [])): continue
+            fw = s.get(Framework, v.framework_id); out.append({"id": v.id, "framework": fw.name, "code": fw.code, "version": v.version, "effective_from": v.effective_from, "effective_until": v.effective_until})
+        return out
+    class AddIn(BaseModel): title: str; rationale: str = ""; effective_from: str; changes: list[dict]
+    def addendum_check(s, base, i):
+        if not base or not base.published: raise HTTPException(404, "base version not found or not published")
+        if len(i.title.strip()) < 3: raise HTTPException(422, "give the addendum a title")
+        try:
+            d = FW.check_date(i.effective_from, "effective_from")
+            res = FW.apply_changes(v_content(base), base.levels, base.validity_years, i.changes)
+        except ValueError as e: raise HTTPException(422, str(e))
+        return d, res
+    def addendum_json(a, s):
+        base = s.get(FrameworkVersion, a.base_version_id)
+        return {"id": a.id, "base_version_id": a.base_version_id, "base_version": base.version, "number": a.number, "title": a.title, "rationale": a.rationale, "effective_from": a.effective_from,
+                "status": a.status, "changes": a.changes, "result_version_id": a.result_version_id, "created_by": a.created_by, "published_by": a.published_by}
+    @app.post("/framework-versions/{vid}/addenda")
+    def new_addendum(vid: int, i: AddIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); base = s.get(FrameworkVersion, vid); addendum_check(s, base, i)
+        if v_child(s, base): raise HTTPException(409, "this version has already been amended; start from the newest version")
+        n = (s.query(FrameworkAddendum).filter_by(base_version_id=vid).count() or 0) + 1
+        a = FrameworkAddendum(base_version_id=vid, number=n, title=i.title.strip(), rationale=i.rationale, effective_from=i.effective_from, changes=i.changes, created_by=u.email); s.add(a); s.flush()
+        log(s, u.email, "addendum.create", f"addendum:{a.id}", {"base": vid}); s.commit(); return {"id": a.id, "number": n}
+    @app.get("/framework-versions/{vid}/addenda")
+    def list_addenda(vid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); return [addendum_json(a, s) for a in s.query(FrameworkAddendum).filter_by(base_version_id=vid).order_by(FrameworkAddendum.number)]
+    def get_add(s, aid, draft=False):
+        a = s.get(FrameworkAddendum, aid)
+        if not a: raise HTTPException(404, "not found")
+        if draft and a.status != "draft": raise HTTPException(409, "published addenda are immutable")
+        return a
+    @app.put("/addenda/{aid}")
+    def edit_addendum(aid: int, i: AddIn, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); a = get_add(s, aid, True); addendum_check(s, s.get(FrameworkVersion, a.base_version_id), i)
+        a.title, a.rationale, a.effective_from, a.changes = i.title.strip(), i.rationale, i.effective_from, i.changes; log(s, u.email, "addendum.edit", f"addendum:{aid}"); s.commit(); return {"ok": True}
+    @app.delete("/addenda/{aid}")
+    def del_addendum(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); a = get_add(s, aid, True); s.delete(a); log(s, u.email, "addendum.delete", f"addendum:{aid}"); s.commit(); return {"ok": True}
+    @app.get("/addenda/{aid}/impact")
+    def addendum_impact(aid: int, u=Depends(user), s=Depends(db)):
+        """What publishing would change: credit differences and, for every application on the base version, its score before and after."""
+        need(u, "admin"); a = get_add(s, aid); base = s.get(FrameworkVersion, a.base_version_id)
+        credits, levels, validity = FW.apply_changes(v_content(base), base.levels, base.validity_years, a.changes)
+        apps = []; summary = {"applications": 0, "rating_changes": 0, "prerequisites_newly_unmet": 0}
+        for ap in s.query(Application).filter_by(version_id=base.id).order_by(Application.id):
+            p = FW.preview_application(base.credits, base.levels, ap.assessments, credits, levels); b = s.get(Building, ap.building_id)
+            apps.append({"application_id": ap.id, "building": b.name, "status": ap.status, "can_continue_on_old_version": True, "can_move": ap.status in ("Draft", "Clarification requested"), **p})
+            summary["applications"] += 1; summary["rating_changes"] += int(p["rating_changes"]); summary["prerequisites_newly_unmet"] += int(p["old"]["prerequisites_met"] and not p["new"]["prerequisites_met"])
+        certs = s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.version_id == base.id, Certificate.status == "Active").count()
+        return {"addendum": addendum_json(a, s), "diff": FW.diff(v_content(base), credits, base.levels, levels, base.validity_years, validity), "summary": {**summary, "active_certificates_unaffected": certs}, "applications": apps,
+                "note": "Applications already started stay on the base version unless moved; issued certificates are never changed."}
+    @app.post("/addenda/{aid}/publish")
+    def publish_addendum(aid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); a = get_add(s, aid, True); base = s.get(FrameworkVersion, a.base_version_id)
+        if v_child(s, base): raise HTTPException(409, "this version has already been amended; start from the newest version")
+        if a.effective_from < dt.date.today().isoformat(): raise HTTPException(409, "the effective date is in the past; set today or a later date before publishing")
+        credits, levels, validity = FW.apply_changes(v_content(base), base.levels, base.validity_years, a.changes)
+        nv = FrameworkVersion(framework_id=base.framework_id, version=f"{base.version}.{a.number}", building_types=base.building_types, levels=levels, validity_years=validity,
+                              requires_technical_review=base.requires_technical_review, published=True, effective_from=a.effective_from, parent_version_id=base.id); s.add(nv); s.flush()
+        for c in credits: s.add(Credit(version_id=nv.id, **c))
+        end = (dt.date.fromisoformat(a.effective_from) - dt.timedelta(days=1)).isoformat()
+        if not base.effective_until or base.effective_until > end: base.effective_until = end
+        a.status, a.result_version_id, a.published_by, a.published_at = "published", nv.id, u.email, now()
+        log(s, u.email, "addendum.publish", f"addendum:{aid}", {"base": base.id, "new_version": nv.id, "effective_from": a.effective_from}); s.commit(); return {"version_id": nv.id, "version": nv.version, "effective_from": a.effective_from}
 
     # ---- buildings (REG) ----
     from . import profile as PR
@@ -487,6 +604,7 @@ def create_app(db_url=None):
         need(u, "owner", "consultant"); b = s.get(Building, i.building_id); v = s.get(FrameworkVersion, i.version_id)
         if not b: raise HTTPException(404, "building"); own(s, u, b)
         if not v or not v.published: raise HTTPException(422, "framework version must be published")
+        if FW_state(v) != "in_force": raise HTTPException(422, f"this framework version is {FW_state(v).replace('_', ' ')}" + (f" (effective {v.effective_from})" if v.effective_from and FW_state(v) == "scheduled" else "") + "; use a version that is in force (see /framework-versions/available)")
         if b.category not in v.building_types: raise HTTPException(422, "framework not applicable to building category")
         a = Application(building_id=b.id, version_id=v.id, applicant_id=u.id); s.add(a); s.flush()
         for c in v.credits: s.add(Assessment(application_id=a.id, credit_id=c.id, claimed_points=0, decision="Pending"))
@@ -876,9 +994,13 @@ def create_app(db_url=None):
         if s.query(Application).filter(Application.previous_cert_number == num, Application.status.notin_(("Rejected", "Withdrawn"))).first():
             raise HTTPException(409, "a recertification application already exists for this certificate")
         old_v = s.get(FrameworkVersion, old_app.version_id); new_v = old_v
+        if not r.version_id:
+            nxt = latest_in_chain(s, old_v)      # an amended version supersedes the one the certificate was issued under
+            if nxt.id != old_v.id and FW_state(nxt) == "in_force" and b.category in (nxt.building_types or []): new_v = nxt
         if r.version_id and r.version_id != old_v.id:
             new_v = s.get(FrameworkVersion, r.version_id)
             if not new_v or not new_v.published or new_v.framework_id != old_v.framework_id: raise HTTPException(422, "version must be a published version of the same framework")
+            if FW_state(new_v) != "in_force": raise HTTPException(422, f"that version is {FW_state(new_v).replace('_', ' ')}")
             if b.category not in new_v.building_types: raise HTTPException(422, "version not applicable to building category")
         a = Application(building_id=b.id, version_id=new_v.id, applicant_id=u.id, previous_cert_number=num); s.add(a); s.flush()
         old_codes = {cr.id: cr.code for cr in old_v.credits}; new_by_code = {cr.code: cr for cr in new_v.credits}

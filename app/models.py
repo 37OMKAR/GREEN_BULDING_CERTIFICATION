@@ -88,6 +88,8 @@ class FrameworkVersion(Base):
     version = Column(String); building_types = Column(JSON); levels = Column(JSON); validity_years = Column(Integer, nullable=True)
     requires_technical_review = Column(Boolean, default=False)
     published = Column(Boolean, default=False)
+    effective_from = Column(String, nullable=True); effective_until = Column(String, nullable=True)   # ISO dates; empty = no limit
+    parent_version_id = Column(Integer, ForeignKey("framework_versions.id"), nullable=True)           # set when created by publishing an addendum
     credits = relationship("Credit", cascade="all", order_by="Credit.id")
 
 class Credit(Base):
@@ -420,6 +422,16 @@ class NetZeroEval(Base):  # append-only snapshots
     __tablename__ = "net_zero_evals"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
     overall = Column(String); result = Column(JSON); by = Column(String); created = Column(DateTime, default=now)
+
+class FrameworkAddendum(Base):
+    """A change set against a published framework version. Publishing it creates a new version; the base version is never edited."""
+    __tablename__ = "framework_addenda"
+    __table_args__ = (UniqueConstraint("base_version_id", "number", name="uq_framework_addenda_base_number"),)
+    id = Column(Integer, primary_key=True); base_version_id = Column(Integer, ForeignKey("framework_versions.id"), index=True); number = Column(Integer)
+    title = Column(String); rationale = Column(Text); effective_from = Column(String); changes = Column(JSON)
+    status = Column(String, default="draft")      # draft | published
+    result_version_id = Column(Integer, ForeignKey("framework_versions.id"), nullable=True)
+    created_by = Column(String); created = Column(DateTime, default=now); published_by = Column(String, nullable=True); published_at = Column(DateTime, nullable=True)
 
 def set_ctx(session, role, org_id=None, uid=None):
     """Tell PostgreSQL row-level security who is asking. Applies to the open transaction and to every later one on this session."""
