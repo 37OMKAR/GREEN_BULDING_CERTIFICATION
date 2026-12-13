@@ -65,8 +65,11 @@ async function saveB(id){const d=readForm();const r=await api('/buildings/'+id,'
 async function setStage(id,s){let reason='';const r0=await api('/buildings/'+id);if(['pre_design','design','construction','operation'].indexOf(s)<['pre_design','design','construction','operation'].indexOf(r0.stage))reason=prompt('Reason for moving back (admin only)')||'';
  const r=await api(`/buildings/${id}/stage`,'POST',{stage:s,reason});if(r)bprofile(id)}
 async function addFloor(id){const r=await api(`/buildings/${id}/floors`,'POST',{label:$('fl_l').value,level:+$('fl_n').value,area:+$('fl_a').value});if(r)bprofile(id)}
-async function open_(id){const a=await api('/applications/'+id);if(!a)return;const evs=await api(`/applications/${id}/evidence`)||[];const hist=await api(`/applications/${id}/history`)||[];const obsl=await api(`/applications/${id}/observations`)||[];
+async function open_(id){const a=await api('/applications/'+id);if(!a)return;const evs=await api(`/applications/${id}/evidence`)||[];const hist=await api(`/applications/${id}/history`)||[];const obsl=await api(`/applications/${id}/observations`)||[];const gp=await api(`/applications/${id}/evidence-gaps`);
  $('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>Application #${a.id} <span class=tag>${esc(a.status)}</span></h3>`
+ +`<div class="card ${gp&&gp.summary.gaps_blocking?'high':''}"><b>Evidence check:</b> ${gp?(gp.ready_to_submit?'no blocking gaps':gp.summary.gaps_blocking+' blocking gap(s)')+' · '+gp.summary.gaps_warning+' warning(s)':'unavailable'}
+ ${gp?gp.gaps.filter(g=>g.severity!='info').slice(0,8).map(g=>`<div><small><span class=tag>${esc(g.severity)}</span> ${esc(g.credit)}: ${esc(g.message)}</small></div>`).join(''):''}
+ <button onclick="repdl(${a.id},'pdf')">Assessment report PDF</button> <button onclick="repdl(${a.id},'xlsx')">Excel</button></div>`
  +a.credits.map(c=>`<div class=card><b>${esc(c.code)}</b> ${esc(c.name)} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${esc(c.decision)}</small>
  <br><button onclick="claim(${a.id},${c.credit_id})">Claim</button><button onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div>`).join('')
  +`<h4>Observations</h4>`+(obsl.length?obsl.map(o=>`<div class="card ${o.overdue?'high':''}"><b>${esc(o.code)}</b> ${esc(o.issue)} <span class=tag>${esc(o.status)}</span> ${o.due?`<small>due ${esc(o.due)}${o.overdue?' · OVERDUE':''}</small>`:''}<br>
@@ -204,6 +207,7 @@ async function certact(n,what){const reason=prompt(what+' — reason (required, 
 async function certhist(n){const h=await api('/certificates/'+encodeURIComponent(n)+'/history')||[];alert(h.length?h.map(x=>x.from+' → '+x.to+' ('+x.by+'): '+x.reason).join('\n'):'No status changes')}
 async function recert(n){if(!confirm('Start recertification for '+n+'? Earlier evidence is carried over but must be re-verified.'))return;
  const r=await api('/certificates/'+encodeURIComponent(n)+'/recertify','POST',{});if(r){alert('Application #'+r.application_id+' created. Carried evidence: '+r.carried_evidence+(r.dropped_credit_codes.length?'. Dropped (no matching credit): '+r.dropped_credit_codes.join(', '):''));go('dash')}}
+async function repdl(id,ext){const r=await fetch(`/applications/${id}/assessment-report.${ext}`,{headers:{'Authorization':'Bearer '+window.tok}});if(!r.ok)return alert('Download failed');const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=`assessment-report-${id}.${ext}`;a.click()}
 async function pdf(n){const r=await fetch('/certificates/'+encodeURIComponent(n)+'/pdf',{headers:{'Authorization':'Bearer '+window.tok}});
  if(!r.ok)return alert('Download failed');const u=URL.createObjectURL(await r.blob());window.open(u,'_blank')}
 async function note(){const ns=await api('/notifications')||[];

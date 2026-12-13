@@ -1654,3 +1654,44 @@ def test_scheduler_lease_blocks_second_worker(c, mail):
     assert r == [{"job": "outbox", "ran": False}]            # another worker holds the lease: not run, even when forced
     s = sysdb(c); s.query(JobRun).filter_by(name="outbox").update({"locked_until": dt.datetime.utcnow() - dt.timedelta(minutes=1)}); s.commit(); s.close()
     assert c.post("/admin/scheduler/run", json={"job": "outbox"}, headers=a).json()["results"][0]["ran"]   # an expired lease is taken over
+
+
+# ---- assessment report and evidence gaps ----
+def test_evidence_gaps_and_assessment_report(c):
+    o = H("own@abc"); asr = H("asr@cb")
+    b, aid, cr = setup_app(c)
+    c.post(f"/applications/{aid}/claims", json={"credit_id": cr["EN-001"]["id"], "points": 20}, headers=o)
+    g = c.get(f"/applications/{aid}/evidence-gaps", headers=o).json()
+    assert g["ready_to_submit"] is False
+    kinds = {(x["credit"], x["type"]) for x in g["gaps"]}
+    assert ("EN-001", "no_evidence") in kinds and ("SITE-P1", "no_evidence") in kinds          # claimed credit and prerequisites lack evidence
+    assert all(x["severity"] == "blocking" for x in g["gaps"] if x["type"] == "no_evidence")
+    # the report agrees with what submit enforces
+    assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 422
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001")]
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Energy model", filename="a.pdf", content_base64=PDF("gap1"), credit_ids=ids, expires_on="2000-01-01"), headers=o).json()
+    g = c.get(f"/applications/{aid}/evidence-gaps", headers=o).json()
+    assert ("EN-001", "evidence_expired") in {(x["credit"], x["type"]) for x in g["gaps"]}      # expired evidence still blocks
+    c.post(f"/applications/{aid}/evidence", json=dict(title="Energy model v2", filename="b.pdf", content_base64=PDF("gap2"), credit_ids=ids, evidence_id=ev["evidence_id"], reason="renewed", expires_on="2999-01-01"), headers=o)
+    r = c.get(f"/applications/{aid}/assessment-report", headers=o).json()
+    en = next(x for x in r["credits"] if x["code"] == "EN-001")
+    assert r["summary"]["gaps_blocking"] == 0 and r["summary"]["ready_to_submit"] and r["summary"]["evidence_by_state"].get("pending", 0) >= 1
+    assert en["claimed"] == 20 and en["evidence"] and r["score"]["indicative"]["total_points"] == 20 and r["score"]["awarded"]["total_points"] == 0
+    assert c.post(f"/applications/{aid}/submit", headers=o).status_code == 200
+    # PDF and Excel come out as real files for the applicant and the assessor; others are kept out
+    for ext, magic in (("pdf", b"%PDF"), ("xlsx", b"PK")):
+        x = c.get(f"/applications/{aid}/assessment-report.{ext}", headers=o); assert x.status_code == 200 and x.content.startswith(magic)
+    from io import BytesIO; from openpyxl import load_workbook
+    wb = load_workbook(BytesIO(c.get(f"/applications/{aid}/assessment-report.xlsx", headers=o).content)); assert {"Summary", "Credits", "Evidence gaps", "Evidence files", "Observations"} <= set(wb.sheetnames)
+    mkuser(c, "stranger@else", role="owner", org="Else Org")
+    assert c.get(f"/applications/{aid}/evidence-gaps", headers=H("stranger@else")).status_code == 404
+    assert c.get(f"/applications/{aid}/assessment-report.pdf", headers=H("stranger@else")).status_code == 404
+
+def test_report_reflects_review_state(c):
+    o = H("own@abc"); asr = H("asr@cb")
+    b, aid, cr = to_ready(c, "rp")
+    r = c.get(f"/applications/{aid}/assessment-report", headers=asr).json()
+    assert r["application"]["status"] == "Ready for approval" and r["score"]["awarded"]["total_points"] > 0 and r["summary"]["ready_to_submit"]
+    ev = next(e for x in r["credits"] for e in x["evidence"]); c.post(f"/evidence/{ev['id']}/status", params={"status": "Rejected"}, headers=asr)
+    r2 = c.get(f"/applications/{aid}/evidence-gaps", headers=asr).json()
+    assert any(x["type"] == "evidence_rejected" for x in r2["gaps"]) and not r2["ready_to_submit"]

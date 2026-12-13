@@ -508,6 +508,22 @@ def create_app(db_url=None):
         r = score(v.credits, a.assessments, v.levels, final=False)
         s.add(ScoreVersion(application_id=aid, result=r, indicative=True)); s.commit(); return r
 
+    # ---- assessment report and evidence gaps ----
+    from . import appreports as AR
+    def report_data(s, u, aid):
+        a = get_app(s, aid, u); return AR.build(s, a)
+    @app.get("/applications/{aid}/evidence-gaps")
+    def evidence_gaps(aid: int, u=Depends(user), s=Depends(db)): return AR.gaps_only(report_data(s, u, aid))
+    @app.get("/applications/{aid}/assessment-report")
+    def assessment_report(aid: int, u=Depends(user), s=Depends(db)): return report_data(s, u, aid)
+    @app.get("/applications/{aid}/assessment-report.pdf")
+    def assessment_report_pdf(aid: int, u=Depends(user), s=Depends(db)):
+        d = report_data(s, u, aid); log(s, u.email, "report.assessment.pdf", f"app:{aid}"); s.commit()
+        return Response(AR.to_pdf(d), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="assessment-report-{aid}.pdf"'})
+    @app.get("/applications/{aid}/assessment-report.xlsx")
+    def assessment_report_xlsx(aid: int, u=Depends(user), s=Depends(db)):
+        d = report_data(s, u, aid); log(s, u.email, "report.assessment.xlsx", f"app:{aid}"); s.commit()
+        return Response(AR.to_xlsx(d), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="assessment-report-{aid}.xlsx"'})
     # ---- evidence (EVD) ----
     FOLDERS = ("Registration", "Site", "Architecture", "Energy", "Water", "Materials", "Waste", "Indoor Environment", "Climate", "Construction", "Certification", "Other")
     class EvIn(BaseModel):

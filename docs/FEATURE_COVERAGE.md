@@ -172,7 +172,7 @@ Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interva
 |---|---|---|
 | Authority summary (counts by status) | PARTIAL | Missing processing time, workload, distributions |
 | Owner dashboard (RPT-001) | DONE | Portfolio tab: totals, EUI, ratings, expiring certificates, per-building indicators, open obligations
-| Assessment and evidence-gap reports as PDF/Excel (RPT-003/004) | PARTIAL | Portfolio report PDF and Excel done; assessment and evidence-gap reports still JSON only
+| Assessment and evidence-gap reports as PDF/Excel (RPT-003/004) | DONE | `/applications/{id}/evidence-gaps`, `/assessment-report` (+ `.pdf`, `.xlsx`): per-credit evidence state, blocking/warning/info gaps, claimed vs awarded score, next-level distance, observations; shown on the application screen |
 | Portfolio dashboard, GIS portfolio, benchmarking | PARTIAL | Portfolio dashboard done (org-scoped; authority sees all); no map view or benchmarking |
 
 ### 17 Recommendations, optimisation and AI
@@ -198,6 +198,6 @@ Consultant marketplace, green materials marketplace, tenant portal, green financ
 2. ~~Reject/withdraw/reinstate/revoke, observation threads, technical reviewer, workflow notifications~~ (done). Remaining here: SLA timers, appeals, email.
 3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
 4. ~~Row-level security~~ (done); ~~MFA; token revocation; rate limiting~~ (done); ~~admin UI~~ (done).
-5. ~~Owner and portfolio dashboards, portfolio PDF/Excel~~ (done); assessment and evidence-gap PDF/Excel reports remain.
+5. ~~Owner and portfolio dashboards, portfolio PDF/Excel~~ (done) and assessment / evidence-gap reports (done).
 6. ~~Meters/utility data~~ (manual+CSV done); BMS/IoT feeds, alerts, monthly reports remain.
 7. Real framework content once the client names the standard.
