@@ -36,10 +36,10 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Feature | Status | Note |
 |---|---|---|
 | Organisation registration (ORG-001) | PARTIAL | Name and type only. Missing registration details, address, contacts, org document repository |
-| Users and roles (ORG-003) | PARTIAL | 6 fixed roles in code (admin, owner, consultant, assessor, reviewer, authority). Missing: contractor, facility manager, regulator, investor roles; roles not configurable |
+| Users and roles (ORG-003) | PARTIAL | Roles: admin, owner, consultant, assessor, reviewer, authority, contractor (site/material/waste evidence, inspections, photos, NC responses), facility_manager (operations data), regulator (read-only across all), investor (read-only on team projects). Missing: custom roles/permission editor |
 | Invite flow (ORG-002) | NOT STARTED | Admin creates users directly with a password; no email invite/accept |
 | Login, signed tokens, hashed passwords | DONE | |
-| Project teams, assignment/reassignment (ORG-004) | NOT STARTED | Access is by organisation, not per-project team |
+| Project teams, assignment/reassignment (ORG-004) | DONE | Per-building team of users from any organisation with view / contribute / manage access; enforced in the app and, on PostgreSQL, by row-level security; members can leave; changes audited. Team members do not yet receive org-wide notifications |
 | Tenant isolation (ORG-005) | DONE | App-layer checks plus PostgreSQL row-level security (needs the app to connect as a non-superuser role). SQLite dev mode has app-layer checks only |
 | MFA (ORG-006) | DONE | TOTP + recovery codes, optional enforcement per role |
 | SSO (ORG-007) | NOT STARTED | |

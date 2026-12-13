@@ -36,6 +36,12 @@ def create_app(db_url=None):
         if os.environ.get("TRUST_PROXY") == "1" and req.headers.get("x-forwarded-for"): return req.headers["x-forwarded-for"].split(",")[0].strip()
         return req.client.host if req.client else "?"
 
+    # Roles added later share an existing database policy class: applicant-side roles read like 'owner', the regulator reads like a staff role.
+    # What each may actually do is decided by need() and by project-team access in the application.
+    RLS_ROLE = {"contractor": "owner", "facility_manager": "owner", "investor": "owner", "regulator": "reviewer"}
+    APPLICANT_SIDE = ("owner", "consultant", "contractor", "facility_manager", "investor")
+    OVERSIGHT = ("admin", "authority", "assessor", "reviewer", "regulator")
+    OPS = ("owner", "consultant", "admin", "facility_manager")      # operations data: meters, readings, sensors, alerts, feeds, bills
     def resolve(authorization, x_user, s, scopes=("full",)):
         """Bearer token -> active user. Checks signature, expiry, scope, server-side session (revocation) and account status."""
         set_ctx(s, "auth")        # may only look the user up; replaced by the user's own context below
@@ -51,14 +57,14 @@ def create_app(db_url=None):
         u = s.query(User).filter_by(email=email).first() if email else None
         if not u or not u.is_active: raise HTTPException(401, "authentication required")
         if sess and (sess.user_id != u.id or cl.get("i", 0) < (u.sessions_valid_after or 0)): raise HTTPException(401, "session ended")
-        set_ctx(s, u.role, u.org_id, u.id)   # PostgreSQL row-level security now sees this user's organisation and role
+        set_ctx(s, RLS_ROLE.get(u.role, u.role), u.org_id, u.id)   # PostgreSQL row-level security now sees this user's organisation and role
         if sess:
             u._session = sess
             if (now() - utc(sess.last_seen)).total_seconds() > 300: sess.last_seen = now(); s.commit()
         return u
 
-    def user(authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
-        u = resolve(authorization, x_user, s)
+    def user(request: Request, authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
+        u = resolve(authorization, x_user, s); u._write = request.method not in ("GET", "HEAD", "OPTIONS")
         need_mfa = [r.strip() for r in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if r.strip()]
         if u.role in need_mfa and not u.mfa_enabled and getattr(u, "_session", None) is not None:
             raise HTTPException(403, "mfa enrolment required: use /mfa/setup")
@@ -73,9 +79,14 @@ def create_app(db_url=None):
     def log(s, actor, action, entity, detail=None):
         s.add(Audit(actor=actor, action=action, entity=entity, detail=detail or {}))
 
-    def own(s, u, building):  # tenant isolation (ORG-005)
-        if u.role in ("admin", "authority", "assessor", "reviewer"): return
-        if building.org_id != u.org_id: raise HTTPException(404, "not found")
+    def sees(s, u, b): return b.org_id == u.org_id or member(s, u, b.id) is not None
+    def member(s, u, bid): return s.query(ProjectMember).filter_by(building_id=bid, user_id=u.id).first()
+    def own(s, u, building):  # tenant isolation (ORG-005) plus project-team access
+        if u.role in OVERSIGHT: return
+        if building.org_id == u.org_id: return
+        m = member(s, u, building.id)
+        if not m: raise HTTPException(404, "not found")
+        if getattr(u, "_write", False) and m.access == "view": raise HTTPException(403, "you have view-only access to this project")
 
     class OrgIn(BaseModel): name: str; type: str = "developer"; admin_password: str | None = None
     class UserIn(BaseModel): email: str; role: str; org_id: int; password: str | None = None
@@ -217,7 +228,7 @@ def create_app(db_url=None):
         if not x: raise HTTPException(404, "not found")
         x.mfa_enabled = False; x.mfa_secret_enc = None; x.mfa_pending_enc = None; x.recovery_hashes = None
         s.query(AuthSession).filter_by(user_id=x.id, revoked=False).update({"revoked": True}); log(s, u.email, "mfa.reset", f"user:{x.id}"); s.commit(); return {"ok": True}
-    ROLES = ("admin", "owner", "consultant", "assessor", "reviewer", "authority")
+    ROLES = ("admin", "owner", "consultant", "assessor", "reviewer", "authority", "contractor", "facility_manager", "regulator", "investor")
     @app.get("/orgs")
     def list_orgs(u=Depends(user), s=Depends(db)):
         need(u, "admin"); return [dict(id=o.id, name=o.name, type=o.type, users=s.query(User).filter_by(org_id=o.id).count()) for o in s.query(Org).order_by(Org.id)]
@@ -467,7 +478,7 @@ def create_app(db_url=None):
         """Load an application the caller may see: own org for applicants; only the assigned assessor/reviewer for those roles."""
         a = s.get(Application, aid)
         if not a: raise HTTPException(404)
-        if u.role in ("owner", "consultant"): own(s, u, s.get(Building, a.building_id))
+        if u.role in APPLICANT_SIDE: own(s, u, s.get(Building, a.building_id))
         elif u.role == "assessor" and a.assessor_id != u.id: raise HTTPException(404)
         elif u.role == "reviewer" and a.reviewer_id != u.id: raise HTTPException(404)
         return a
@@ -507,9 +518,10 @@ def create_app(db_url=None):
         return "Expired" if e.expires_on and today > e.expires_on and e.status != "Superseded" else e.status
     @app.post("/applications/{aid}/evidence")
     def upload(aid: int, e: EvIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); a = get_app(s, aid, u); own(s, u, s.get(Building, a.building_id))
+        need(u, "owner", "consultant", "contractor"); a = get_app(s, aid, u); own(s, u, s.get(Building, a.building_id))
         if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, f"cannot upload evidence while application is {a.status}")
         if e.folder not in FOLDERS: raise HTTPException(422, f"folder must be one of {FOLDERS}")
+        if u.role == "contractor" and e.folder not in CONTRACTOR_FOLDERS: raise HTTPException(403, f"contractors may upload to: {', '.join(CONTRACTOR_FOLDERS)}")
         if e.expires_on:
             try: dt.date.fromisoformat(e.expires_on)
             except ValueError: raise HTTPException(422, "expires_on must be YYYY-MM-DD")
@@ -530,6 +542,7 @@ def create_app(db_url=None):
         s.add(EvidenceVersion(evidence_id=ev.id, sha256=h, filename=e.filename[:200], reason=e.reason, uploaded_by=u.id, mime=mime, size=len(data)))
         log(s, u.email, "evidence.upload", f"evidence:{ev.id}", {"sha256": h, "mime": mime, "size": len(data)}); s.flush(); s.refresh(ev); s.commit()
         return {"evidence_id": ev.id, "versions": len(ev.versions), "sha256": h, "mime": mime, "size": len(data), "folder": ev.folder}
+    CONTRACTOR_FOLDERS = ("Site", "Materials", "Waste", "Construction")
     @app.get("/evidence/{eid}/file")
     def ev_file(eid: int, version: int | None = None, u=Depends(user), s=Depends(db)):
         from . import storage as ST
@@ -608,12 +621,12 @@ def create_app(db_url=None):
         log(s, u.email, "application.assign", f"app:{aid}"); notify(s, asr.id, "assigned", f"Application #{aid} has been assigned to you.", f"app:{aid}", f"assign:{aid}:{asr.id}"); s.commit(); return {"ok": True}
     def mine(u, a):
         if a.assessor_id != u.id: raise HTTPException(403, "not the assigned assessor")
-    def authorities(s):
-        """Ids of authority users. Applicants cannot see other organisations' users under row-level security, so look them up as the system, then restore the caller's context."""
-        prev = dict(s.info.get("ctx") or {})
-        set_ctx(s, "system")
-        try: return [x.id for x in s.query(User).filter_by(role="authority")]
+    def as_system(s, fn):
+        """Run a lookup as the system: applicants cannot see other organisations' users under row-level security. The caller's context is restored."""
+        prev = dict(s.info.get("ctx") or {}); set_ctx(s, "system")
+        try: return fn()
         finally: set_ctx(s, prev.get("role") or "", prev.get("org_id"), prev.get("uid"))
+    def authorities(s): return as_system(s, lambda: [x.id for x in s.query(User).filter_by(role="authority")])
     def declared(s, a, u):
         """Assessment work needs a recorded 'no conflict of interest' declaration (switch off with REQUIRE_COI_DECLARATION=0)."""
         if os.environ.get("REQUIRE_COI_DECLARATION", "1") == "0": return
@@ -677,7 +690,7 @@ def create_app(db_url=None):
         if o.status == "Closed": raise HTTPException(409, "observation is closed; the assessor must reopen it")
         if not m.body.strip(): raise HTTPException(422, "message is empty")
         obs_add(s, o, u, m.body.strip()); applicants, staff = obs_parties(s, a)
-        if u.role in ("owner", "consultant"):
+        if u.role in APPLICANT_SIDE:
             if o.status in ("Open", "Reopened"): o.status, o.response = "Responded", m.body.strip()
             for uid in staff: notify(s, uid, "observation_reply", f"New reply on OBS-{o.id:05d} (application #{a.id}).", f"obs:{o.id}", f"obsmsg:{o.id}:{uid}:{len(o_msgs(s, o))}")
         else:
@@ -809,7 +822,7 @@ def create_app(db_url=None):
         out = []
         for c in s.query(Certificate).order_by(Certificate.id):
             b, ctx = cert_ctx(s, c)
-            if u.role in ("owner", "consultant") and b.org_id != u.org_id: continue
+            if u.role in APPLICANT_SIDE and not sees(s, u, b): continue
             out.append({"number": c.number, "building": b.name, "rating": c.rating, "status": eff_status(c), "valid_until": c.valid_until})
         return out
     @app.get("/certificates/{num}/pdf")
@@ -1032,20 +1045,23 @@ def create_app(db_url=None):
 
     # ---- reports / audit ----
     from . import portfolio as PF
-    def portfolio_scope(u, org_id):
-        if u.role in ("owner", "consultant"): return u.org_id          # applicants only ever see their own organisation
-        if u.role in ("admin", "authority"): return org_id             # None = all organisations
+    def portfolio_scope(u, org_id, s=None):
+        """Returns (org_id filter, explicit building ids). Applicant-side users see their organisation's buildings plus projects they were added to."""
+        if u.role in APPLICANT_SIDE:
+            ids = [m.building_id for m in s.query(ProjectMember).filter_by(user_id=u.id)]
+            return u.org_id, ids
+        if u.role in ("admin", "authority", "regulator"): return org_id, None             # None = all organisations
         raise HTTPException(403, f"role {u.role} not allowed")
     @app.get("/dashboard/portfolio")
     def dash_portfolio(org_id: int | None = None, u=Depends(user), s=Depends(db)):
-        return PF.build(s, portfolio_scope(u, org_id))
+        sc = portfolio_scope(u, org_id, s); return PF.build(s, sc[0], extra_building_ids=sc[1])
     @app.get("/reports/portfolio.pdf")
     def rep_pf_pdf(org_id: int | None = None, u=Depends(user), s=Depends(db)):
-        d = PF.build(s, portfolio_scope(u, org_id)); log(s, u.email, "report.portfolio.pdf", f"org:{org_id or u.org_id or 'all'}"); s.commit()
+        sc = portfolio_scope(u, org_id, s); d = PF.build(s, sc[0], extra_building_ids=sc[1]); log(s, u.email, "report.portfolio.pdf", f"org:{org_id or u.org_id or 'all'}"); s.commit()
         return Response(PF.to_pdf(d), media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="portfolio-report.pdf"'})
     @app.get("/reports/portfolio.xlsx")
     def rep_pf_xlsx(org_id: int | None = None, u=Depends(user), s=Depends(db)):
-        d = PF.build(s, portfolio_scope(u, org_id)); log(s, u.email, "report.portfolio.xlsx", f"org:{org_id or u.org_id or 'all'}"); s.commit()
+        sc = portfolio_scope(u, org_id, s); d = PF.build(s, sc[0], extra_building_ids=sc[1]); log(s, u.email, "report.portfolio.xlsx", f"org:{org_id or u.org_id or 'all'}"); s.commit()
         return Response(PF.to_xlsx(d), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="portfolio-report.xlsx"'})
     @app.get("/reports/authority")
     def rep(u=Depends(user), s=Depends(db)):
@@ -1067,11 +1083,11 @@ def create_app(db_url=None):
         m = s.get(Meter, mid)
         if not m: raise HTTPException(404, "not found")
         get_b(s, u, m.building_id)
-        if write: need(u, "owner", "consultant", "admin")
+        if write: need(u, *OPS)
         return m
     @app.post("/buildings/{bid}/meters")
     def add_meter(bid: int, i: MeterIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid)
+        need(u, *OPS); b = get_b(s, u, bid)
         if i.kind not in MT.KINDS: raise HTTPException(422, f"kind must be one of {sorted(MT.KINDS)}")
         if i.source not in ("manual", "csv", "bms", "utility_bill"): raise HTTPException(422, "unknown source")
         if i.interval_minutes is not None and i.interval_minutes not in (1, 5, 10, 15, 30, 60): raise HTTPException(422, "interval_minutes must be 1, 5, 10, 15, 30 or 60")
@@ -1134,7 +1150,7 @@ def create_app(db_url=None):
         sm, _ = consumption(s, b, months); sm["indicators_ready"] = MT.indicators(sm, b.built_up_area) if months == 12 else {}; return sm
     @app.post("/buildings/{bid}/consumption/record-indicators")
     def record_measured(bid: int, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid); sm, _ = consumption(s, b, 12)
+        need(u, *OPS); b = get_b(s, u, bid); sm, _ = consumption(s, b, 12)
         ind = MT.indicators(sm, b.built_up_area)
         if not ind: raise HTTPException(409, "not enough meter coverage (need 90% of the last 12 months for electricity, and any other energy meters)" + "; " + "; ".join(sm.get("notes", [])))
         out = {}; period = f"{sm['window']['start']}..{sm['window']['end']}"
@@ -1147,17 +1163,17 @@ def create_app(db_url=None):
     class KeyIn(BaseModel): name: str
     @app.post("/buildings/{bid}/ingest-keys")
     def mk_ingest_key(bid: int, i: KeyIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); get_b(s, u, bid); k, prefix, h = MT.new_key()
+        need(u, *OPS); get_b(s, u, bid); k, prefix, h = MT.new_key()
         x = IngestKey(building_id=bid, name=i.name, prefix=prefix, key_hash=h, created_by=u.email); s.add(x); s.flush()
         log(s, u.email, "ingest_key.create", f"building:{bid}", {"key_id": x.id, "name": i.name}); s.commit()
         return {"id": x.id, "key": k, "note": "store this key now; it cannot be shown again"}
     @app.get("/buildings/{bid}/ingest-keys")
     def list_ingest_keys(bid: int, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        need(u, *OPS); get_b(s, u, bid)
         return [dict(id=k.id, name=k.name, prefix=k.prefix, revoked=k.revoked, last_used=str(k.last_used) if k.last_used else None) for k in s.query(IngestKey).filter_by(building_id=bid).order_by(IngestKey.id)]
     @app.delete("/ingest-keys/{kid}")
     def revoke_ingest_key(kid: int, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); k = s.get(IngestKey, kid)
+        need(u, *OPS); k = s.get(IngestKey, kid)
         if not k: raise HTTPException(404, "not found")
         get_b(s, u, k.building_id); k.revoked = True; log(s, u.email, "ingest_key.revoke", f"building:{k.building_id}", {"key_id": kid}); s.commit(); return {"ok": True}
 
@@ -1240,7 +1256,7 @@ def create_app(db_url=None):
     class RuleIn(BaseModel): kind: str; threshold: float; meter_id: int | None = None
     @app.post("/buildings/{bid}/alert-rules")
     def add_rule(bid: int, i: RuleIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        need(u, *OPS); get_b(s, u, bid)
         if i.kind not in ALERT_KINDS: raise HTTPException(422, f"kind must be one of {sorted(ALERT_KINDS)}")
         if i.threshold <= 0: raise HTTPException(422, "threshold must be positive")
         if i.meter_id is not None:
@@ -1253,7 +1269,7 @@ def create_app(db_url=None):
         get_b(s, u, bid); return [dict(id=r.id, kind=r.kind, threshold=r.threshold, meter_id=r.meter_id, active=r.active, unit=ALERT_KINDS[r.kind]) for r in s.query(AlertRule).filter_by(building_id=bid).order_by(AlertRule.id)]
     @app.delete("/alert-rules/{rid}")
     def del_rule(rid: int, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); r = s.get(AlertRule, rid)
+        need(u, *OPS); r = s.get(AlertRule, rid)
         if not r: raise HTTPException(404, "not found")
         get_b(s, u, r.building_id); r.active = False; log(s, u.email, "alert_rule.disable", f"building:{r.building_id}", {"rule": rid}); s.commit(); return {"ok": True}
     @app.get("/buildings/{bid}/alerts")
@@ -1263,7 +1279,7 @@ def create_app(db_url=None):
         return [dict(id=a.id, rule_id=a.rule_id, meter_id=a.meter_id, message=a.message, raised=str(a.raised), status=a.status) for a in q.order_by(Alert.id.desc()).limit(200)]
     @app.post("/alerts/{aid}/resolve")
     def resolve_alert(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); a = s.get(Alert, aid)
+        need(u, *OPS); a = s.get(Alert, aid)
         if not a: raise HTTPException(404, "not found")
         get_b(s, u, a.building_id); a.status = "resolved"; log(s, u.email, "alert.resolve", f"building:{a.building_id}", {"alert": aid}); s.commit(); return {"ok": True}
     @app.post("/admin/run-alerts")
@@ -1280,11 +1296,11 @@ def create_app(db_url=None):
         x = s.get(Sensor, sid)
         if not x: raise HTTPException(404, "not found")
         get_b(s, u, x.building_id)
-        if write: need(u, "owner", "consultant", "admin")
+        if write: need(u, *OPS)
         return x
     @app.post("/buildings/{bid}/sensors")
     def add_sensor(bid: int, i: SensorIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        need(u, *OPS); get_b(s, u, bid)
         if i.kind not in IQ.KINDS: raise HTTPException(422, f"kind must be one of {sorted(IQ.KINDS)}")
         if s.query(Sensor).filter_by(building_id=bid, name=i.name).first(): raise HTTPException(409, "a sensor with this name already exists")
         x = Sensor(building_id=bid, name=i.name, kind=i.kind, zone=i.zone, floor=i.floor); s.add(x); s.flush()
@@ -1356,7 +1372,7 @@ def create_app(db_url=None):
     class LimitIn(BaseModel): kind: str; min_value: float | None = None; max_value: float | None = None; basis: str | None = None
     @app.put("/buildings/{bid}/ieq-limits")
     def set_limit(bid: int, i: LimitIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        need(u, *OPS); get_b(s, u, bid)
         if i.kind not in IQ.KINDS: raise HTTPException(422, f"kind must be one of {sorted(IQ.KINDS)}")
         if i.min_value is None and i.max_value is None: raise HTTPException(422, "give min_value, max_value or both")
         if None not in (i.min_value, i.max_value) and i.min_value >= i.max_value: raise HTTPException(422, "min_value must be below max_value")
@@ -1391,7 +1407,7 @@ def create_app(db_url=None):
     @app.post("/buildings/{bid}/ieq/record")
     def ieq_record(bid: int, days: int = 30, from_hour: int = 0, to_hour: int = 24, u=Depends(user), s=Depends(db)):
         """Save the share of time within limits per sensor kind as measured results, so assessors can cite them."""
-        need(u, "owner", "consultant", "admin"); b = get_b(s, u, bid)
+        need(u, *OPS); b = get_b(s, u, bid)
         if not 1 <= days <= 90: raise HTTPException(422, "days must be 1..90")
         r = ieq_summary(s, b, days, parse_hours(from_hour, to_hour))
         if not r["kinds"]: raise HTTPException(409, "no sensor data in this window")
@@ -1672,7 +1688,7 @@ def create_app(db_url=None):
     class AttIn(BaseModel): building_id: int; entity: str; filename: str; content_base64: str
     @app.post("/attachments")
     def attach(a: AttIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "assessor"); b = s.get(Building, a.building_id)
+        need(u, "owner", "consultant", "assessor", "contractor", "facility_manager"); b = s.get(Building, a.building_id)
         if not b: raise HTTPException(404)
         own(s, u, b)
         kind, _, ref = a.entity.partition(":")
@@ -1704,7 +1720,7 @@ def create_app(db_url=None):
     class InspIn(BaseModel): building_id: int; notes: str; lat: float; lon: float; photo_content: str | None = None
     @app.post("/inspections")
     def inspect(i: InspIn, u=Depends(user), s=Depends(db)):
-        need(u, "assessor", "consultant", "owner"); b = s.get(Building, i.building_id)
+        need(u, "assessor", "consultant", "owner", "contractor"); b = s.get(Building, i.building_id)
         if not b: raise HTTPException(404); own(s, u, b)
         h = hashlib.sha256(i.photo_content.encode()).hexdigest() if i.photo_content else None
         x = Inspection(building_id=b.id, inspector=u.email, notes=i.notes, lat=i.lat, lon=i.lon, photo_sha256=h)
@@ -1719,7 +1735,7 @@ def create_app(db_url=None):
     class NCAct(BaseModel): corrective_action: str
     @app.post("/non-conformances/{nid}/action")
     def nc_action(nid: int, a: NCAct, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); x = s.get(NonConformance, nid)
+        need(u, "owner", "consultant", "contractor"); x = s.get(NonConformance, nid)
         if not x: raise HTTPException(404)
         b = s.get(Building, x.building_id); own(s, u, b)
         if x.status != "Open": raise HTTPException(409, x.status)
@@ -1740,18 +1756,68 @@ def create_app(db_url=None):
         own(s, u, b)
         return [{"code": f"NC-{n.id:05d}", "credit": n.credit_code, "status": n.status, "due": n.due} for n in s.query(NonConformance).filter_by(building_id=bid)]
 
+    # ---- project teams: cross-organisation access to one building ----
+    ACCESS = ("view", "contribute", "manage")
+    def can_manage_team(s, u, b):
+        if u.role == "admin": return True
+        if u.org_id == b.org_id and u.role in ("owner", "consultant"): return True
+        m = member(s, u, b.id); return bool(m and m.access == "manage" and u.role in APPLICANT_SIDE)
+    def team_building(s, u, bid):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404, "not found")
+        own(s, u, b)
+        if not can_manage_team(s, u, b): raise HTTPException(403, "only the owning organisation, an admin or a project manager can manage the team")
+        return b
+    class TeamIn(BaseModel): email: str; access: str = "view"
+    class TeamEdit(BaseModel): access: str
+    @app.post("/buildings/{bid}/team")
+    def team_add(bid: int, i: TeamIn, u=Depends(user), s=Depends(db)):
+        b = team_building(s, u, bid)
+        if i.access not in ACCESS: raise HTTPException(422, f"access must be one of {ACCESS}")
+        t_ = as_system(s, lambda: s.query(User).filter_by(email=i.email).first())
+        if not t_ or not t_.is_active: raise HTTPException(404, "no active user with that email")
+        if t_.role not in APPLICANT_SIDE: raise HTTPException(422, f"a {t_.role} cannot join a project team: that role already has access through its own function")
+        if t_.org_id == b.org_id: raise HTTPException(409, "this user already has access through the building's organisation")
+        if as_system(s, lambda: s.query(ProjectMember).filter_by(building_id=bid, user_id=t_.id).first()): raise HTTPException(409, "already on the team; change their access instead")
+        s.add(ProjectMember(building_id=bid, user_id=t_.id, access=i.access, added_by=u.email))
+        notify(s, t_.id, "project_team_added", f"You were added to the project team of {b.name} ({b.code}) with {i.access} access.", f"building:{bid}", f"team:{bid}:{t_.id}:{i.access}")
+        log(s, u.email, "team.add", f"building:{bid}", {"user": t_.email, "access": i.access}); s.commit(); return {"ok": True}
+    @app.get("/buildings/{bid}/team")
+    def team_list(bid: int, u=Depends(user), s=Depends(db)):
+        team_building(s, u, bid)
+        def rows():
+            return [dict(user_id=m.user_id, email=x.email, role=x.role, org_id=x.org_id, access=m.access, added_by=m.added_by, added_at=str(m.added_at))
+                    for m, x in s.query(ProjectMember, User).join(User, User.id == ProjectMember.user_id).filter(ProjectMember.building_id == bid).order_by(ProjectMember.id)]
+        return as_system(s, rows)
+    @app.put("/buildings/{bid}/team/{uid}")
+    def team_edit(bid: int, uid: int, i: TeamEdit, u=Depends(user), s=Depends(db)):
+        team_building(s, u, bid)
+        if i.access not in ACCESS: raise HTTPException(422, f"access must be one of {ACCESS}")
+        m = as_system(s, lambda: s.query(ProjectMember).filter_by(building_id=bid, user_id=uid).first())
+        if not m: raise HTTPException(404, "not on the team")
+        if uid == u.id: raise HTTPException(409, "you cannot change your own access")
+        old = m.access; m.access = i.access; log(s, u.email, "team.edit", f"building:{bid}", {"user_id": uid, "from": old, "to": i.access}); s.commit(); return {"ok": True}
+    @app.delete("/buildings/{bid}/team/{uid}")
+    def team_remove(bid: int, uid: int, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404, "not found")
+        if uid != u.id: team_building(s, u, bid)          # anyone may leave a project; removing others needs team-manager rights
+        m = as_system(s, lambda: s.query(ProjectMember).filter_by(building_id=bid, user_id=uid).first())
+        if not m: raise HTTPException(404, "not on the team")
+        s.delete(m); log(s, u.email, "team.remove", f"building:{bid}", {"user_id": uid}); s.commit(); return {"ok": True}
+    @app.get("/my/projects")
+    def my_projects(u=Depends(user), s=Depends(db)):
+        return [dict(building_id=b.id, code=b.code, name=b.name, access=m.access) for m, b in s.query(ProjectMember, Building).join(Building, Building.id == ProjectMember.building_id).filter(ProjectMember.user_id == u.id)]
     # ---- list endpoints for the UI ----
     @app.get("/buildings")
     def list_b(u=Depends(user), s=Depends(db)):
-        q = s.query(Building)
-        if u.role in ("owner", "consultant"): q = q.filter_by(org_id=u.org_id)
-        return [{"id": b.id, "code": b.code, "name": b.name, "category": b.category, "stage": b.stage} for b in q]
+        return [{"id": b.id, "code": b.code, "name": b.name, "category": b.category, "stage": b.stage} for b in s.query(Building) if u.role not in APPLICANT_SIDE or sees(s, u, b)]
     @app.get("/applications")
     def list_a(u=Depends(user), s=Depends(db)):
         out = []
         for a in s.query(Application):
             b = s.get(Building, a.building_id)
-            if u.role in ("owner", "consultant") and b.org_id != u.org_id: continue
+            if u.role in APPLICANT_SIDE and not sees(s, u, b): continue
             if u.role == "assessor" and a.assessor_id != u.id: continue
             out.append({"id": a.id, "building": b.name, "status": a.status, "version_id": a.version_id})
         return out

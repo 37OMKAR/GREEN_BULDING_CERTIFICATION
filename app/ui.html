@@ -47,6 +47,7 @@ function newB(){$('out').innerHTML=`<button onclick="go('dash')">Back</button><h
 async function saveNew(force){const d=readForm();let r=await fetch('/buildings'+(force?'?force=true':''),{method:'POST',headers:{'Authorization':'Bearer '+window.tok,'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json().catch(()=>({}));
  if(r.status==409&&confirm(j.detail+'\n\nRegister anyway?'))return saveNew(true);if(!r.ok){if(r.status!=409)alert(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail));return}bprofile(j.id)}
 async function bprofile(id){const b=await api('/buildings/'+id),p=await api(`/buildings/${id}/passport`),fl=await api(`/buildings/${id}/floors`)||[],ch=await api(`/buildings/${id}/changes`)||[];if(!b||!p)return;
+ const tm=await fetch(`/buildings/${id}/team`,{headers:{'Authorization':'Bearer '+window.tok}}).then(r=>r.ok?r.json():null).catch(()=>null);
  const perf=typeof p.performance==='string'?'<small>pending</small>':Object.entries(p.performance).map(([k,v])=>`<div><small>${esc(k)}: <b>${(+v.value).toFixed(2)} ${esc(v.unit)}</b> <span class=tag>${esc(v.basis)}</span></small></div>`).join('');
  $('out').innerHTML=`<button onclick="go('dash')">Back</button><h3>${esc(b.name)} <span class=tag>${esc(b.code)}</span> <span class=tag>${esc(b.stage)}</span></h3>
  <div class=card><b>Profile ${b.profile_completeness}% complete</b><div style="background:#ddd;border-radius:6px;height:8px"><div style="width:${b.profile_completeness}%;background:#1f6f4a;height:8px;border-radius:6px"></div></div>
@@ -57,6 +58,8 @@ async function bprofile(id){const b=await api('/buildings/'+id),p=await api(`/bu
  <div class=card><b>Edit profile</b>${PF.map(([k,l])=>pfield(k,l,b[k])).join('')}<br><button onclick="saveB(${id})">Save changes</button></div>
  <div class=card><b>Floors</b>${fl.map(f=>`<div><small>L${f.level} ${esc(f.label)} · ${f.area} m² ${esc(f.use||'')}</small></div>`).join('')||'<small>none</small>'}<br>
  <input id=fl_l placeholder=label size=8><input id=fl_n type=number placeholder=level size=5><input id=fl_a type=number placeholder="area m²" size=8><button onclick="addFloor(${id})">Add</button></div>
+ ${tm?`<div class=card><b>Project team</b> <small>(people outside the owning organisation who may work on this building)</small>${tm.map(m=>`<div><small>${esc(m.email)} · ${esc(m.role)} · <b>${esc(m.access)}</b> <button onclick="teamSet(${id},${m.user_id})">Change</button> <button onclick="teamDel(${id},${m.user_id})">Remove</button></small></div>`).join('')||'<small>No external members.</small>'}<br>
+ <input id=tme placeholder="email"><select id=tma><option>view</option><option>contribute</option><option>manage</option></select><button onclick="teamAdd(${id})">Add</button></div>`:''}
  <div class=card><b>Change history</b>${ch.map(c=>`<div><small>${esc(c.at.slice(0,16))} ${esc(c.by)}: <b>${esc(c.field)}</b> ${esc(JSON.stringify(c.old))} → ${esc(JSON.stringify(c.new))}</small></div>`).join('')||'<small>none</small>'}</div>`}
 async function saveB(id){const d=readForm();const r=await api('/buildings/'+id,'PATCH',d);if(r){alert(r.changed.length?'Saved: '+r.changed.join(', '):'No changes');bprofile(id)}}
 async function setStage(id,s){let reason='';const r0=await api('/buildings/'+id);if(['pre_design','design','construction','operation'].indexOf(s)<['pre_design','design','construction','operation'].indexOf(r0.stage))reason=prompt('Reason for moving back (admin only)')||'';
@@ -93,6 +96,9 @@ async function thread(o,a){const t=await api('/observations/'+o);if(!t)return;
 async function postMsg(o,a){const r=await api(`/observations/${o}/messages`,'POST',{body:$('tm').value});if(r)thread(o,a)}
 async function obsact(o,a,what){let body;if(what=='reopen'){const reason=prompt('Reason (required)');if(!reason)return;body={reason}}
  const r=await api(`/observations/${o}/${what}`,'POST',body);if(r)thread(o,a)}
+async function teamAdd(id){if(await api(`/buildings/${id}/team`,'POST',{email:$('tme').value,access:$('tma').value}))bprofile(id)}
+async function teamSet(id,u){const access=prompt('Access: view, contribute or manage');if(access&&await api(`/buildings/${id}/team/${u}`,'PUT',{access}))bprofile(id)}
+async function teamDel(id,u){if(confirm('Remove this person from the project?')&&await api(`/buildings/${id}/team/${u}`,'DELETE'))bprofile(id)}
 async function coiDecl(a,conflict){let note='';if(conflict){note=prompt('Describe the conflict of interest (at least 10 characters). You will be removed from this application.');if(!note)return}
  const r=await api(`/applications/${a}/conflict-declaration`,'POST',{conflict,note});if(r){alert(r.declared);open_(a)}}
 async function appeal(a){const reason=prompt('Grounds for appeal (at least 20 characters)');if(!reason)return;const r=await api(`/applications/${a}/appeal`,'POST',{reason});if(r){alert('Appeal filed');open_(a)}}
@@ -212,7 +218,7 @@ async function mfaOff(){const password=prompt('Password');const code=prompt('Aut
 async function chpw(){const r=await api('/password','POST',{current:$('pw0').value,new:$('pw1').value});if(r){alert('Password changed; '+r.other_sessions_revoked+' other session(s) signed out');sec()}}
 async function endSess(id){await api('/sessions/'+id,'DELETE');sec()}
 async function logoutAll(){await api('/logout-all','POST');window.tok='';$('out').innerHTML='Signed out everywhere.'}
-const ROLES=['admin','owner','consultant','assessor','reviewer','authority'];
+const ROLES=['admin','owner','consultant','assessor','reviewer','authority','contractor','facility_manager','regulator','investor'];
 async function adm(){const [os,us,fs,au]=await Promise.all([api('/orgs'),api('/users'),api('/frameworks'),api('/audit?limit=30')]);if(!os)return;
  const ro=r=>ROLES.map(x=>`<option ${x==r?'selected':''}>${x}</option>`).join(''),oo=v=>os.map(o=>`<option value=${o.id} ${o.id==v?'selected':''}>${esc(o.name)}</option>`).join('');
  $('out').innerHTML=`<h3>Organisations</h3>${os.map(o=>`<div class=card>${esc(o.name)} <span class=tag>${esc(o.type)}</span> <small>${o.users} user(s)</small></div>`).join('')}

@@ -307,6 +307,13 @@ class CertStatusHistory(Base):  # append-only record of every certificate status
     id = Column(Integer, primary_key=True); certificate_number = Column(String, index=True)
     from_status = Column(String); to_status = Column(String); reason = Column(Text); by = Column(String); at = Column(DateTime, default=now)
 
+class ProjectMember(Base):   # cross-organisation access to one building (project team)
+    __tablename__ = "project_members"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True); access = Column(String, default="view")   # view | contribute | manage
+    added_by = Column(String); added_at = Column(DateTime, default=now)
+    __table_args__ = (UniqueConstraint("building_id", "user_id", name="uq_project_members_building_user"),)
+
 class Appeal(Base):
     __tablename__ = "appeals"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"), index=True)

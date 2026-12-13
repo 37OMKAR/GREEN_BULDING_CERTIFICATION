@@ -1463,3 +1463,74 @@ def test_sla_timers(c):
         assert c.post("/admin/run-sla", headers=a).json()["notified"] == 0                      # once per status entry
         assert any(x["kind"] == "sla_overdue" for x in c.get("/notifications", headers=au).json())
     finally: app.main.dt = monkeypatch_target
+
+
+def mk(c, email, role, org, pw=None):
+    a = H("admin@platform"); return c.post("/users", json={"email": email, "role": role, "org_id": org, **({"password": pw} if pw else {})}, headers=a).json()["id"]
+
+def test_project_teams_and_extra_roles(c):
+    a = H("admin@platform"); o = H("own@abc")
+    orgs = {x["name"]: x["id"] for x in c.get("/orgs", headers=a).json()}
+    ext = c.post("/orgs", json={"name": "External Co"}, headers=a).json()["id"]
+    cons = mk(c, "cons@ext", "consultant", ext); con = mk(c, "contr@ext", "contractor", ext); fm = mk(c, "fm@ext", "facility_manager", ext)
+    inv = mk(c, "inv@ext", "investor", ext); reg = mk(c, "reg@gov", "regulator", orgs["Cert Body"])
+    b = c.post("/buildings", json=dict(name="Team Tower", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json(); bid = b["id"]
+    other = c.post("/buildings", json=dict(name="Not Shared", category="commercial", **LL(), built_up_area=1000, floors=3), headers=o).json()["id"]
+    # before being added: nothing visible
+    for who in ("cons@ext", "contr@ext", "fm@ext", "inv@ext"):
+        assert c.get(f"/buildings/{bid}", headers=H(who)).status_code == 404 and c.get("/buildings", headers=H(who)).json() == []
+    # regulator reads everything but cannot write
+    assert c.get(f"/buildings/{bid}", headers=H("reg@gov")).status_code == 200 and len(c.get("/buildings", headers=H("reg@gov")).json()) >= 2
+    assert c.post(f"/buildings/{bid}/meters", json=dict(name="G", kind="electricity"), headers=H("reg@gov")).status_code == 403
+    assert c.get("/dashboard/portfolio", headers=H("reg@gov")).status_code == 200
+    # team management: who may add
+    assert c.post(f"/buildings/{bid}/team", json={"email": "inv@ext", "access": "view"}, headers=H("inv@ext")).status_code == 404
+    assert c.post(f"/buildings/{bid}/team", json={"email": "inv@ext", "access": "boss"}, headers=o).status_code == 422
+    assert c.post(f"/buildings/{bid}/team", json={"email": "nobody@x", "access": "view"}, headers=o).status_code == 404
+    assert c.post(f"/buildings/{bid}/team", json={"email": "reg@gov", "access": "view"}, headers=o).status_code == 422      # staff roles are not team members
+    assert c.post(f"/buildings/{bid}/team", json={"email": "own@abc", "access": "view"}, headers=o).status_code == 409      # same organisation already has access
+    for who, acc in (("inv@ext", "view"), ("cons@ext", "manage"), ("contr@ext", "contribute"), ("fm@ext", "contribute")):
+        assert c.post(f"/buildings/{bid}/team", json={"email": who, "access": acc}, headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/team", json={"email": "fm@ext", "access": "view"}, headers=o).status_code == 409
+    assert any(n["kind"] == "project_team_added" for n in c.get("/notifications", headers=H("inv@ext")).json())
+    assert [m["email"] for m in c.get(f"/buildings/{bid}/team", headers=o).json()] == ["inv@ext", "cons@ext", "contr@ext", "fm@ext"]
+    # access is per building
+    assert c.get(f"/buildings/{bid}", headers=H("inv@ext")).status_code == 200 and c.get(f"/buildings/{other}", headers=H("inv@ext")).status_code == 404
+    assert [x["name"] for x in c.get("/buildings", headers=H("inv@ext")).json()] == ["Team Tower"]
+    assert [x["access"] for x in c.get("/my/projects", headers=H("inv@ext")).json()] == ["view"]
+    # investor: read-only
+    assert c.get(f"/buildings/{bid}/consumption", headers=H("inv@ext")).status_code == 200
+    assert c.post(f"/buildings/{bid}/meters", json=dict(name="G", kind="electricity"), headers=H("inv@ext")).status_code == 403
+    assert c.get(f"/buildings/{bid}/team", headers=H("inv@ext")).status_code == 403
+    pf = c.get("/dashboard/portfolio", headers=H("inv@ext")).json(); assert [r["name"] for r in pf["buildings"]] == ["Team Tower"]
+    # facility manager: operations data yes, financial tariffs and certification no
+    m1 = c.post(f"/buildings/{bid}/meters", json=dict(name="Grid", kind="electricity"), headers=H("fm@ext")).json()["id"]
+    assert c.post(f"/meters/{m1}/readings", json={"readings": [dict(period_start="2025-01-01", period_end="2025-01-31", value=100)]}, headers=H("fm@ext")).status_code == 200
+    assert c.post(f"/buildings/{bid}/tariffs", json=dict(kind="electricity", name="T", effective_from="2025-01-01", slabs=[dict(up_to=None, rate=1)]), headers=H("fm@ext")).status_code == 403
+    assert c.post("/applications", json={"building_id": bid, "version_id": c.vid}, headers=H("fm@ext")).status_code == 403
+    # a view-only member cannot write even with a writing role
+    assert c.put(f"/buildings/{bid}/team/{cons}", json={"access": "view"}, headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/meters", json=dict(name="Gas", kind="gas"), headers=H("cons@ext")).status_code == 403
+    assert c.get(f"/buildings/{bid}/meters", headers=H("cons@ext")).status_code == 200
+    assert c.put(f"/buildings/{bid}/team/{cons}", json={"access": "manage"}, headers=o).status_code == 200
+    # a project manager from another organisation may extend the team, but not edit themselves
+    assert c.post(f"/buildings/{bid}/team", json={"email": "cons@ext", "access": "view"}, headers=H("cons@ext")).status_code == 409
+    assert c.put(f"/buildings/{bid}/team/{cons}", json={"access": "view"}, headers=H("cons@ext")).status_code == 409
+    # consultant on the team works the certification file; contractor limited to site-type evidence
+    aid = c.post("/applications", json={"building_id": bid, "version_id": c.vid}, headers=H("cons@ext")).json()["id"]
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{c.vid}", headers=o).json()["credits"]}
+    assert c.get(f"/applications/{aid}", headers=H("cons@ext")).status_code == 200 and c.get(f"/applications/{aid}", headers=H("inv@ext")).status_code == 200
+    ev = lambda who, folder, tag: c.post(f"/applications/{aid}/evidence", json=dict(title="E", filename="a.pdf", content_base64=PDF(tag), credit_ids=[cr["SITE-P1"]["id"]], folder=folder), headers=H(who))
+    assert ev("contr@ext", "Energy", "ct1").status_code == 403 and ev("contr@ext", "Materials", "ct2").status_code == 200
+    assert ev("inv@ext", "Materials", "ct3").status_code == 403 and ev("fm@ext", "Materials", "ct4").status_code == 403
+    assert c.get("/applications", headers=H("inv@ext")).json()[0]["id"] == aid
+    # tenancy: nobody on the team sees the owner organisation's other buildings; outsiders see nothing
+    assert c.get(f"/buildings/{other}/meters", headers=H("cons@ext")).status_code == 404
+    out = mk(c, "out@ext", "investor", ext)
+    assert c.get(f"/buildings/{bid}", headers=H("out@ext")).status_code == 404
+    # removal and leaving
+    assert c.delete(f"/buildings/{bid}/team/{inv}", headers=H("out@ext")).status_code == 404
+    assert c.delete(f"/buildings/{bid}/team/{inv}", headers=H("inv@ext")).status_code == 200                       # anyone may leave
+    assert c.get(f"/buildings/{bid}", headers=H("inv@ext")).status_code == 404
+    assert c.delete(f"/buildings/{bid}/team/{con}", headers=o).status_code == 200 and c.get(f"/buildings/{bid}", headers=H("contr@ext")).status_code == 404
+    assert c.post("/users", json={"email": "x@x", "role": "king", "org_id": ext}, headers=a).status_code == 422

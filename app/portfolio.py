@@ -12,10 +12,13 @@ def _eff(c, today):
     return c.status
 
 
-def build(s, org_id=None, today=None):
+def build(s, org_id=None, today=None, extra_building_ids=None):
     today = today or dt.date.today()
     bq = s.query(Building).order_by(Building.id)
-    if org_id: bq = bq.filter(Building.org_id == org_id)
+    if extra_building_ids is not None:     # applicant-side view: own organisation plus buildings the user was added to
+        from sqlalchemy import or_
+        bq = bq.filter(or_(Building.org_id == org_id, Building.id.in_(extra_building_ids or [-1])))
+    elif org_id: bq = bq.filter(Building.org_id == org_id)
     buildings = bq.all(); ids = [b.id for b in buildings]
     apps = s.query(Application).filter(Application.building_id.in_(ids)).order_by(Application.id).all() if ids else []
     by_b = {}
