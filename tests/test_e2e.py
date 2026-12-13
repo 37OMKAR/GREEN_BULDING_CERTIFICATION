@@ -2970,3 +2970,26 @@ def test_evidence_consistency_checks(c):
     assert ("Wrong building drawing", "building_mismatch") in kinds and ("Wrong building drawing", "wrong_credit") in kinds
     assert j["summary"]["with_errors"] >= 1 and "OCR" in j["note"]
     assert c.get(f"/applications/{aid}/evidence-checks", headers=H("pf@x")).status_code in (401, 403, 404)
+
+
+def test_document_extraction_records_and_human_decision(c):
+    import io, base64
+    from reportlab.pdfgen import canvas
+    o = H("own@abc"); b, aid, cr = setup_app(c)
+    def pdf(lines):
+        buf = io.BytesIO(); p = canvas.Canvas(buf)
+        for i, l in enumerate(lines): p.drawString(60, 780 - 20 * i, l)
+        p.save(); return base64.b64encode(buf.getvalue()).decode()
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Energy report", filename="e.pdf", content_base64=pdf(["Annual energy consumption 120 kWh/m2"]), credit_ids=[cr["WA-001"]["id"]]), headers=o).json()
+    r = c.post(f"/evidence/{ev['evidence_id']}/extractions", headers=o); assert r.status_code == 200, r.text
+    x = r.json(); assert x["status"] == "extracted" and x["engine"] == "text-layer" and x["sha256"] and x["confidence"] is None
+    sug = x["suggestions"]; assert sug and all(g["status"] == "proposed" for g in sug)
+    cid = sug[0]["credit_id"]
+    d = c.post(f"/extractions/{x['id']}/suggestions/{cid}", json={"decision": "accept"}, headers=o); assert d.status_code == 200, d.text
+    assert next(g for g in d.json()["suggestions"] if g["credit_id"] == cid)["status"] == "accepted"
+    assert cid in [e for e in c.get(f"/applications/{aid}/evidence", headers=o).json()[0]["credit_ids"]]
+    assert c.post(f"/extractions/{x['id']}/suggestions/{cid}", json={"decision": "maybe"}, headers=o).status_code == 422
+    assert len(c.get(f"/evidence/{ev['evidence_id']}/extractions", headers=o).json()) == 1
+    blank = c.post(f"/applications/{aid}/evidence", json=dict(title="Scan", filename="s.pdf", content_base64=pdf([]), credit_ids=[cr["WA-001"]["id"]]), headers=o).json()
+    assert c.post(f"/evidence/{blank['evidence_id']}/extractions", headers=o).json()["status"] == "needs_ocr"
+    assert c.get(f"/evidence/{ev['evidence_id']}/extractions", headers=H("pf@x")).status_code in (401, 403, 404)

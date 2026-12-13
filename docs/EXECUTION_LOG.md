@@ -10,3 +10,10 @@
 - Done: framework import from CSV / Excel / JSON with dry-run report (`app/fwimport.py`, `POST /frameworks/import`), credit metadata (migration 0037, `credits.meta`), framework comparison (`GET /framework-versions/{a}/compare/{b}`), methodology stamp on stored scores, approval blocked for suspended versions, approver separation of duties, written reason required for rejections and downward adjustments.
 - Tests: `test_framework_import_dry_run_compare_and_meta`, `test_score_records_methodology_and_suspension_blocks_approval`. SQLite full run in progress at commit time; PostgreSQL last full run 119 passed (before these changes).
 - Not done: configurable multi-level approval hierarchy, bulk update, migration impact preview UI, evidence-requirement enforcement from credit metadata.
+
+## Phase 3 (continued): registration, feasibility, evidence intelligence
+- Org registration profile + verification (`/orgs/{id}/profile`, `/verify`), migration 0038; owners/consultants may edit their own org under RLS (policy changed in 0039).
+- `/feasibility` (indicative only), `/applications/{id}/evidence-checks` (advisory consistency checks), UI pages for both plus Organisation.
+- Document intelligence: `extractions` table (0039) stores engine, status (extracted/needs_ocr/failed), sha256, text, figures, date candidates and suggestions; suggestions stay `proposed` until a person accepts/rejects; accepting maps the evidence to the credit; no points are ever awarded.
+- NOT implemented: OCR (no engine installed, scanned files recorded as `needs_ocr`), confidence scores, page references, LLM-based mapping (suggestions are keyword overlap only).
+- Tests: SQLite 121 passed/2 skipped before extraction work; PG found an RLS defect on org profile edit (fixed in 0039); full re-runs pending after this change.

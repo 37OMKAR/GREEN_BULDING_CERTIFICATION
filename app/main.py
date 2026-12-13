@@ -1145,6 +1145,54 @@ def create_app(db_url=None):
         try: data = get_file(s, vv.sha256)
         except ST.StorageError: raise HTTPException(404, "file missing")
         return Response(data, media_type=vv.mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
+    @app.post("/evidence/{eid}/extractions")
+    def ev_extraction_run(eid: int, version: int | None = None, u=Depends(user), s=Depends(db)):
+        """Read the stored file and keep the result as a record (engine, status, text, candidates). Suggested credits stay 'proposed' until a person decides; no points are ever awarded here."""
+        from . import storage as ST, extract as EX
+        need(u, "owner", "consultant", "assessor", "reviewer", "admin")
+        ev = s.get(Evidence, eid)
+        if not ev: raise HTTPException(404)
+        a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
+        vv = next((x for x in ev.versions if x.id == version), None) if version else (ev.versions[-1] if ev.versions else None)
+        if not vv or not vv.mime: raise HTTPException(404, "no stored file for this evidence version")
+        x = Extraction(evidence_id=eid, version_id=vv.id, sha256=vv.sha256, engine="text-layer", created_by=u.email)
+        try:
+            r = EX.summarise(get_file(s, vv.sha256), vv.mime, vv.filename)
+            x.words, x.text, x.figures, x.expiry_candidates = r["words"], r["text"][:200000], r["figures"], r["expiry_candidates"]
+            x.status = "needs_ocr" if r["scanned_hint"] or r["words"] == 0 else "extracted"
+            if x.status == "needs_ocr": x.error = "no text layer found; OCR is not available in this deployment"
+            v = s.get(FrameworkVersion, a.version_id); na = {y.credit_id for y in a.assessments if y.decision == "Not applicable"}
+            x.suggestions = [{"credit_id": next(c.id for c in v.credits if c.code == g["credit"]), "code": g["credit"], "name": g["name"], "score": g["score"], "matched": g["matched"], "status": "proposed", "decided_by": None}
+                             for g in AI.suggest_credits(ev.title + " " + (x.text or "")[:4000], vv.filename or "", [c for c in v.credits if c.id not in na])] if x.status == "extracted" else []
+        except (EX.ExtractError, ST.StorageError) as e:
+            x.status, x.error, x.suggestions = "failed", str(e)[:500], []
+        s.add(x); log(s, u.email, "evidence.extraction", f"evidence:{eid}", {"status": x.status}); s.commit(); return extraction_out(x)
+    def extraction_out(x, full=False):
+        d = {"id": x.id, "evidence_id": x.evidence_id, "version_id": x.version_id, "sha256": x.sha256, "engine": x.engine, "status": x.status, "words": x.words, "figures": x.figures, "expiry_candidates": x.expiry_candidates,
+             "suggestions": x.suggestions, "error": x.error, "created_by": x.created_by, "created": x.created.isoformat() if x.created else None, "confidence": None, "page_references": None,
+             "note": "Rule-based text-layer reading. Confidence and page references are not computed. Suggestions are candidates for a person to accept or reject."}
+        if full: d["text"] = x.text
+        return d
+    @app.get("/evidence/{eid}/extractions")
+    def ev_extraction_list(eid: int, u=Depends(user), s=Depends(db)):
+        ev = s.get(Evidence, eid)
+        if not ev: raise HTTPException(404)
+        a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
+        return [extraction_out(x) for x in s.query(Extraction).filter_by(evidence_id=eid).order_by(Extraction.id.desc())]
+    class SugDecision(BaseModel): decision: str
+    @app.post("/extractions/{xid}/suggestions/{cid}")
+    def ev_extraction_decide(xid: int, cid: int, i: SugDecision, u=Depends(user), s=Depends(db)):
+        """A person accepts (maps the evidence to the credit) or rejects a suggestion."""
+        need(u, "owner", "consultant", "assessor", "admin")
+        if i.decision not in ("accept", "reject"): raise HTTPException(422, "decision must be accept or reject")
+        x = s.get(Extraction, xid)
+        if not x: raise HTTPException(404)
+        ev = s.get(Evidence, x.evidence_id); a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
+        sug = [dict(g) for g in x.suggestions or []]; g = next((g for g in sug if g["credit_id"] == cid), None)
+        if not g: raise HTTPException(404, "no such suggestion")
+        g["status"] = "accepted" if i.decision == "accept" else "rejected"; g["decided_by"] = u.email; x.suggestions = sug
+        if i.decision == "accept" and cid not in (ev.credit_ids or []): ev.credit_ids = list(ev.credit_ids or []) + [cid]
+        log(s, u.email, "evidence.suggestion." + i.decision, f"evidence:{ev.id}", {"credit_id": cid}); s.commit(); return extraction_out(x)
     @app.post("/evidence/{eid}/extract")
     def ev_extract(eid: int, version: int | None = None, u=Depends(user), s=Depends(db)):
         """Read the stored file and offer candidate figures, expiry dates and matching credits. Nothing is recorded: a person confirms."""

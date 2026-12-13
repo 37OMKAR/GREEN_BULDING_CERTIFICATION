@@ -144,6 +144,14 @@ class EvidenceVersion(Base):
     mime = Column(String, nullable=True); size = Column(Integer, nullable=True)
     uploaded_by = Column(Integer); created = Column(DateTime, default=now)
 
+class Extraction(Base):
+    """One stored reading of an evidence file: engine, status, text, candidates and the suggestions a person accepted or rejected."""
+    __tablename__ = "extractions"
+    id = Column(Integer, primary_key=True); evidence_id = Column(Integer, ForeignKey("evidence.id"), index=True)
+    version_id = Column(Integer, nullable=True); sha256 = Column(String); engine = Column(String); status = Column(String)  # extracted | needs_ocr | failed
+    words = Column(Integer, nullable=True); text = Column(Text, nullable=True); figures = Column(JSON, nullable=True); expiry_candidates = Column(JSON, nullable=True)
+    suggestions = Column(JSON, nullable=True); error = Column(Text, nullable=True); created_by = Column(String, nullable=True); created = Column(DateTime, default=now)
+
 class Observation(Base):
     __tablename__ = "observations"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
