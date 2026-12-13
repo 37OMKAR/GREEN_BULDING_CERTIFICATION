@@ -61,7 +61,7 @@ def build(s, a, today=None):
                      "path": x.path if x else None, "awarded": x.awarded_points if x else None, "decision": x.decision if x else None, "comment": x.comment if x else None, "evidence_state": state if active else ("n/a" if not ev else state),
                      "claimed_or_required": active, "evidence": [{"id": e.id, "title": e.title, "folder": e.folder, "status": _ev_status(e, today), "basis": e.basis, "expires_on": e.expires_on, "versions": len(e.versions)} for e in ev]})
     gaps.sort(key=lambda g: (SEV_ORDER[g["severity"]], g["credit"], g["type"]))
-    ind = score(v.credits, a.assessments, v.levels, final=False); fin = score(v.credits, a.assessments, v.levels, final=True)
+    ind = score(v.credits, a.assessments, v.levels, final=False, rules=v.rules); fin = score(v.credits, a.assessments, v.levels, final=True, rules=v.rules)
     levels = sorted(v.levels, key=lambda l: l["min_points"])
     def nxt(res):
         total = res.get("percentile", res["total_points"])         # percentile systems (GRIHA) compare the percentile, not raw points

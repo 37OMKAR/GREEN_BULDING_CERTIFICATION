@@ -248,5 +248,30 @@
    "mandatory": false,
    "max_points": 1
   }
- ]
+ ],
+ "provenance": {
+  "publisher": "Bureau of Energy Efficiency (BEE), India",
+  "document_title": "Energy Conservation Building Code 2017 (with amendments to 2020)",
+  "edition": "2017",
+  "publication_year": 2017,
+  "source_url": "https://beeindia.gov.in",
+  "source_type": "official code",
+  "access_date": "2026-12-13",
+  "document_date": "2017",
+  "page_reference": "Chapters 4-7 and compliance tiers",
+  "extraction_method": "Manual transcription of chapter structure and tiers",
+  "manual_verification": "Partial",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 2,
+  "calculated_total": 2,
+  "discrepancy": 0,
+  "unresolved": [
+   "Numeric limits and tier thresholds are not encoded; requirement-by-requirement verification against the code is outstanding."
+  ],
+  "verification": "Structure of mandatory/prescriptive requirements by chapter; numeric limits not encoded.",
+  "validity_verified": false
+ }
 }

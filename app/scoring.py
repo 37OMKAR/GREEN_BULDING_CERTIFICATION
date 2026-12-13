@@ -13,11 +13,12 @@ def cap_for(c, a):
     return cap
 
 
-def score(credits, assessments, levels, final):
+def score(credits, assessments, levels, final, rules=None):
     by = {a.credit_id: a for a in assessments}
     pts = lambda a: (a.awarded_points if final else a.claimed_points) or 0
     ok = lambda a: a is not None and (a.decision == "Accepted" if final else a.claimed_points >= 0)
     prereq, total, per, na = [], 0.0, [], []
+    caps = (rules or {}).get("category_caps") or {}; cat_sum = {}
     for c in credits:
         a = by.get(c.id)
         if a is not None and a.decision == NA: na.append(c.code); continue
@@ -27,9 +28,12 @@ def score(credits, assessments, levels, final):
             prereq.append({"credit": c.code, "met": met})
         else:
             p = min(pts(a), cap_for(c, a)) if a and ok(a) else 0
-            total += p; per.append({"credit": c.code, "points": p, "max": cap_for(c, a)})
+            total += p; per.append({"credit": c.code, "points": p, "max": cap_for(c, a)}); cat_sum[c.category] = cat_sum.get(c.category, 0.0) + p
     all_met = all(p["met"] for p in prereq)
     rating = None; extra = {}
+    capped = {k: {"claimed": round(v, 4), "cap": caps[k]} for k, v in cat_sum.items() if k in caps and v > caps[k]}
+    for k, d in capped.items(): total -= d["claimed"] - d["cap"]
+    if capped: extra["category_caps_applied"] = capped
     percent = bool(levels) and all(l.get("unit") == "percent" for l in levels)
     value = total
     if percent:
@@ -37,7 +41,7 @@ def score(credits, assessments, levels, final):
         # credits in the "Innovation" category are bonus points: they count in the numerator only.
         denom = sum(c.max_points for c in credits if not c.mandatory and c.category != "Innovation" and not (by.get(c.id) is not None and by[c.id].decision == NA))
         value = round(total / denom * 100, 2) if denom else 0.0
-        extra = {"percentile": value, "applicable_points": denom}
+        extra.update({"percentile": value, "applicable_points": denom})
     if all_met:
         for lv in sorted(levels, key=lambda l: l["min_points"]):
             if value >= lv["min_points"]: rating = lv["name"]

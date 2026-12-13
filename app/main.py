@@ -368,12 +368,18 @@ def create_app(db_url=None):
     def v_content(v): return [{"code": c.code, "category": c.category, "name": c.name, "mandatory": c.mandatory, "max_points": c.max_points, "condition": c.condition, "paths": c.paths} for c in v.credits]
     class FwIn(BaseModel):
         code: str; name: str; version: str; building_types: list[str]; levels: list[dict]; credits: list[dict]; validity_years: int | None = None; requires_technical_review: bool = False
+        lifecycle: str = "validated"; provenance: dict | None = None; validation: dict | None = None; rules: dict | None = None
     @app.post("/frameworks")
     def mk_fw(f: FwIn, u=Depends(user), s=Depends(db)):
         need(u, "admin")
+        if f.lifecycle not in ("imported", "under_validation", "validated"): raise HTTPException(422, "lifecycle must be imported, under_validation or validated")
+        bad_rules = FW.check_scoring_rules(f.rules)
+        if bad_rules: raise HTTPException(422, bad_rules[0])
+        if f.lifecycle == "validated" and f.validation and f.validation.get("unresolved"): raise HTTPException(422, "a version with unresolved validation issues cannot be created as validated")
         fw = s.query(Framework).filter_by(code=f.code).first() or Framework(code=f.code, name=f.name)
         s.add(fw); s.flush()
-        v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years, requires_technical_review=f.requires_technical_review)
+        v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years, requires_technical_review=f.requires_technical_review,
+                             lifecycle=f.lifecycle, provenance=f.provenance, validation=f.validation, rules=f.rules)
         s.add(v); s.flush()
         for c in f.credits:
             bad = FW.check_rules(c.get("condition"), c.get("paths"), c["max_points"])
@@ -387,6 +393,28 @@ def create_app(db_url=None):
         bad = [x["message"] for x in FW_validate(ver_meta(v), v_content(v)) [0] if x["level"] == "error"]
         if bad: raise HTTPException(422, "fix these before publishing: " + "; ".join(bad))
         v.published = True; log(s, u.email, "framework.publish", f"version:{vid}"); s.commit(); return {"published": True}
+    @app.get("/framework-versions/{vid}/integrity")
+    def fw_integrity(vid: int, u=Depends(user), s=Depends(db)):
+        need(u, "admin", "authority", "reviewer"); v = s.get(FrameworkVersion, vid)
+        if not v: raise HTTPException(404, "version not found")
+        r = FW.integrity(ver_meta(v), v_content(v), v.rules, v.validation); r["lifecycle"] = v.lifecycle; r["unresolved"] = (v.validation or {}).get("unresolved", []); r["provenance_present"] = bool(v.provenance)
+        return r
+    class LifecycleIn(BaseModel): lifecycle: str; note: str = ""
+    @app.put("/framework-versions/{vid}/lifecycle")
+    def fw_lifecycle(vid: int, i: LifecycleIn, u=Depends(user), s=Depends(db)):
+        """Validation state is metadata, so it can change on a published (immutable) version. Moving to validated needs provenance, a clean integrity report and no unresolved issues."""
+        need(u, "admin"); v = s.get(FrameworkVersion, vid)
+        if not v: raise HTTPException(404, "version not found")
+        if i.lifecycle not in FW.LIFECYCLES: raise HTTPException(422, f"lifecycle must be one of {list(FW.LIFECYCLES)}")
+        if i.lifecycle == "validated":
+            r = FW.integrity(ver_meta(v), v_content(v), v.rules, v.validation); un = (v.validation or {}).get("unresolved", [])
+            if not v.provenance: raise HTTPException(422, "record the source provenance first")
+            if not r["ok"]: raise HTTPException(422, "integrity report is not clean: " + "; ".join(r["errors"] + r["rule_problems"] + ([f"calculated total {r['calculated_total']:g} differs from the source total {r['source_total']:g}"] if r["discrepancy"] else [])))
+            if un: raise HTTPException(422, "unresolved issues remain: " + "; ".join(un))
+            if not i.note.strip(): raise HTTPException(422, "a validation note is required")
+            val = dict(v.validation or {}); val.update({"reviewer": u.email, "reviewed_at": now().isoformat(), "review_note": i.note.strip()}); v.validation = val
+        old = v.lifecycle; v.lifecycle = i.lifecycle
+        log(s, u.email, "framework.lifecycle", f"version:{vid}", {"from": old, "to": i.lifecycle, "note": i.note[:200]}); s.commit(); return {"lifecycle": v.lifecycle, "applications_enabled": FW.enabled(v)}
     class CreditEdit(BaseModel):
         name: str | None = None; mandatory: bool | None = None; max_points: float | None = None; code: str | None = None; category: str | None = None
         condition: dict | None = None; paths: list[dict] | None = None; clear_condition: bool = False; clear_paths: bool = False
@@ -464,7 +492,8 @@ def create_app(db_url=None):
         if not v: raise HTTPException(404, "version not found")
         if not nv: raise HTTPException(422, "version label is required")
         if s.query(FrameworkVersion).filter_by(framework_id=v.framework_id, version=nv).count(): raise HTTPException(409, "that version label is already used")
-        n = FrameworkVersion(framework_id=v.framework_id, version=nv, building_types=list(v.building_types or []), levels=[dict(l) for l in v.levels or []], validity_years=v.validity_years, requires_technical_review=v.requires_technical_review)
+        n = FrameworkVersion(framework_id=v.framework_id, version=nv, building_types=list(v.building_types or []), levels=[dict(l) for l in v.levels or []], validity_years=v.validity_years, requires_technical_review=v.requires_technical_review,
+                             lifecycle=v.lifecycle, provenance=v.provenance, validation=v.validation, rules=v.rules)
         s.add(n); s.flush()
         for c in v.credits: s.add(Credit(version_id=n.id, code=c.code, category=c.category, name=c.name, mandatory=c.mandatory, max_points=c.max_points, condition=c.condition, paths=c.paths))
         log(s, u.email, "framework.clone", f"version:{n.id}", {"from": vid}); s.commit(); return {"version_id": n.id}
@@ -478,12 +507,13 @@ def create_app(db_url=None):
     def list_fw(u=Depends(user), s=Depends(db)):
         need(u, "admin")
         return [dict(id=f.id, code=f.code, name=f.name, versions=[dict(id=v.id, version=v.version, published=v.published, credits=len(v.credits), validity_years=v.validity_years,
-                requires_technical_review=v.requires_technical_review, state=FW_state(v), effective_from=v.effective_from, effective_until=v.effective_until, parent_version_id=v.parent_version_id) for v in s.query(FrameworkVersion).filter_by(framework_id=f.id).order_by(FrameworkVersion.id)]) for f in s.query(Framework).order_by(Framework.id)]
+                requires_technical_review=v.requires_technical_review, state=FW_state(v), lifecycle=v.lifecycle, applications_enabled=FW.enabled(v), effective_from=v.effective_from, effective_until=v.effective_until, parent_version_id=v.parent_version_id) for v in s.query(FrameworkVersion).filter_by(framework_id=f.id).order_by(FrameworkVersion.id)]) for f in s.query(Framework).order_by(Framework.id)]
     @app.get("/framework-versions/{vid}")
     def get_ver(vid: int, u=Depends(user), s=Depends(db)):
         v = s.get(FrameworkVersion, vid)
         if not v: raise HTTPException(404)
-        return {"id": v.id, "version": v.version, "published": v.published, "state": FW_state(v), "effective_from": v.effective_from, "effective_until": v.effective_until, "levels": v.levels,
+        return {"id": v.id, "version": v.version, "published": v.published, "state": FW_state(v), "lifecycle": v.lifecycle, "applications_enabled": FW.enabled(v), "provenance": v.provenance, "validation": v.validation, "rules": v.rules,
+                "effective_from": v.effective_from, "effective_until": v.effective_until, "levels": v.levels,
                 "credits": [{"id": c.id, "code": c.code, "mandatory": c.mandatory, "max_points": c.max_points} for c in v.credits]}
 
     # ---- framework addenda and effective dates ----
@@ -512,7 +542,7 @@ def create_app(db_url=None):
         if building_id: cat = get_b(s, u, building_id).category
         out = []
         for v in s.query(FrameworkVersion).filter_by(published=True).order_by(FrameworkVersion.id):
-            if FW.state(v) != "in_force" or (cat and cat not in (v.building_types or [])): continue
+            if FW.state(v) != "in_force" or not FW.enabled(v) or (cat and cat not in (v.building_types or [])): continue
             fw = s.get(Framework, v.framework_id); out.append({"id": v.id, "framework": fw.name, "code": fw.code, "version": v.version, "effective_from": v.effective_from, "effective_until": v.effective_until})
         return out
     class AddIn(BaseModel): title: str; rationale: str = ""; effective_from: str; changes: list[dict]
@@ -570,7 +600,8 @@ def create_app(db_url=None):
         if a.effective_from < dt.date.today().isoformat(): raise HTTPException(409, "the effective date is in the past; set today or a later date before publishing")
         credits, levels, validity = FW.apply_changes(v_content(base), base.levels, base.validity_years, a.changes)
         nv = FrameworkVersion(framework_id=base.framework_id, version=f"{base.version}.{a.number}", building_types=base.building_types, levels=levels, validity_years=validity,
-                              requires_technical_review=base.requires_technical_review, published=True, effective_from=a.effective_from, parent_version_id=base.id); s.add(nv); s.flush()
+                              requires_technical_review=base.requires_technical_review, published=True, effective_from=a.effective_from, parent_version_id=base.id,
+                              lifecycle=base.lifecycle, provenance=base.provenance, validation=base.validation, rules=base.rules); s.add(nv); s.flush()
         for c in credits: s.add(Credit(version_id=nv.id, **c))
         end = (dt.date.fromisoformat(a.effective_from) - dt.timedelta(days=1)).isoformat()
         if not base.effective_until or base.effective_until > end: base.effective_until = end
@@ -581,7 +612,7 @@ def create_app(db_url=None):
     def move_targets(s, a, b):
         cur = s.get(FrameworkVersion, a.version_id)
         return [v for v in s.query(FrameworkVersion).filter_by(framework_id=cur.framework_id, published=True).order_by(FrameworkVersion.id)
-                if v.id != cur.id and FW.state(v) == "in_force" and b.category in (v.building_types or [])]
+                if v.id != cur.id and FW.state(v) == "in_force" and FW.enabled(v) and b.category in (v.building_types or [])]
     def move_check(s, u, aid, to):
         need(u, "owner", "consultant", "admin"); a = get_app(s, aid, u); b = s.get(Building, a.building_id)
         if a.status != "Draft": raise HTTPException(409, f"only draft applications can be moved (this one is {a.status}); applications under review stay on their version")
@@ -920,6 +951,7 @@ def create_app(db_url=None):
         need(u, "owner", "consultant"); b = s.get(Building, i.building_id); v = s.get(FrameworkVersion, i.version_id)
         if not b: raise HTTPException(404, "building"); own(s, u, b)
         if not v or not v.published: raise HTTPException(422, "framework version must be published")
+        if not FW.enabled(v): raise HTTPException(422, f"this framework version is {v.lifecycle.replace('_', ' ')} and is not enabled for certification applications")
         if FW_state(v) != "in_force": raise HTTPException(422, f"this framework version is {FW_state(v).replace('_', ' ')}" + (f" (effective {v.effective_from})" if v.effective_from and FW_state(v) == "scheduled" else "") + "; use a version that is in force (see /framework-versions/available)")
         if b.category not in v.building_types: raise HTTPException(422, "framework not applicable to building category")
         a = Application(building_id=b.id, version_id=v.id, applicant_id=u.id); s.add(a); s.flush()
@@ -947,7 +979,7 @@ def create_app(db_url=None):
     @app.get("/applications/{aid}/score")
     def indicative(aid: int, u=Depends(user), s=Depends(db)):
         a = get_app(s, aid, u); v = s.get(FrameworkVersion, a.version_id)
-        r = score(v.credits, a.assessments, v.levels, final=False)
+        r = score(v.credits, a.assessments, v.levels, final=False, rules=v.rules)
         s.add(ScoreVersion(application_id=aid, result=r, indicative=True)); s.commit(); return r
 
     # ---- assessment report and evidence gaps ----
@@ -1266,7 +1298,7 @@ def create_app(db_url=None):
 
     # ---- approval + certificate (CRT) ----
     def approval_checks(s, a):
-        v = s.get(FrameworkVersion, a.version_id); r = score(v.credits, a.assessments, v.levels, final=True); issues = []
+        v = s.get(FrameworkVersion, a.version_id); r = score(v.credits, a.assessments, v.levels, final=True, rules=v.rules); issues = []
         if not r["prerequisites_met"]: issues.append("mandatory prerequisites not all accepted")
         if not r["rating"]: issues.append("minimum certification threshold not reached")
         if s.query(Observation).filter(Observation.application_id == a.id, Observation.status != "Closed").count(): issues.append("unresolved observations")

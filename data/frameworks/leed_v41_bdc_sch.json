@@ -439,5 +439,35 @@
    "mandatory": false,
    "max_points": 4
   }
- ]
+ ],
+ "provenance": {
+  "publisher": "U.S. Green Building Council (USGBC)",
+  "document_title": "LEED v4.1 Building Design and Construction Rating System",
+  "edition": "v4.1",
+  "publication_year": 2020,
+  "source_url": "https://www.usgbc.org/sites/default/files/2020-11/LEED-v41-BD-C-Rating-System_7-2020.pdf",
+  "source_type": "official rating system",
+  "access_date": "2026-12-13",
+  "document_date": "2020",
+  "page_reference": "Credit sections 'This credit applies to' lists",
+  "extraction_method": "New Construction: manual transcription; other adaptations: automated extraction from the rating system text",
+  "manual_verification": "Automated extraction; credit-by-credit manual verification pending",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 110,
+  "calculated_total": 110,
+  "discrepancy": 0,
+  "unresolved": [
+   "Credit points were extracted automatically; independent credit-by-credit verification (codes, names, prerequisites, dependencies, conditional applicability) against the rating system is outstanding."
+  ],
+  "verification": "Calculated total equals 110 possible points; category cap taken from the LEED ND Location credit maximum for this adaptation.",
+  "validity_verified": true
+ },
+ "rules": {
+  "category_caps": {
+   "Location and Transportation": 15
+  }
+ }
 }

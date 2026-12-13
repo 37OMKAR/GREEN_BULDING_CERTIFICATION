@@ -308,5 +308,30 @@
    "mandatory": false,
    "max_points": 2
   }
- ]
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green Logistics Parks and Warehouses Rating System, Pilot Version",
+  "edition": "pilot",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC%20Green%20Logistics%20Parks%20and%20Warehouses%20rating%20system.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Project checklist and certification-level pages",
+  "extraction_method": "Manual transcription of the checklist table from the abridged reference guide text",
+  "manual_verification": "Checklist totals compared with the guide's stated totals; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 90,
+  "calculated_total": 90,
+  "discrepancy": 0,
+  "unresolved": [
+   "The pilot guide prints identical module lists for logistics parks and warehouses; it has not been established whether this is the real methodology or a limitation of the abridged document. Obtain the full guide from IGBC."
+  ],
+  "verification": "Checklist transcribed; compared with the printed total and thresholds. Requirement-level wording not validated (copyright).",
+  "validity_verified": true
+ }
 }

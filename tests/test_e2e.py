@@ -2809,7 +2809,8 @@ def test_real_framework_files_load_and_score(c):
     # a GRIHA project: mandatory criteria accepted, 60 of 100 points -> 3 Star; a not-applicable credit raises the percentile
     o = H("own@abc"); asr = H("asr@cb"); vid = loaded["GRIHA"][0]
     b = c.post("/buildings", json=dict(name="GRIHA Test", category="commercial", **LL(), built_up_area=5000, floors=5), headers=o).json()
-    aid = c.post("/applications", json={"building_id": b["id"], "version_id": vid}, headers=o).json()["id"]
+    r0 = c.post("/applications", json={"building_id": b["id"], "version_id": vid}, headers=o)       # GRIHA has unresolved validation issues: not enabled for applications
+    assert r0.status_code == 422 and "not enabled" in r0.text; aid = True
     cr = {x["code"]: x for x in c.get(f"/framework-versions/{vid}", headers=o).json()["credits"]}
     from app import scoring
     class C:  # lightweight credit/assessment stand-ins for the pure scoring function
@@ -2818,7 +2819,7 @@ def test_real_framework_files_load_and_score(c):
     byc = {x.code: x for x in credits}
     ass = [C(credit_id=byc[k].id, decision="Accepted", awarded_points=v, claimed_points=v, path=None) for k, v in (("GRIHA-27", 0), ("GRIHA-29", 0), ("GRIHA-07", 12), ("GRIHA-08", 5), ("GRIHA-28", 7))]
     mand = [x for x in credits if x.mandatory and x.code not in ("GRIHA-27", "GRIHA-29")]
-    assert len(mand) == 22                                                    # mandatory appraisals of the partly-mandatory criteria
+    assert len([x for x in credits if x.mandatory]) == 24 and len(mand) == 22                                                    # mandatory appraisals of the partly-mandatory criteria
     ass += [C(credit_id=x.id, decision="Accepted", awarded_points=0, claimed_points=0, path=None) for x in mand]
     ass += [C(credit_id=byc[f"GRIHA-{n:02d}"].id, decision="Accepted", awarded_points=m, claimed_points=m, path=None) for n, m in ((1, 5), (2, 5), (10, 4), (12, 6), (13, 4), (15, 5), (17, 4), (19, 5), (22, 5))]
     r = scoring.score(credits, ass, loaded["GRIHA"][1]["levels"], True)
@@ -2857,3 +2858,39 @@ def test_framework_files_internal_consistency():
     for code, tot in expect.items():
         pts = sum(c["max_points"] for c in seen[code]["credits"] if not c["name"].startswith("LEED for Neighborhood"))
         assert pts == tot, (code, pts, tot)
+
+
+def test_framework_lifecycle_provenance_and_caps(c):
+    import json, pathlib
+    a = H("admin@platform"); d = pathlib.Path(__file__).parent.parent / "data" / "frameworks"; ids = {}
+    for name in ("griha_v2019", "igbc_village", "igbc_homes", "leed_v41_bdc_nc", "igbc_nz_water"):
+        fw = json.loads((d / f"{name}.json").read_text()); body = {k: v for k, v in fw.items() if not k.startswith("_")}
+        r = c.post("/frameworks", json=body, headers=a); assert r.status_code == 200, r.text; ids[name] = r.json()["version_id"]
+        assert c.post(f"/framework-versions/{ids[name]}/publish", headers=a).status_code == 200            # published into the catalogue regardless of lifecycle
+    lc = lambda n: c.get(f"/framework-versions/{ids[n]}", headers=a).json()
+    assert lc("igbc_homes")["lifecycle"] == "validated" and lc("igbc_homes")["applications_enabled"] and lc("igbc_homes")["provenance"]["publisher"].startswith("Indian Green")
+    for n in ("griha_v2019", "igbc_village", "igbc_nz_water"):
+        v = lc(n); assert v["lifecycle"] == "under_validation" and not v["applications_enabled"] and v["validation"]["unresolved"]
+        assert c.put(f"/framework-versions/{ids[n]}/lifecycle", json={"lifecycle": "validated", "note": "x"}, headers=a).status_code == 422   # cannot be validated while issues remain
+    assert lc("igbc_village")["validation"]["discrepancy"] == -2 and lc("igbc_village")["validation"]["source_total"] == 100
+    integ = c.get(f"/framework-versions/{ids['igbc_village']}/integrity", headers=a).json(); assert integ["calculated_total"] == 98 and not integ["ok"]
+    # the catalogue lists only enabled versions for new applications
+    avail = {x["code"] for x in c.get("/frameworks/available-versions", headers=a).json()}
+    assert "IGBC-HOMES" in avail and "LEED-BDC-NC" in avail and "GRIHA" not in avail and "IGBC-VILLAGE" not in avail
+    # suspend and re-enable
+    assert c.put(f"/framework-versions/{ids['igbc_homes']}/lifecycle", json={"lifecycle": "suspended"}, headers=a).status_code == 200
+    assert not lc("igbc_homes")["applications_enabled"]
+    assert c.put(f"/framework-versions/{ids['igbc_homes']}/lifecycle", json={"lifecycle": "validated", "note": "re-checked against the guide checklist"}, headers=a).status_code == 200
+    assert lc("igbc_homes")["validation"]["reviewer"] == "admin@platform"
+    # unknown rule keys are refused (no expressions are ever evaluated)
+    bad = {k: v for k, v in json.loads((d / "igbc_homes.json").read_text()).items() if not k.startswith("_")}; bad["rules"] = {"eval": "1+1"}; bad["version"] = "9"
+    assert c.post("/frameworks", json=bad, headers=a).status_code == 422
+    # LEED category cap: the Location and Transportation category is capped
+    from app import scoring
+    class C:
+        def __init__(s, **k): s.__dict__.update(k)
+    cr = [C(id=i, code=f"L{i}", category="Location and Transportation", mandatory=False, max_points=8, paths=None) for i in range(3)] + [C(id=9, code="E", category="Energy", mandatory=False, max_points=10, paths=None)]
+    asm = [C(credit_id=x.id, decision="Accepted", awarded_points=x.max_points, claimed_points=x.max_points, path=None) for x in cr]
+    r = scoring.score(cr, asm, [{"name": "Certified", "min_points": 1}], True, rules={"category_caps": {"Location and Transportation": 16}})
+    assert r["total_points"] == 26 and r["category_caps_applied"]["Location and Transportation"] == {"claimed": 24.0, "cap": 16}
+    assert scoring.score(cr, asm, [{"name": "Certified", "min_points": 1}], True)["total_points"] == 34

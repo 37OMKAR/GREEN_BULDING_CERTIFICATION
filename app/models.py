@@ -91,6 +91,10 @@ class FrameworkVersion(Base):
     published = Column(Boolean, default=False)
     effective_from = Column(String, nullable=True); effective_until = Column(String, nullable=True)   # ISO dates; empty = no limit
     parent_version_id = Column(Integer, ForeignKey("framework_versions.id"), nullable=True)           # set when created by publishing an addendum
+    lifecycle = Column(String, nullable=False, default="validated", server_default="validated")        # imported | under_validation | validated | suspended | superseded
+    provenance = Column(JSON, nullable=True)     # publisher, document, edition, URL, dates, extraction method, authorisation status
+    validation = Column(JSON, nullable=True)     # source-reported vs calculated totals, discrepancy, unresolved issues, checks, reviewer
+    rules = Column(JSON, nullable=True)          # declarative scoring rules: category_caps
     credits = relationship("Credit", cascade="all", order_by="Credit.id")
 
 class Credit(Base):

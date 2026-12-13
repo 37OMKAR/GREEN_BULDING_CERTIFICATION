@@ -26,7 +26,7 @@
    "min_points": 72
   }
  ],
- "validity_years": 3,
+ "validity_years": null,
  "requires_technical_review": false,
  "credits": [
   {
@@ -372,5 +372,30 @@
    "mandatory": false,
    "max_points": 1
   }
- ]
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green Landscape Rating System, Pilot Version, Abridged Reference Guide",
+  "edition": "pilot",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/abridged/IGBC%20Green%20Landscape%20-%20Abridged%20Reference%20Guide%20(Pilot%20Version).pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Project checklist and certification-level pages",
+  "extraction_method": "Manual transcription of the checklist table from the abridged reference guide text",
+  "manual_verification": "Checklist totals compared with the guide's stated totals; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 90,
+  "calculated_total": 90,
+  "discrepancy": 0,
+  "unresolved": [
+   "Certificate validity is not stated in the abridged guide; an administrator must configure it (clone the version, set the period, publish) before certificates are issued."
+  ],
+  "verification": "Checklist transcribed; compared with the printed total and thresholds. Requirement-level wording not validated (copyright).",
+  "validity_verified": false
+ }
 }

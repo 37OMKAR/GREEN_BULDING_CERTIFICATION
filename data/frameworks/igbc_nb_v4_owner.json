@@ -348,5 +348,28 @@
    "mandatory": false,
    "max_points": 1
   }
- ]
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green New Buildings Rating System Version 4.0, Abridged Reference Guide",
+  "edition": "Version 4.0",
+  "publication_year": 2025,
+  "source_url": "https://d1yox9jz2qmsla.cloudfront.net/website-assets/frontend-assets/images/65b4e86a-eed4-4261-8970-172a4cb011d6_IGBC_Green_New_Buildings_Raiting_System_Version_4.0_November_25.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": "2025",
+  "page_reference": "Checklist and Threshold for Certification pages",
+  "extraction_method": "Manual transcription of the checklist and certification threshold tables",
+  "manual_verification": "Checklist totals and thresholds checked against the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "validated",
+ "validation": {
+  "source_total": 100,
+  "calculated_total": 100,
+  "discrepancy": 0,
+  "unresolved": [],
+  "verification": "Checklist transcribed; calculated total equals the guide's 100; thresholds and 3-year validity as printed. Requirement-level wording not validated (copyright).",
+  "validity_verified": true
+ }
 }

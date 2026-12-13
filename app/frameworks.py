@@ -74,7 +74,7 @@ def diff(old, new, old_levels, new_levels, old_validity, new_validity):
     return out
 
 
-def _cobj(c, i): return NS(id=i, code=c["code"], mandatory=c["mandatory"], max_points=c["max_points"], paths=c.get("paths"), condition=c.get("condition"))
+def _cobj(c, i): return NS(id=i, code=c["code"], category=c.get("category"), mandatory=c["mandatory"], max_points=c["max_points"], paths=c.get("paths"), condition=c.get("condition"))
 
 
 def preview_application(old_credits_db, old_levels, assessments, new_credits, new_levels):
@@ -189,3 +189,38 @@ def applies(condition, b):
     if condition.get("min_floors") is not None and f < condition["min_floors"]: return False, f"applies from {condition['min_floors']:g} floors"
     if condition.get("max_floors") is not None and f > condition["max_floors"]: return False, f"applies up to {condition['max_floors']:g} floors"
     return True, None
+
+
+LIFECYCLES = ("imported", "under_validation", "validated", "suspended", "superseded")
+
+
+def enabled(v):
+    """A version can take new certification applications only when it is published, validated and in force."""
+    return bool(v.published) and v.lifecycle == "validated" and state(v) == "in_force"
+
+
+def check_scoring_rules(rules):
+    """Declarative scoring rules only: {"category_caps": {category: points}}. Anything else is refused (no expressions are ever evaluated)."""
+    if rules is None: return []
+    if not isinstance(rules, dict): return ["rules must be an object"]
+    bad = [k for k in rules if k != "category_caps"]
+    if bad: return [f"unknown rule keys {bad} (allowed: ['category_caps'])"]
+    caps = rules.get("category_caps", {})
+    if not isinstance(caps, dict) or any(not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for k, v in caps.items()): return ["category_caps must map category names to a number of 0 or more"]
+    return []
+
+
+def integrity(meta, credits, rules=None, validation=None):
+    """Structural integrity report for a version: totals, duplicates, caps that name no category, and the source-vs-calculated discrepancy."""
+    problems, _ = validate(meta, credits)
+    codes = [c.get("code") for c in credits]
+    cats = {c.get("category") for c in credits}
+    calc = sum(c["max_points"] for c in credits if not c.get("mandatory") and not str(c.get("name", "")).startswith("LEED for Neighborhood") and isinstance(c.get("max_points"), (int, float)))
+    out = {"calculated_total": calc, "credit_count": len(credits), "prerequisite_count": sum(1 for c in credits if c.get("mandatory")), "duplicate_codes": sorted({x for x in codes if codes.count(x) > 1}),
+           "errors": [p["message"] for p in problems if p["level"] == "error"], "rule_problems": check_scoring_rules(rules)}
+    for k in (rules or {}).get("category_caps", {}):
+        if k not in cats: out["rule_problems"].append(f"category cap names unknown category {k}")
+    src = (validation or {}).get("source_total")
+    out["source_total"] = src; out["discrepancy"] = None if src is None else calc - src
+    out["ok"] = not (out["errors"] or out["duplicate_codes"] or out["rule_problems"]) and out["discrepancy"] in (None, 0)
+    return out

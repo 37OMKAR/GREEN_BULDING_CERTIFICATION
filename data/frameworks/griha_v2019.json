@@ -406,5 +406,31 @@
    "mandatory": true,
    "max_points": 0
   }
- ]
+ ],
+ "provenance": {
+  "publisher": "GRIHA Council / TERI",
+  "document_title": "GRIHA Manual Volume 1: Introduction to National Rating System - GRIHA (V.2019)",
+  "edition": "3rd edition",
+  "publication_year": 2021,
+  "source_url": "https://www.grihaindia.org/sites/default/files/pdf/Manuals/griha-manual-vol1.pdf",
+  "source_type": "official manual",
+  "access_date": "2026-12-13",
+  "document_date": "2021",
+  "page_reference": "Tables 6 and 7; criterion chapters 1-29",
+  "extraction_method": "Manual transcription of Table 6 and Table 7; mandatory appraisals identified by reading the criterion chapters",
+  "manual_verification": "Partial: criteria 6, 13 and 17 unresolved",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 105,
+  "calculated_total": 105,
+  "discrepancy": 0,
+  "unresolved": [
+   "Criteria 6, 13 and 17 (appraisals 17.1.2-17.1.4) are 'Partly Mandatory' in Table 6 but the appraisal text carries no explicit mandatory marker; not modelled.",
+   "Appraisal-level points are not modelled; only criterion-level points."
+  ],
+  "verification": "Criterion names/points/thresholds transcribed from Tables 6-7; 22 mandatory appraisals (+ criteria 27 and 29) modelled as prerequisites.",
+  "validity_verified": true
+ }
 }
