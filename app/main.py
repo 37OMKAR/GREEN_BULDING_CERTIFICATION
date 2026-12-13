@@ -2001,6 +2001,28 @@ def create_app(db_url=None):
                          within_limits_pct=round(sum(x["within_limits_pct"] * x["samples"] for x in v) / sum(x["samples"] for x in v), 1),
                          worst_sensor=min(v, key=lambda x: x["within_limits_pct"])["name"], limit=lim[k]) for k, v in by_kind.items()}
         return dict(window=dict(days=days, since=since, hours_utc=list(hours)), kinds=kinds, sensors=sensors)
+    from . import twin as TW
+    @app.get("/buildings/{bid}/twin")
+    def building_twin(bid: int, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); lim, ov = limits_for(s, bid); now_ = MT.utcnow()
+        floors = [dict(level=f.level, label=f.label, area=f.area, use=f.use) for f in s.query(BuildingFloor).filter_by(building_id=bid)]
+        sens = [dict(id=x.id, name=x.name, kind=x.kind, zone=x.zone, floor=x.floor, unit=IQ.KINDS[x.kind][0]) for x in s.query(Sensor).filter_by(building_id=bid, active=True).order_by(Sensor.id)]
+        latest = {}
+        for x in sens:
+            r = s.query(SensorSample).filter_by(sensor_id=x["id"]).order_by(SensorSample.ts.desc()).first()
+            if r: latest[x["id"]] = (r.ts, r.value)
+        bands = {k: IQ.band(k, ov.get(k)) for k in IQ.KINDS}
+        alerts = [dict(id=a.id, message=a.message, raised=str(a.raised)) for a in s.query(Alert).filter_by(building_id=bid, status="open").order_by(Alert.id.desc()).limit(10)]
+        en = []
+        for m in s.query(Meter).filter_by(building_id=bid, active=True, kind="electricity"):
+            days = {}
+            for r in s.query(MeterReading).filter_by(meter_id=m.id):
+                if r.period_start == r.period_end: days[dt.date.fromisoformat(r.period_start)] = days.get(dt.date.fromisoformat(r.period_start), 0) + r.value
+            if days:
+                d = max(days); typ, n = MT.median_prev(days, d)
+                en.append(dict(meter=m.name, kind=m.kind, unit=m.unit or "kWh", latest_day=d.isoformat(), value=round(days[d], 2), typical=round(typ, 2) if typ and n >= 5 else None))
+        ncs = s.query(NonConformance).filter(NonConformance.building_id == bid, NonConformance.status != "Verified closed").count()
+        return dict(building=b.name, **TW.build(floors, sens, latest, bands, now_, alerts, en, ncs))
     def parse_hours(f, t):
         if not (0 <= f < t <= 24): raise HTTPException(422, "need 0 <= from_hour < to_hour <= 24 (UTC)")
         return (f, t)

@@ -2745,3 +2745,28 @@ def test_tenant_portal(c, monkeypatch):
     assert c.put(f"/tenant-requests/{rid}", json={"status": "new"}, headers=H("snoop@xyz")).status_code == 404
     c.put(f"/buildings/{bid}/tenant-portal", json={"enabled": False}, headers=o)
     assert c.get(f"/t/{tok}/info").status_code == 404 and bad().status_code == 404                                     # switched off
+
+def test_operational_twin(c):
+    from app import twin as TW
+    o = H("own@abc"); b = c.post("/buildings", json=dict(name="Twin Tower", category="commercial", **LL(), built_up_area=900, floors=3), headers=o).json(); bid = b["id"]
+    assert c.get(f"/buildings/{bid}/twin", headers=o).json()["health"] == "no_data"
+    for lv, lab in ((1, "Ground"), (2, "Level 2")): assert c.post(f"/buildings/{bid}/floors", json=dict(label=lab, level=lv, area=300), headers=o).status_code == 200
+    co2 = c.post(f"/buildings/{bid}/sensors", json=dict(name="L2-CO2", kind="co2", floor=2), headers=o).json()["id"]
+    tmp = c.post(f"/buildings/{bid}/sensors", json=dict(name="G-T", kind="temperature", floor=1), headers=o).json()["id"]
+    c.post(f"/buildings/{bid}/sensors", json=dict(name="Roof-T", kind="temperature"), headers=o)
+    now = _dt.datetime.utcnow().replace(microsecond=0)
+    c.post(f"/sensors/{co2}/samples", json={"samples": [dict(ts=(now - _dt.timedelta(minutes=5)).isoformat() + "Z", value=1600)]}, headers=o)
+    c.post(f"/sensors/{tmp}/samples", json={"samples": [dict(ts=(now - _dt.timedelta(hours=20)).isoformat() + "Z", value=22)]}, headers=o)
+    t = c.get(f"/buildings/{bid}/twin", headers=o).json()
+    assert [f["level"] for f in t["floors"]] == [2, 1]                       # top floor first
+    assert t["floors"][0]["state"] == "alert" and t["floors"][0]["sensors"][0]["value"] == 1600
+    assert t["floors"][1]["state"] == "stale"                                # reading older than 6 h
+    assert t["unplaced_sensors"][0]["name"] == "Roof-T" and t["unplaced_sensors"][0]["state"] == "no_data" and t["health"] == "alert"
+    # pure rules
+    nw = _dt.datetime(2026, 1, 1, 12)
+    assert TW.sensor_state("co2", 800, "2026-01-01T11:00:00", (None, 1000), nw) == "ok" and TW.sensor_state("co2", 800, "2025-12-31T01:00:00", (None, 1000), nw) == "stale"
+    assert TW.sensor_state("co2", None, None, (None, 1000), nw) == "no_data"
+    e = TW.build([], [], {}, {}, nw, energy=[dict(value=200, typical=100), dict(value=90, typical=100)])["energy"]
+    assert e[0]["state"] == "alert" and e[1]["state"] == "ok"
+    mkuser(c, "snoop@xyz", role="owner", org="Snoop Org")
+    assert c.get(f"/buildings/{bid}/twin", headers=H("snoop@xyz")).status_code == 404

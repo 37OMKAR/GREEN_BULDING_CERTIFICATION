@@ -234,3 +234,7 @@ Complete suite under the restricted `gb_app` role with row-level security: **103
 ## Tenant portal (gap 8)
 - Migration 0035 (`tenant_portals`, `tenant_requests`, RLS like surveys). Public no-login page `/t/{token}` (info, tips, certificate badge, optional performance, open survey link, request form; per-connection rate limit `TENANT_MAX_PER_HOUR`, input limits, anonymous by default). Staff: `PUT/GET /buildings/{bid}/tenant-portal`, `GET /buildings/{bid}/tenant-requests`, `PUT /tenant-requests/{id}` (resolve requires a note), notifications to operations staff. UI card on Air & comfort. Test `test_tenant_portal`; PG round trip/check/targeted tests clean.
 - Not built: tenant accounts/logins, per-tenant billing or sub-metering views.
+
+## Operational digital twin (gap 9)
+- `app/twin.py` + `GET /buildings/{bid}/twin`; "Live twin" tab (nav group Building performance). Stack of floors (top first), sensors placed by floor with latest value against the building's comfort bands (ok / out of range / no recent data after 6 h / no data), unplaced sensors, latest-day electricity vs 14-day median, open alerts, open non-conformances. No migration. Test `test_operational_twin`.
+- Not built: 3D / BIM geometry, equipment-level simulation (needs BIM import; see integrations).
