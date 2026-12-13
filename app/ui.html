@@ -1,26 +1,71 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GreenBuild</title>
 <style>
-body{font:15px system-ui;margin:0;background:#f4f7f5;color:#1d2b24}
-header{background:#1f6f4a;color:#fff;padding:10px 14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-header input{padding:6px;border-radius:6px;border:0;max-width:160px}
-nav{display:flex;gap:4px;padding:8px 14px;background:#e3eee8;flex-wrap:wrap}
-nav button{background:#fff;color:#1f6f4a;border:1px solid #1f6f4a}nav button.on{background:#1f6f4a;color:#fff}
-main{padding:14px;max-width:900px;margin:auto}.card{background:#fff;border-radius:10px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
-button{background:#1f6f4a;color:#fff;border:0;border-radius:6px;padding:7px 12px;margin:2px;cursor:pointer}
-input,select,textarea{padding:7px;border:1px solid #bbb;border-radius:6px;margin:2px;font:inherit;max-width:100%}
-small{color:#666}.tag{background:#e0efe7;border-radius:10px;padding:2px 8px;font-size:12px}.warn{background:#fff3cd}
-.high,.very_high{background:#f8d7da}.moderate{background:#fff3cd}.low{background:#d9f0e0}label{display:block;margin-top:6px;font-size:13px;color:#444}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+:root{--g:#1F6B4A;--gd:#14492F;--gdark:#12362A;--bg:#F4F2EC;--line:#E7E3D8;--mut:#5B6B62;--ink:#16231C}
+*{box-sizing:border-box}
+body{font:15px/1.5 Inter,system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+h3,h4,.brand{font-family:'Plus Jakarta Sans',Inter,sans-serif;letter-spacing:-.01em}
+h3{font-size:26px;font-weight:800;margin:6px 0 16px;letter-spacing:-.02em}h4{font-size:18px;font-weight:700;margin:26px 0 8px}
+#login{min-height:100vh;display:flex;flex-wrap:wrap}
+#login .hero{flex:1 1 460px;background:var(--gdark);color:#fff;padding:56px 64px;display:flex;flex-direction:column;justify-content:space-between;gap:40px}
+#login .hero h2{font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:44px;line-height:1.08;letter-spacing:-.03em;margin:0;max-width:520px}
+#login .hero p{font-size:17px;color:#CFE3D8;max-width:470px;margin:18px 0 0}
+#login .form{flex:1 1 420px;display:flex;align-items:center;justify-content:center;padding:40px 28px}
+#login form{width:100%;max-width:390px;display:flex;flex-direction:column;gap:14px}
+#login form h1{font-family:'Plus Jakarta Sans',sans-serif;font-size:30px;font-weight:800;letter-spacing:-.02em;margin:0}
+#login input{height:48px;border-radius:12px;border:1px solid #CFC9B8;padding:0 14px;font-size:15px;background:#fff;margin:0;width:100%}
+#login button.go{height:50px;border-radius:12px;font-size:16px;margin:4px 0 0;width:100%}
+#login .sso a{display:flex;align-items:center;justify-content:center;height:48px;border-radius:12px;border:1px solid #CFC9B8;background:#fff;color:var(--ink);font-weight:600;text-decoration:none;margin-bottom:8px}
+.brandrow{display:flex;align-items:center;gap:10px}.logo{width:36px;height:36px;border-radius:11px;background:#7FD1A1;display:flex;align-items:center;justify-content:center}
+.brand{font-weight:800;font-size:21px}
+#app{display:none;min-height:100vh}body.authed #app{display:flex;flex-wrap:wrap}body.authed #login{display:none}
+aside.side{flex:0 0 250px;background:var(--gdark);color:#fff;padding:22px 14px;display:flex;flex-direction:column;gap:22px;position:sticky;top:0;align-self:flex-start;height:100vh;overflow-y:auto}
+#nav{display:flex;flex-direction:column;gap:2px;padding:0;background:none}
+#nav .grp{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#7FA894;margin:14px 10px 4px}
+#nav button{background:none;color:#CFE3D8;border:0;border-radius:10px;padding:10px 12px;margin:0;text-align:left;font-size:14px;font-weight:500;width:100%}
+#nav button:hover{background:#1D4A39;color:#fff}#nav button.on{background:#1D4A39;color:#fff;font-weight:600;box-shadow:inset 3px 0 0 #7FD1A1}
+.content{flex:999 1 560px;min-width:0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 36px;flex-wrap:wrap}
+.top .crumb{color:var(--mut);font-size:14px}
+.user{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:5px 8px 5px 6px}
+.avatar{width:32px;height:32px;border-radius:50%;background:var(--g);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13px}
+.user small{display:block;line-height:1.2}.user b{font-size:13px}
+button.ghost{background:#fff;color:var(--ink);border:1px solid #CFC9B8}
+main{padding:0 36px 48px;max-width:1100px;margin:0}
+.card{background:#fff;border-radius:16px;padding:18px 22px;margin:12px 0;border:1px solid var(--line);box-shadow:0 1px 2px #1f2b2410}
+button{background:var(--g);color:#fff;border:0;border-radius:10px;padding:8px 14px;margin:3px 3px 3px 0;cursor:pointer;font:600 13px Inter,system-ui,sans-serif}
+button:hover{background:var(--gd)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7FD1A1;outline-offset:2px}
+.card button:not([style]){background:#fff;color:var(--gd);border:1px solid #BFD8C9}.card button:not([style]):hover{background:#E3F3EA}
+input,select,textarea{padding:9px 12px;border:1px solid #CFC9B8;border-radius:10px;margin:3px 3px 3px 0;font:inherit;max-width:100%;background:#fff}
+small{color:var(--mut)}a{color:var(--g)}
+.tag{background:#E3F3EA;color:#14492F;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}
+.warn,.moderate{background:#FFF6E0!important}.high,.very_high{background:#FDECEA!important}.low{background:#E8F5EC!important}
+label{display:block;margin-top:8px;font-size:13px;font-weight:600;color:#38463E}
+code{background:#EFEBE0;border-radius:6px;padding:1px 6px}
+.hide{display:none!important}
+@media(max-width:820px){aside.side{flex:1 1 100%;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}#nav{flex-direction:row;flex-wrap:wrap}#nav .grp{display:none}#nav button{width:auto}main,.top{padding-left:16px;padding-right:16px}#login .hero{padding:32px}}
 </style></head><body>
-<header><b>GreenBuild</b><input id="u" placeholder="email" value="admin@platform"><input id="pw" type="password" placeholder="password"><button onclick="login()">Sign in</button> <a href="#" onclick="forgot();return false" style="color:#fff;font-size:12px">Forgot password?</a></header>
-<nav id="nav"></nav><main><div id="out">Sign in to start.</div></main>
+<div id="login">
+<section class="hero"><div class="brandrow"><div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#12362A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21c0-9 5-15 15-16 0 9-5 15-15 16z"/><path d="M5 21c2-5 5-8 9-10"/></svg></div><div class="brand">GreenBuild</div></div>
+<div><h2>Certify buildings. Prove it, year after year.</h2><p>One place for applications, evidence, assessment, certificates and the building's real energy, water and waste.</p></div>
+<div style="font-size:13px;color:#9CC8B1">Certificates are digitally signed and can be checked by anyone with the QR code.</div></section>
+<section class="form"><form onsubmit="login();return false"><div><h1>Welcome back</h1><div style="color:var(--mut);margin-top:4px">Sign in to your account</div></div>
+<div class="sso" id="ssoBtns"></div>
+<label for="u" style="margin:0">E-mail</label><input id="u" type="email" autocomplete="username" placeholder="you@company.com">
+<label for="pw" style="margin:0;display:flex;justify-content:space-between">Password <a href="#" onclick="forgot();return false" style="font-weight:500">Forgot password?</a></label><input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+<button class="go" type="submit">Sign in</button>
+<div style="background:#E3F3EA;border-radius:12px;padding:12px 14px;font-size:13px;color:#14492F">Assessors, reviewers, authorities and administrators confirm with a six-digit code after this step.</div></form></section></div>
+<div id="app"><aside class="side"><div class="brandrow"><div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12362A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21c0-9 5-15 15-16 0 9-5 15-15 16z"/><path d="M5 21c2-5 5-8 9-10"/></svg></div><div class="brand">GreenBuild</div></div><nav id="nav" aria-label="Main"></nav></aside>
+<div class="content"><div class="top"><div class="crumb" id="crumb"></div><div class="user"><div class="avatar" id="av"></div><div><b id="uname"></b><small id="urole"></small></div><button class="ghost" onclick="logout()">Sign out</button></div></div>
+<main><div id="out"></div></main></div></div>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let tab='dash',bid=null;
 async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Authorization':'Bearer '+(window.tok||''),'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
  const j=await r.json().catch(()=>({}));if(!r.ok){alert(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail||j));return null}return j}
-function afterLogin(j){window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
+function afterLogin(j){window.tok=j.token;window.role=j.role;window.email=$('u').value||'';document.body.classList.add('authed');$('av').textContent=(window.email||'?').slice(0,2).toUpperCase();$('uname').textContent=window.email||'Signed in';$('urole').textContent=(j.role||'').replace('_',' ');if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
 async function mfaStep(j){const code=prompt('Enter the 6-digit code from your authenticator app (or a recovery code)');if(!code)return;
  const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
  const j2=await r2.json();if(!r2.ok)return alert('Code rejected');afterLogin(j2)}
@@ -31,9 +76,14 @@ async function ssoInit(){const h=location.hash;
  if(h.startsWith('#sso=')){const code=decodeURIComponent(h.slice(5));history.replaceState(null,'',location.pathname);const r=await fetch('/sso/exchange',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});const j=await r.json().catch(()=>({}));
   if(!r.ok)alert('Single sign-on failed: '+(j.detail||r.status));else if(j.mfa_required)mfaStep(j);else afterLogin(j)}
  else if(h.startsWith('#sso_error=')){alert('Single sign-on failed: '+decodeURIComponent(h.slice(11)));history.replaceState(null,'',location.pathname)}
- try{const ps=await (await fetch('/sso/providers')).json();const hd=document.querySelector('header');ps.forEach(p=>{const a=document.createElement('a');a.href='/sso/'+p.id+'/login';a.textContent='Sign in with '+p.name;a.style.cssText='color:#fff;font-size:12px;margin-left:8px;border:1px solid #fff;padding:2px 6px;border-radius:4px;text-decoration:none';hd.appendChild(a)})}catch(e){}}
+ try{const ps=await (await fetch('/sso/providers')).json();const hd=$('ssoBtns');ps.forEach(p=>{const a=document.createElement('a');a.href='/sso/'+p.id+'/login';a.textContent='Continue with '+p.name;hd.appendChild(a)});if(ps.length){const d=document.createElement('div');d.style.cssText='text-align:center;color:#5B6B62;font-size:13px;margin:4px 0';d.textContent='or with e-mail';hd.appendChild(d)}}catch(e){}}
 ssoInit();
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['wf','Workflow'],['met','Meters'],['ieq','Air &amp; comfort'],['ww','Water &amp; waste'],['nz','Net zero &amp; materials'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+async function logout(){try{await fetch('/logout',{method:'POST',headers:{'Authorization':'Bearer '+(window.tok||'')}})}catch(e){}window.tok=null;window.role=null;document.body.classList.remove('authed');$('pw').value='';$('out').innerHTML=''}
+function gate(){document.querySelectorAll('[data-r]').forEach(e=>e.classList.toggle('hide',!e.dataset.r.split(',').includes(window.role)))}
+new MutationObserver(gate).observe(document.getElementById('out'),{childList:true,subtree:true});
+const NAV=()=>[['Certification',[['dash','Dashboard'],['wf','Workflow'],['cert','Certificates'],['note','Notifications']]],['Building performance',[['port','Portfolio'],['met','Meters'],['ww','Water &amp; waste'],['ieq','Air &amp; comfort'],['nz','Net zero &amp; materials'],['carb','Carbon'],['clim','Climate']]],['Tools',[['calc','Calculators'],['insp','Inspections']]],['Account',[['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[])]];
+function go(t){tab=t;const nv=NAV();$('nav').innerHTML=nv.map(([g,items])=>`<div class=grp>${g}</div>`+items.map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('')).join('');
+ $('crumb').innerHTML=Object.fromEntries(nv.flatMap(x=>x[1]))[t]||'';
  ({dash,calc,insp,clim,carb,port,wf,met,ieq,ww,nz,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
@@ -79,22 +129,22 @@ async function open_(id){const a=await api('/applications/'+id);if(!a)return;con
  ${gp?gp.gaps.filter(g=>g.severity!='info').slice(0,8).map(g=>`<div><small><span class=tag>${esc(g.severity)}</span> ${esc(g.credit)}: ${esc(g.message)}</small></div>`).join(''):''}
  <button onclick="repdl(${a.id},'pdf')">Assessment report PDF</button> <button onclick="repdl(${a.id},'xlsx')">Excel</button></div>`
  +a.credits.map(c=>`<div class=card><b>${esc(c.code)}</b> ${esc(c.name)} ${c.mandatory?'<span class=tag>mandatory</span>':''}<br><small>claimed ${c.claimed}/${c.max} · awarded ${c.awarded??'-'} · ${esc(c.decision)}</small>
- <br><button onclick="claim(${a.id},${c.credit_id})">Claim</button><button onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div>`).join('')
+ <br><button data-r="owner,consultant" onclick="claim(${a.id},${c.credit_id})">Claim</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Accepted',${c.claimed})">Accept</button><button data-r="assessor" onclick="dec(${a.id},${c.credit_id},'Rejected',0)">Reject</button></div>`).join('')
  +`<h4>Observations</h4>`+(obsl.length?obsl.map(o=>`<div class="card ${o.overdue?'high':''}"><b>${esc(o.code)}</b> ${esc(o.issue)} <span class=tag>${esc(o.status)}</span> ${o.due?`<small>due ${esc(o.due)}${o.overdue?' · OVERDUE':''}</small>`:''}<br>
  <button onclick="thread(${o.id},${a.id})">Open thread</button></div>`).join(''):'<div class=card><small>None.</small></div>')
- +`<button onclick="newObs(${a.id})">Raise observation (assessor)</button>`
+ +`<button data-r="assessor" onclick="newObs(${a.id})">Raise observation</button>`
  +`<h4>Evidence</h4>`+evs.map(e=>`<div class="card ${e.status=='Expired'?'high':''}"><b>${esc(e.title)}</b> <span class=tag>${esc(e.status)}</span> <span class=tag>${esc(e.folder)}</span>
  <small>${e.versions} version(s)${e.expires_on?' · expires '+esc(e.expires_on):''}${e.carried_from_id?' · carried over':''}</small><br>
  ${e.has_file?`<button onclick="evfile(${e.id})">View file</button>`:'<small>no file stored</small>'}
- <button onclick="evstat(${a.id},${e.id},'Accepted')">Accept</button><button onclick="evstat(${a.id},${e.id},'Rejected')">Reject</button><button onclick="evstat(${a.id},${e.id},'Clarification required')">Clarify</button></div>`).join('')
+ <button data-r="assessor" onclick="evstat(${a.id},${e.id},'Accepted')">Accept</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Rejected')">Reject</button><button data-r="assessor" onclick="evstat(${a.id},${e.id},'Clarification required')">Clarify</button></div>`).join('')
  +`<div class=card><b>Upload evidence</b><label>Title</label><input id=evt style="width:90%"><label>File (PDF, JPEG, PNG, WebP)</label><input id=evf type=file accept="application/pdf,image/*">
  <label>Folder</label><select id=evd>${FOLDERS.map(f=>`<option>${f}</option>`).join('')}</select><label>Expiry date (optional)</label><input id=eve type=date>
  <label>Supports credits</label>${a.credits.map(c=>`<label><input type=checkbox class=evc value=${c.credit_id}> ${esc(c.code)}</label>`).join('')}
  <label>Revising existing evidence? (id, optional)</label><input id=evr type=number><br><button onclick="evup(${a.id})">Upload</button></div>`
- +['submit','recommend','approve'].map(x=>`<button onclick="act(${a.id},'${x}')">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')
- +`<br><button onclick="reasoned(${a.id},'review/recommend')">Reviewer: pass</button><button onclick="reasoned(${a.id},'review/return')">Reviewer: return</button>`
- +`<button style="background:#b3261e" onclick="reasoned(${a.id},'reject')">Reject</button><button style="background:#777" onclick="reasoned(${a.id},'withdraw')">Withdraw</button>`
- +`<br><button onclick="coiDecl(${a.id},false)">Assessor: declare no conflict</button><button onclick="coiDecl(${a.id},true)">Assessor: declare a conflict</button>`
+ +['submit','recommend','approve'].map(x=>`<button data-r="${x=='submit'?'owner,consultant':x=='recommend'?'assessor':'authority'}" onclick="act(${a.id},'${x}')">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')
+ +`<br><button data-r="reviewer" onclick="reasoned(${a.id},'review/recommend')">Reviewer: pass</button><button data-r="reviewer" onclick="reasoned(${a.id},'review/return')">Reviewer: return</button>`
+ +`<button data-r="authority" style="background:#b3261e" onclick="reasoned(${a.id},'reject')">Reject application</button><button data-r="owner,consultant" style="background:#777" onclick="reasoned(${a.id},'withdraw')">Withdraw</button>`
+ +`<br><button data-r="assessor" onclick="coiDecl(${a.id},false)">Declare no conflict of interest</button><button data-r="assessor" onclick="coiDecl(${a.id},true)">Declare a conflict</button>`
  +(a.status=='Rejected'?`<button onclick="appeal(${a.id})">Appeal this rejection</button>`:'')
  +`<h4>Status history</h4>`+hist.map(h=>`<div><small>${esc(h.from||'-')} → <b>${esc(h.to)}</b> · ${esc(h.by)} · ${esc(h.reason||'')}</small></div>`).join('')}
 async function newObs(a){const issue=prompt('Observation (what must the applicant fix or explain?)');if(!issue)return;const due=prompt('Due date YYYY-MM-DD (optional)')||null;
