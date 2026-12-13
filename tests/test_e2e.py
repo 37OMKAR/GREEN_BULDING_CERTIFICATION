@@ -1012,7 +1012,7 @@ def test_portfolio_dashboard_and_reports(c):
     c.post("/users", json={"email": "pf@x", "role": "owner", "org_id": org2}, headers=a)
     d2 = c.get("/dashboard/portfolio", params={"org_id": 1}, headers=H("pf@x")).json()
     assert d2["totals"]["buildings"] == 0 and d2["buildings"] == []
-    assert c.get("/dashboard/portfolio", headers=H("asr@cb")).status_code == 403
+    assert c.get("/dashboard/portfolio", headers=H("asr@cb")).status_code == 200      # assessors may open the portfolio view
     # authority sees all, and can narrow to an organisation
     all_ = c.get("/dashboard/portfolio", headers=H("auth@cb")).json(); assert all_["totals"]["buildings"] >= d["totals"]["buildings"]
     assert c.get("/dashboard/portfolio", params={"org_id": org2}, headers=H("auth@cb")).json()["totals"]["buildings"] == 0
@@ -2831,3 +2831,11 @@ def test_real_framework_files_load_and_score(c):
     r4 = scoring.score(credits, [x for x in ass if x.credit_id != byc["GRIHA-10-M10.1.2"].id], loaded["GRIHA"][1]["levels"], True)
     assert r4["rating"] is None and not r4["prerequisites_met"]                # one missing mandatory appraisal blocks the star rating
     assert aid and cr["GRIHA-30"]["max_points"] == 5
+
+
+def test_assessor_and_reviewer_can_open_portfolio(c):
+    c.post("/users", json={"email": "rev2@cb", "role": "reviewer", "org_id": 3}, headers=H("admin@platform"))
+    for who in ("asr@cb", "rev2@cb"):
+        h = H(who)
+        assert c.get("/dashboard/portfolio", headers=h).status_code == 200, who
+        assert c.get("/portfolio/map", headers=h).status_code == 200, who

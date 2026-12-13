@@ -1604,7 +1604,7 @@ def create_app(db_url=None):
         if u.role in APPLICANT_SIDE:
             ids = [m.building_id for m in s.query(ProjectMember).filter_by(user_id=u.id)]
             return u.org_id, ids
-        if u.role in ("admin", "authority", "regulator"): return org_id, None             # None = all organisations
+        if u.role in ("admin", "authority", "regulator", "assessor", "reviewer"): return org_id, None             # None = all organisations
         raise HTTPException(403, f"role {u.role} not allowed")
     @app.get("/dashboard/portfolio")
     def dash_portfolio(org_id: int | None = None, u=Depends(user), s=Depends(db)):
