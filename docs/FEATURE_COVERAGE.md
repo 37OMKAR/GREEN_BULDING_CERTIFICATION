@@ -4,31 +4,11 @@ Checked against: the original 18-module blueprint, the PRD (`docs/PRD.md`) requi
 Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of it works, gaps listed. **NOT STARTED**.
 
 ## Honest summary
-- The **core certification path works end to end**: register building, pick framework version, claim credits, attach evidence, assessor review with observations, approval checks, certificate with PDF/QR/expiry/recertification, public verification, audit log.
-- Phase 2 is **partly built** (calculators, carbon, GIS screening, inspections), but as calculation tools. There is no continuous data (meters, sensors, bills).
-- Phase 3 and 4 (IoT, BMS, BIM, AI, digital twin, benchmarking, marketplace, finance) are **not started**.
-- Scoring content is a **sample framework**, not real IGBC/GRIHA/LEED rules (must come from authorised documents).
-
-| Blueprint module | Status |
-|---|---|
-| 01 Organisation and user management | PARTIAL |
-| 02 Building registry and passport | PARTIAL |
-| 03 Project lifecycle | PARTIAL |
-| 04 Certification framework engine | PARTIAL (mostly done) |
-| 05 Sustainability assessment engine | PARTIAL |
-| 06 Document and evidence management | PARTIAL |
-| 07 Energy | PARTIAL (calculators only) |
-| 08 Water | PARTIAL (calculators only) |
-| 09 Carbon and GHG | PARTIAL (mostly done) |
-| 10 Materials and waste | PARTIAL (calculators only) |
-| 11 Indoor environmental quality | PARTIAL (sensor data done; surveys and simulation not started) |
-| 12 GIS and climate intelligence | PARTIAL |
-| 13 Construction monitoring | PARTIAL |
-| 14 Operations and IoT | NOT STARTED |
-| 15 Assessment and certification workflow | PARTIAL (mostly done) |
-| 16 Reporting and analytics | PARTIAL (minimal) |
-| 17 Recommendations and AI assistant | NOT STARTED |
-| 18 Administration, audit, integration | PARTIAL |
+- The **core certification path works end to end** and the platform now also covers the data modules: energy, water, waste, carbon (with target and scenarios), IEQ and comfort surveys, climate risk and adaptation, construction monitoring, map views, recommendations, benchmarking, fees/invoices, green finance readiness, a marketplace directory, an optional AI assistant, PKI signatures, SSO, MFA, row-level security, retention and export.
+- **Still not built**: digital twin, MQTT/BACnet/BIM/ERP adapters, subscriptions and a payment gateway, native/offline mobile app, dedicated tenant portal, SAML/SCIM, document OCR.
+- Scoring content is a **sample framework**, not real IGBC/GRIHA/LEED/ECBC rules (must come from authorised documents supplied by the client).
+- Deployment needs a VPS/Docker host (see `docs/DEPLOY.md`); pre-launch items: SMTP, backups, CA-issued signing certificate, ClamAV/S3 decisions.
+- The per-module tables below are the source of truth; the older one-line status table was removed because it had gone stale.
 
 ## Detail by module
 
