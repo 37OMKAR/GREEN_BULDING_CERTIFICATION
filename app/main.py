@@ -3383,6 +3383,63 @@ def create_app(db_url=None):
         return {"building": b.code, "site_area_m2": round(bnd.area_m2, 1) if bnd else None, "hazards": out,
                 "disclaimer": "Screening only; supplements, and does not replace, engineering assessment and framework criteria."}
 
+    # ---- hazard layers and GIS screening ----
+    import hashlib as _hl
+    class LayerIn(BaseModel):
+        name: str; hazard: str; provider: str; source_url: str | None = None; licence: str | None = None; terms_verified: bool = False; version: str | None = None
+        data_year: int | None = None; resolution: str | None = None; geojson: dict
+    def layer_out(x, features=False):
+        d = {"id": x.id, "name": x.name, "hazard": x.hazard, "provider": x.provider, "source_url": x.source_url, "licence": x.licence, "terms_verified": x.terms_verified, "version": x.version, "data_year": x.data_year,
+             "resolution": x.resolution, "status": x.status, "feature_count": x.feature_count, "holes_ignored": x.holes_ignored, "sha256": x.sha256, "uploaded_by": x.uploaded_by, "approved_by": x.approved_by, "history": x.history or []}
+        if features: d["features"] = x.features
+        return d
+    @app.post("/geo-layers")
+    def mk_layer(i: LayerIn, u=Depends(user), s=Depends(db)):
+        """Admin uploads a hazard layer (GeoJSON polygons with properties.level). It starts as a draft; the platform ships no hazard data."""
+        need(u, "admin")
+        if i.hazard not in HAZARDS: raise HTTPException(422, f"hazard must be one of {sorted(HAZARDS)}")
+        if not i.name.strip() or not i.provider.strip(): raise HTTPException(422, "name and provider are required")
+        try: feats, holes = G.parse_feature_collection(i.geojson, LEVELS)
+        except G.GeoError as e: raise HTTPException(422, str(e))
+        x = GeoLayer(name=i.name.strip(), hazard=i.hazard, provider=i.provider.strip(), source_url=i.source_url, licence=i.licence, terms_verified=i.terms_verified, version=i.version, data_year=i.data_year, resolution=i.resolution,
+                     status="draft", features=feats, feature_count=len(feats), holes_ignored=holes, sha256=_hl.sha256(json.dumps(i.geojson, sort_keys=True).encode()).hexdigest(), uploaded_by=u.email,
+                     history=[{"at": now().isoformat(), "by": u.email, "from": None, "to": "draft", "note": "uploaded"}]); s.add(x); s.flush()
+        log(s, u.email, "geolayer.create", f"layer:{x.id}", {"hazard": i.hazard, "features": len(feats)}); s.commit(); return layer_out(x)
+    class LayerDecision(BaseModel): status: str; note: str = ""
+    @app.put("/geo-layers/{lid}/status")
+    def layer_status(lid: int, i: LayerDecision, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); x = s.get(GeoLayer, lid)
+        if not x: raise HTTPException(404)
+        if i.status not in ("approved", "retired"): raise HTTPException(422, "status must be approved or retired")
+        if i.status == "approved":
+            if not (x.source_url or "").lower().startswith("https://"): raise HTTPException(422, "approval needs an https source URL")
+            if not (x.licence or "").strip(): raise HTTPException(422, "approval needs the licence the data is published under")
+            if not x.terms_verified: raise HTTPException(422, "approval needs terms_verified: confirm the licence permits this use")
+            if not x.data_year: raise HTTPException(422, "approval needs the data year")
+            x.approved_by = u.email
+        elif not i.note.strip(): raise HTTPException(422, "retiring a layer needs a reason in the note")
+        x.history = (x.history or []) + [{"at": now().isoformat(), "by": u.email, "from": x.status, "to": i.status, "note": i.note[:300]}]; x.status = i.status
+        log(s, u.email, "geolayer.status", f"layer:{lid}", {"status": i.status}); s.commit(); return layer_out(x)
+    @app.get("/geo-layers")
+    def list_layers(u=Depends(user), s=Depends(db)): return [layer_out(x) for x in s.query(GeoLayer).order_by(GeoLayer.id)]
+    @app.get("/buildings/{bid}/hazard-screen")
+    def hazard_screen(bid: int, u=Depends(user), s=Depends(db)):
+        """Screen the building's coordinates and site boundary against every APPROVED hazard layer. Hazards with no layer are reported as 'no data', never as low. Results are screening only and are not written to the climate profile."""
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b); bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first(); layers = s.query(GeoLayer).filter_by(status="approved").order_by(GeoLayer.id).all(); out = {}
+        for h in sorted(HAZARDS):
+            ls = [l for l in layers if l.hazard == h]
+            if not ls: out[h] = {"status": "no data", "note": "no approved layer for this hazard; this is NOT a low-risk result"}; continue
+            res = []
+            for l in ls:
+                r = G.screen_site(bnd.ring if bnd else None, b.lon, b.lat, l.features, LEVELS)
+                res.append({"layer_id": l.id, "layer": l.name, "provider": l.provider, "licence": l.licence, "data_year": l.data_year, "resolution": l.resolution, "version": l.version, **r,
+                            "outside_layer": r["highest_level"] is None})
+            lv = [r["highest_level"] for r in res if r["highest_level"]]
+            out[h] = {"status": "screened", "highest_level": max(lv, key=LEVELS.index) if lv else None, "layers": res,
+                      "note": "layers are shown separately; a point outside every polygon of a layer means the layer records no hazard there, which is only as good as that layer's coverage"}
+        return {"building": b.code, "site_boundary": bool(bnd), "hazards": out, "disclaimer": "Screening only; it does not replace a site-specific assessment. Confirm any result before recording it in the climate profile."}
     # ---- attachments (photos / PDFs) ----
     from . import storage as ST
     class AttIn(BaseModel): building_id: int; entity: str; filename: str; content_base64: str

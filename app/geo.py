@@ -7,7 +7,8 @@ def parse_ring(coords):
     """coords: [[lon, lat], ...] closed or open. Returns closed ring."""
     if not isinstance(coords, list) or len(coords) < 3: raise GeoError("polygon needs at least 3 points")
     for p in coords:
-        if len(p) != 2 or not (-180 <= p[0] <= 180) or not (-90 <= p[1] <= 90): raise GeoError(f"invalid coordinate {p} (expected [lon, lat])")
+        if not isinstance(p, (list, tuple)) or len(p) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v for v in p): raise GeoError(f"invalid coordinate {p} (expected [lon, lat] numbers)")
+        if not (-180 <= p[0] <= 180) or not (-90 <= p[1] <= 90): raise GeoError(f"invalid coordinate {p} (expected [lon, lat])")
     ring = [list(map(float, p)) for p in coords]
     if ring[0] != ring[-1]: ring.append(ring[0])
     if len(ring) < 4: raise GeoError("polygon needs at least 3 distinct points")

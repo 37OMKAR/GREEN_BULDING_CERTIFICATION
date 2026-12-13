@@ -3127,3 +3127,40 @@ def test_materials_waste_netzero_data_quality(c):
     assert d["waste"]["strict_diversion_pct"] == 60.0 and d["carbon"]["data_quality"]["stale"] is False and d["carbon"]["data_quality"]["factor_issues"] == [] and "self-declared" in d["carbon"]["offsets_note"]
     c.put(f"/emission-factors/{ef}/status", json={"status": "retired", "note": "superseded by publisher"}, headers=a)
     d = c.get(f"/buildings/{bid}/net-zero", headers=o).json()["dimensions"]; assert any("now retired" in x for x in d["carbon"]["data_quality"]["factor_issues"])   # the historical result is kept, the change is surfaced
+
+
+def test_hazard_layers_provenance_and_screening(c):
+    a = H("admin@platform"); o = H("own@abc"); b, aid, cr = setup_app(c); bid = b["id"]
+    bb = c.get(f"/buildings/{bid}/map", headers=o).json()["building"]; lat, lon = bb["lat"], bb["lon"]
+    sq = lambda d: [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]]
+    gj = lambda lvl, d: {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"level": lvl, "name": "zone"}, "geometry": {"type": "Polygon", "coordinates": [sq(d)]}}]}
+    body = dict(name="Test flood zones", hazard="flood", provider="Fixture provider (test data, not a real dataset)", geojson=gj("high", 0.01))
+    assert c.post("/geo-layers", json=body, headers=o).status_code == 403
+    assert c.post("/geo-layers", json={**body, "hazard": "bogus"}, headers=a).status_code == 422
+    assert c.post("/geo-layers", json={**body, "geojson": gj("extreme", 0.01)}, headers=a).status_code == 422
+    assert c.post("/geo-layers", json={**body, "geojson": {"type": "FeatureCollection", "features": []}}, headers=a).status_code == 422
+    bad = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"level": "high"}, "geometry": {"type": "Polygon", "coordinates": [[[None, 1], [2, 2], [3, 1], [None, 1]]]}}]}
+    assert c.post("/geo-layers", json={**body, "geojson": bad}, headers=a).status_code == 422                  # non-numeric coordinates are rejected, not a server error
+    L = c.post("/geo-layers", json=body, headers=a).json(); assert L["status"] == "draft" and L["sha256"] and L["feature_count"] == 1
+    st = lambda lid, s, **k: c.put(f"/geo-layers/{lid}/status", json={"status": s, **k}, headers=a)
+    assert st(L["id"], "approved").status_code == 422                                                           # no URL / licence / terms
+    c.delete  # (no delete endpoint: layers are retired, not deleted)
+    ok = c.post("/geo-layers", json={**body, "name": "Approved flood", "source_url": "https://example.org/flood", "licence": "Fixture licence", "terms_verified": True, "data_year": 2024}, headers=a).json()
+    assert st(ok["id"], "approved").status_code == 200
+    # a draft layer does not screen; hazards without an approved layer are "no data", never low
+    h = c.get(f"/buildings/{bid}/hazard-screen", headers=o).json()["hazards"]
+    assert h["flood"]["status"] == "screened" and h["flood"]["highest_level"] == "high" and h["flood"]["layers"][0]["point_level"] == "high"
+    assert h["heat"]["status"] == "no data" and "NOT a low-risk" in h["heat"]["note"]
+    assert len(h["flood"]["layers"]) == 1                                                                       # the draft layer is not used
+    # a site boundary adds the footprint share
+    d = 0.0005; ring = sq(d)
+    assert c.post(f"/buildings/{bid}/boundary", json={"ring": ring}, headers=o).status_code == 200
+    h = c.get(f"/buildings/{bid}/hazard-screen", headers=o).json()["hazards"]["flood"]["layers"][0]; assert h["share_by_level"]["high"] == 1.0 and h["covered_share"] == 1.0
+    # a layer elsewhere: building is outside every polygon of that layer
+    far = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"level": "very_high"}, "geometry": {"type": "Polygon", "coordinates": [[[lon + 1, lat + 1], [lon + 1.1, lat + 1], [lon + 1.1, lat + 1.1], [lon + 1, lat + 1]]]}}]}
+    F = c.post("/geo-layers", json={**body, "name": "Elsewhere", "hazard": "heat", "geojson": far, "source_url": "https://example.org/heat", "licence": "Fixture licence", "terms_verified": True, "data_year": 2023}, headers=a).json()
+    assert st(F["id"], "approved").status_code == 200
+    r = c.get(f"/buildings/{bid}/hazard-screen", headers=o).json()["hazards"]["heat"]; assert r["status"] == "screened" and r["highest_level"] is None and r["layers"][0]["outside_layer"] is True
+    assert st(ok["id"], "retired").status_code == 422 and st(ok["id"], "retired", note="superseded by newer release").status_code == 200
+    assert c.get(f"/buildings/{bid}/hazard-screen", headers=o).json()["hazards"]["flood"]["status"] == "no data"      # retired layers no longer screen
+    assert [x["status"] for x in c.get("/geo-layers", headers=o).json()].count("retired") == 1 and c.get(f"/buildings/{bid}/hazard-screen", headers=H("pf@x")).status_code in (401, 403, 404)

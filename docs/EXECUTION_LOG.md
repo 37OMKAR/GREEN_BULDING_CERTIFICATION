@@ -43,3 +43,9 @@
 - Net-zero dimensions now carry data quality: age and staleness of the operational-carbon calculation (>400 days), emission factors since retired/removed, a statement that offsets are self-declared, and strict waste diversion. The net-zero status rules themselves are unchanged.
 - Bug found by the full suite and fixed: my new `PF` alias in `create_app` shadowed the portfolio module (4 portfolio tests failed on PostgreSQL); renamed to `PERF`. Lesson: targeted runs miss closure-name collisions.
 - Still open: offsets are not verified against a registry; no material-level benchmark/target for embodied intensity; EPD data is entered manually (no registry lookup); no weather normalisation.
+
+## Phase 5 (started): hazard layers and GIS screening
+- Migration 0043 `geo_layers` (RLS: readable by signed-in roles, written by admin), endpoints `POST /geo-layers`, `PUT /geo-layers/{id}/status`, `GET /geo-layers`, `GET /buildings/{id}/hazard-screen`; geometry helpers in `app/geo.py`.
+- Bug found while testing in the browser: non-numeric coordinates in uploaded GeoJSON caused a 500 (`parse_ring` compared None to numbers). Fixed to a 422 with a test.
+- Browser test `tests/ui/hazard_layers.js` (upload draft, approve, screen, no-data for hazards without a layer, retire). Test `test_hazard_layers_provenance_and_screening`.
+- Full suites on the previous commit bb7e386: PostgreSQL 130 passed; SQLite 128 passed, 2 skipped.

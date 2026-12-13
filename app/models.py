@@ -159,6 +159,15 @@ class Baseline(Base):
     kind = Column(String); value = Column(Float); unit = Column(String); period = Column(String, nullable=True)   # period e.g. "2023" or "2023-04..2024-03"
     basis = Column(String, default="measured"); note = Column(Text, nullable=True); set_by = Column(String); created = Column(DateTime, default=now)
 
+class GeoLayer(Base):
+    """A hazard layer (polygons with a level) from a named source. Only approved layers feed hazard screening."""
+    __tablename__ = "geo_layers"
+    id = Column(Integer, primary_key=True); name = Column(String); hazard = Column(String, index=True); provider = Column(String); source_url = Column(String, nullable=True)
+    licence = Column(String, nullable=True); terms_verified = Column(Boolean, default=False, nullable=False, server_default="0"); version = Column(String, nullable=True)
+    data_year = Column(Integer, nullable=True); resolution = Column(String, nullable=True); status = Column(String, default="draft")   # draft | approved | retired
+    features = Column(JSON); feature_count = Column(Integer, default=0); holes_ignored = Column(Integer, default=0); sha256 = Column(String)
+    uploaded_by = Column(String); approved_by = Column(String, nullable=True); created = Column(DateTime, default=now); history = Column(JSON, nullable=True)
+
 class Observation(Base):
     __tablename__ = "observations"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
