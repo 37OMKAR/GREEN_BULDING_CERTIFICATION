@@ -307,6 +307,20 @@ class CertStatusHistory(Base):  # append-only record of every certificate status
     id = Column(Integer, primary_key=True); certificate_number = Column(String, index=True)
     from_status = Column(String); to_status = Column(String); reason = Column(Text); by = Column(String); at = Column(DateTime, default=now)
 
+class Appeal(Base):
+    __tablename__ = "appeals"
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"), index=True)
+    filed_by = Column(String); reason = Column(Text); filed_at = Column(DateTime, default=now)
+    status = Column(String, default="Open")   # Open | Upheld (rejection stands) | Reassessment granted
+    original_assessor_id = Column(Integer, nullable=True)   # may not reassess
+    decided_by = Column(String, nullable=True); decision_note = Column(Text, nullable=True); decided_at = Column(DateTime, nullable=True)
+
+class CoiDeclaration(Base):   # an assessor's conflict-of-interest declaration for one application
+    __tablename__ = "coi_declarations"
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id")); conflict = Column(Boolean, default=False); note = Column(Text, nullable=True); at = Column(DateTime, default=now)
+    __table_args__ = (UniqueConstraint("application_id", "user_id", name="uq_coi_application_user"),)
+
 class AppStatusHistory(Base):
     __tablename__ = "app_status_history"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"), index=True)

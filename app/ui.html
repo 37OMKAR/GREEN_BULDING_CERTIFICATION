@@ -26,8 +26,8 @@ async function login(){const r=await fetch('/login',{method:'POST',headers:{'Con
   const r2=await fetch('/login/mfa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mfa_token:j.mfa_token,code})});
   const j2=await r2.json();if(!r2.ok)return alert('Code rejected');window.tok=j2.token;window.role=j2.role;return go('dash')}
  window.tok=j.token;window.role=j.role;if(j.mfa_setup_required){alert('Your role requires two-factor authentication. Set it up now.');return go('sec')}go('dash')}
-function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['met','Meters'],['ieq','Air &amp; comfort'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
- ({dash,calc,insp,clim,carb,port,met,ieq,cert,note,sec,adm})[t]()}
+function go(t){tab=t;$('nav').innerHTML=[['dash','Dashboard'],['calc','Calculators'],['insp','Inspections'],['clim','Climate'],['carb','Carbon'],['port','Portfolio'],['wf','Workflow'],['met','Meters'],['ieq','Air &amp; comfort'],['cert','Certificates'],['note','Notifications'],['sec','Security']].concat(window.role=='admin'?[['adm','Admin']]:[]).map(([k,l])=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+ ({dash,calc,insp,clim,carb,port,wf,met,ieq,cert,note,sec,adm})[t]()}
 async function buildingPicker(){const bs=await api('/buildings')||[];if(!bs.length)return '<div class=card>No buildings yet. Register one on the Dashboard.</div>';
  if(!bid||!bs.find(b=>b.id==bid))bid=bs[0].id;
  return `<div class=card><label>Building</label><select onchange="bid=this.value;go(tab)">${bs.map(b=>`<option value="${b.id}" ${b.id==bid?'selected':''}>${esc(b.code)} ${esc(b.name)}</option>`).join('')}</select></div>`}
@@ -80,6 +80,8 @@ async function open_(id){const a=await api('/applications/'+id);if(!a)return;con
  +['submit','recommend','approve'].map(x=>`<button onclick="act(${a.id},'${x}')">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')
  +`<br><button onclick="reasoned(${a.id},'review/recommend')">Reviewer: pass</button><button onclick="reasoned(${a.id},'review/return')">Reviewer: return</button>`
  +`<button style="background:#b3261e" onclick="reasoned(${a.id},'reject')">Reject</button><button style="background:#777" onclick="reasoned(${a.id},'withdraw')">Withdraw</button>`
+ +`<br><button onclick="coiDecl(${a.id},false)">Assessor: declare no conflict</button><button onclick="coiDecl(${a.id},true)">Assessor: declare a conflict</button>`
+ +(a.status=='Rejected'?`<button onclick="appeal(${a.id})">Appeal this rejection</button>`:'')
  +`<h4>Status history</h4>`+hist.map(h=>`<div><small>${esc(h.from||'-')} → <b>${esc(h.to)}</b> · ${esc(h.by)} · ${esc(h.reason||'')}</small></div>`).join('')}
 async function newObs(a){const issue=prompt('Observation (what must the applicant fix or explain?)');if(!issue)return;const due=prompt('Due date YYYY-MM-DD (optional)')||null;
  const r=await api(`/applications/${a}/observations`,'POST',{issue,due});if(r){alert(r.code+' raised');open_(a)}}
@@ -91,6 +93,14 @@ async function thread(o,a){const t=await api('/observations/'+o);if(!t)return;
 async function postMsg(o,a){const r=await api(`/observations/${o}/messages`,'POST',{body:$('tm').value});if(r)thread(o,a)}
 async function obsact(o,a,what){let body;if(what=='reopen'){const reason=prompt('Reason (required)');if(!reason)return;body={reason}}
  const r=await api(`/observations/${o}/${what}`,'POST',body);if(r)thread(o,a)}
+async function coiDecl(a,conflict){let note='';if(conflict){note=prompt('Describe the conflict of interest (at least 10 characters). You will be removed from this application.');if(!note)return}
+ const r=await api(`/applications/${a}/conflict-declaration`,'POST',{conflict,note});if(r){alert(r.declared);open_(a)}}
+async function appeal(a){const reason=prompt('Grounds for appeal (at least 20 characters)');if(!reason)return;const r=await api(`/applications/${a}/appeal`,'POST',{reason});if(r){alert('Appeal filed');open_(a)}}
+async function wf(){const [sl,ap]=await Promise.all([api('/sla'),['authority','admin'].includes(window.role)?api('/appeals'):[]]);if(!sl)return;
+ $('out').innerHTML=`<h3>Waiting too long</h3>`+(sl.filter(x=>x.overdue).map(x=>`<div class="card high" onclick="open_(${x.application_id})" style="cursor:pointer"><b>#${x.application_id}</b> ${esc(x.status)} · waiting on ${esc(x.waiting_on)} · ${x.days_in_status} days (target ${x.sla_days}, ${x.days_overdue} over)</div>`).join('')||'<div class=card>Nothing overdue.</div>')
+ +`<h3>All open work</h3>`+sl.map(x=>`<div class=card onclick="open_(${x.application_id})" style="cursor:pointer"><b>#${x.application_id}</b> ${esc(x.status)} <small>· ${esc(x.waiting_on)} · day ${x.days_in_status} of ${x.sla_days} · due ${esc(x.due)}</small></div>`).join('')
+ +((ap||[]).length?`<h3>Appeals to decide</h3>`+ap.map(x=>`<div class=card><b>Application #${x.application_id}</b> filed by ${esc(x.filed_by)}<br><small>${esc(x.reason)}</small><br><button onclick="decAppeal(${x.id},'uphold')">Uphold rejection</button> <button onclick="decAppeal(${x.id},'reassess')">Grant reassessment</button></div>`).join(''):'')}
+async function decAppeal(id,outcome){const note=prompt('Reasons for your decision (at least 10 characters)');if(!note)return;if(await api(`/appeals/${id}/decide`,'POST',{outcome,note}))wf()}
 async function reasoned(a,what){const reason=prompt('Reason (required, at least 5 characters)');if(!reason)return;
  const r=await api(`/applications/${a}/${what}`,'POST',{reason});if(r)open_(a)}
 const FOLDERS=['Registration','Site','Architecture','Energy','Water','Materials','Waste','Indoor Environment','Climate','Construction','Certification','Other'];

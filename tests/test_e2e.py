@@ -1,5 +1,6 @@
 import json, os, pathlib, pytest
 os.environ["ALLOW_DEV_HEADER"] = "1"
+os.environ["REQUIRE_COI_DECLARATION"] = "0"   # most tests do not exercise the conflict-of-interest declaration; its own test turns it on
 import tempfile; os.environ["UPLOAD_DIR"] = tempfile.mkdtemp()
 from fastapi.testclient import TestClient
 from app.main import create_app
@@ -79,8 +80,8 @@ def test_full_lifecycle(c):
     c.post(f"/observations/{ob['id']}/close", headers=asr)
     c.post(f"/applications/{aid}/resubmit", headers=o)
     # approval blocked before decisions
-    c.post(f"/applications/{aid}/recommend", headers=asr)
-    assert c.post(f"/applications/{aid}/approve", headers=au).status_code == 422
+    assert c.post(f"/applications/{aid}/recommend", headers=asr).status_code == 409        # claimed credits without decisions
+    assert c.post(f"/applications/{aid}/approve", headers=au).status_code == 409
     c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
 
 def test_approval_and_verification(c):
@@ -1366,3 +1367,99 @@ def test_tou_cost_in_operations_report(c):
     assert "electricity" not in rp["cost"]
     assert c.post(f"/meters/{mid}/interval", json={"minutes": 15}, headers=o).status_code == 200 and c.post(f"/meters/{mid}/interval", json={"minutes": 7}, headers=o).status_code == 422
     assert c.post(f"/meters/{mid}/interval", json={"minutes": 15}, headers=H("asr@cb")).status_code == 403
+
+
+def test_appeal_and_reassessment(c):
+    a = H("admin@platform"); o = H("own@abc"); au = H("auth@cb")
+    cert_org = [x for x in c.get("/orgs", headers=a).json() if x["name"] == "Cert Body"][0]["id"]
+    c.post("/users", json={"email": "auth2@cb", "role": "authority", "org_id": cert_org}, headers=a); au2 = H("auth2@cb")
+    c.post("/users", json={"email": "asr2@cb", "role": "assessor", "org_id": cert_org}, headers=a)
+    b, aid, cr = to_ready(c, "appeal")
+    reason = "Energy model not credible for this building"
+    assert c.post(f"/applications/{aid}/appeal", json={"reason": "x" * 25}, headers=o).status_code == 409          # not rejected yet
+    assert c.post(f"/applications/{aid}/reject", json={"reason": reason}, headers=au).json()["status"] == "Rejected"
+    assert c.post(f"/applications/{aid}/appeal", json={"reason": "too short"}, headers=o).status_code == 422
+    assert c.post(f"/applications/{aid}/appeal", json={"reason": "The model followed the approved method and was independently checked."}, headers=H("asr@cb")).status_code == 403
+    ap = c.post(f"/applications/{aid}/appeal", json={"reason": "The model followed the approved method and was independently checked."}, headers=o).json()
+    assert ap["status"] == "Appealed" and len(c.get("/appeals", headers=au).json()) >= 1
+    assert c.post(f"/applications/{aid}/appeal", json={"reason": "The model followed the approved method and was independently checked."}, headers=o).status_code == 409
+    assert any(n["kind"] == "appeal_filed" for n in c.get("/notifications", headers=au2).json())
+    # the person who rejected cannot decide the appeal; input is validated
+    assert c.post(f"/appeals/{ap['id']}/decide", json={"outcome": "reassess", "note": "Fair point, reassess."}, headers=au).status_code == 409
+    assert c.post(f"/appeals/{ap['id']}/decide", json={"outcome": "maybe", "note": "Fair point, reassess."}, headers=au2).status_code == 422
+    assert c.post(f"/appeals/{ap['id']}/decide", json={"outcome": "reassess", "note": "short"}, headers=au2).status_code == 422
+    assert c.post(f"/appeals/{ap['id']}/decide", json={"outcome": "reassess", "note": "Fair point, reassess."}, headers=o).status_code == 403
+    r = c.post(f"/appeals/{ap['id']}/decide", json={"outcome": "reassess", "note": "Fair point, reassess."}, headers=au2).json(); assert r["status"] == "Reassessment granted"
+    d = c.get(f"/applications/{aid}", headers=o).json(); assert d["status"] == "Submitted"
+    assert any(n["kind"] == "appeal_granted" for n in c.get("/notifications", headers=o).json())
+    # the original assessor may not take it again; another one may, and decisions start from scratch
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au).status_code == 409
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr2@cb"}, headers=au).status_code == 200
+    assert c.post(f"/applications/{aid}/recommend", headers=H("asr2@cb")).status_code == 409                    # decisions were reset: nothing decided yet
+    assert [x["status"] for x in c.get(f"/applications/{aid}/appeals", headers=o).json()] == ["Reassessment granted"]
+    # a second appeal on a rejected application is refused; an upheld appeal restores the rejection
+    b2, aid2, _ = to_ready(c, "appeal2"); c.post(f"/applications/{aid2}/reject", json={"reason": reason}, headers=au)
+    ap2 = c.post(f"/applications/{aid2}/appeal", json={"reason": "The model followed the approved method and was independently checked."}, headers=o).json()
+    assert c.post(f"/appeals/{ap2['id']}/decide", json={"outcome": "uphold", "note": "Original decision was sound."}, headers=au2).json()["status"] == "Upheld"
+    assert c.get(f"/applications/{aid2}", headers=o).json()["status"] == "Rejected"
+    assert c.post(f"/applications/{aid2}/appeal", json={"reason": "Trying again with a different argument entirely."}, headers=o).status_code == 409
+    assert c.post(f"/appeals/{ap2['id']}/decide", json={"outcome": "uphold", "note": "Original decision was sound."}, headers=au2).status_code == 409
+    # tenancy
+    org2 = c.post("/orgs", json={"name": "Appeal Rival"}, headers=a).json()["id"]; c.post("/users", json={"email": "apr@x", "role": "owner", "org_id": org2}, headers=a)
+    assert c.get(f"/applications/{aid2}/appeals", headers=H("apr@x")).status_code == 404
+
+def test_conflict_declaration(c, monkeypatch):
+    monkeypatch.setenv("REQUIRE_COI_DECLARATION", "1")
+    a = H("admin@platform"); au = H("auth@cb"); asr = H("asr@cb"); o = H("own@abc")
+    cert_org = [x for x in c.get("/orgs", headers=a).json() if x["name"] == "Cert Body"][0]["id"]
+    c.post("/users", json={"email": "asr3@cb", "role": "assessor", "org_id": cert_org}, headers=a)
+    b = c.post("/buildings", json=dict(name="COI Tower", category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()
+    aid = c.post("/applications", json={"building_id": b["id"], "version_id": c.vid}, headers=o).json()["id"]
+    cr = {x["code"]: x for x in c.get(f"/framework-versions/{c.vid}", headers=o).json()["credits"]}
+    for k, p in (("EN-001", 20), ("WA-001", 12)): c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=o)
+    ids = [cr[k]["id"] for k in ("SITE-P1", "EN-P1", "EN-001", "WA-001")]
+    c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content_base64=PDF("coi"), credit_ids=ids), headers=o)
+    c.post(f"/applications/{aid}/submit", headers=o); c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au)
+    dec = dict(credit_id=cr["EN-001"]["id"], decision="Accepted", awarded_points=20)
+    assert c.post(f"/applications/{aid}/decisions", json=dec, headers=asr).status_code == 409                       # no declaration yet
+    assert c.post(f"/applications/{aid}/observations", json={"issue": "x"}, headers=asr).status_code == 409
+    assert c.post(f"/applications/{aid}/conflict-declaration", json={"conflict": True, "note": "short"}, headers=asr).status_code == 422
+    assert c.post(f"/applications/{aid}/conflict-declaration", json={"conflict": False}, headers=H("asr3@cb")).status_code == 404   # not their application
+    assert c.post(f"/applications/{aid}/conflict-declaration", json={"conflict": False}, headers=asr).json()["declared"] == "no conflict"
+    assert c.post(f"/applications/{aid}/decisions", json=dec, headers=asr).status_code == 200
+    # a conflict discovered later: the assessor steps aside, the application goes back, and they cannot be re-assigned
+    r = c.post(f"/applications/{aid}/conflict-declaration", json={"conflict": True, "note": "Previously advised the owner on this design"}, headers=asr).json()
+    assert "returned" in r["declared"] and c.get(f"/applications/{aid}", headers=o).json()["status"] == "Submitted"
+    assert any(n["kind"] == "assessor_conflict" for n in c.get("/notifications", headers=au).json())
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=au).status_code == 409
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr3@cb"}, headers=au).status_code == 200
+    assert c.post(f"/applications/{aid}/decisions", json=dec, headers=H("asr3@cb")).status_code == 409             # the new assessor must declare too
+
+def test_sla_timers(c):
+    import json as _json
+    a = H("admin@platform"); au = H("auth@cb"); o = H("own@abc")
+    b, aid, cr = to_ready(c, "sla")
+    rows = c.get("/sla", headers=au).json(); r = [x for x in rows if x["application_id"] == aid][0]
+    assert r["status"] == "Ready for approval" and r["waiting_on"] == "authority" and r["days_in_status"] == 0 and not r["overdue"] and r["sla_days"] == 7
+    assert [x for x in c.get("/sla", headers=o).json() if x["application_id"] == aid]
+    assert c.get("/sla", params={"overdue_only": True}, headers=au).json() == [] or all(x["overdue"] for x in c.get("/sla", params={"overdue_only": True}, headers=au).json())
+    assert c.post("/admin/run-sla", headers=au).status_code == 403
+    assert c.post("/admin/run-sla", headers=a).json()["notified"] == 0
+    # make everything overdue by shrinking the target to zero days: needs a day to pass, so move the clock instead
+    real = _dt.datetime
+    class Later(real):
+        @classmethod
+        def now(cls, tz=None): return real.now(tz) + _dt.timedelta(days=10)
+    import app.main
+    monkeypatch_target = app.main.dt
+    class DT:
+        def __getattr__(self, k): return getattr(_dt, k)
+        datetime = Later
+    app.main.dt = DT()
+    try:
+        late = [x for x in c.get("/sla", headers=au).json() if x["application_id"] == aid][0]
+        assert late["overdue"] and late["days_overdue"] == 3 and late["days_in_status"] == 10
+        n = c.post("/admin/run-sla", headers=a).json()["notified"]; assert n >= 1
+        assert c.post("/admin/run-sla", headers=a).json()["notified"] == 0                      # once per status entry
+        assert any(x["kind"] == "sla_overdue" for x in c.get("/notifications", headers=au).json())
+    finally: app.main.dt = monkeypatch_target

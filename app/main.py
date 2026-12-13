@@ -325,7 +325,7 @@ def create_app(db_url=None):
         if not b: raise HTTPException(404)
         own(s, u, b); return b
     LOCKED_FIELDS = {"built_up_area", "category", "floors", "lat", "lon", "plot_area"}
-    ACTIVE_APP = ("Submitted", "Under review", "Clarification requested", "Technical review", "Ready for approval")
+    ACTIVE_APP = ("Submitted", "Under review", "Clarification requested", "Technical review", "Ready for approval", "Appealed")
     @app.patch("/buildings/{bid}")
     def edit_b(bid: int, changes: dict, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); b = get_b(s, u, bid)
@@ -601,15 +601,43 @@ def create_app(db_url=None):
         if not asr: raise HTTPException(404, "assessor")
         applicant = s.get(User, a.applicant_id)
         if asr.org_id == applicant.org_id: raise HTTPException(409, "conflict of interest: same organisation")
+        if s.query(CoiDeclaration).filter_by(application_id=aid, user_id=asr.id, conflict=True).first(): raise HTTPException(409, "this assessor declared a conflict of interest on this application")
+        if s.query(Appeal).filter_by(application_id=aid, original_assessor_id=asr.id, status="Reassessment granted").first(): raise HTTPException(409, "the original assessor cannot reassess after a successful appeal")
         a.assessor_id = asr.id
         if a.status == "Submitted": move_app(s, a, "Under review", "assigned", u)
         log(s, u.email, "application.assign", f"app:{aid}"); notify(s, asr.id, "assigned", f"Application #{aid} has been assigned to you.", f"app:{aid}", f"assign:{aid}:{asr.id}"); s.commit(); return {"ok": True}
     def mine(u, a):
         if a.assessor_id != u.id: raise HTTPException(403, "not the assigned assessor")
+    def authorities(s):
+        """Ids of authority users. Applicants cannot see other organisations' users under row-level security, so look them up as the system, then restore the caller's context."""
+        prev = dict(s.info.get("ctx") or {})
+        set_ctx(s, "system")
+        try: return [x.id for x in s.query(User).filter_by(role="authority")]
+        finally: set_ctx(s, prev.get("role") or "", prev.get("org_id"), prev.get("uid"))
+    def declared(s, a, u):
+        """Assessment work needs a recorded 'no conflict of interest' declaration (switch off with REQUIRE_COI_DECLARATION=0)."""
+        if os.environ.get("REQUIRE_COI_DECLARATION", "1") == "0": return
+        d = s.query(CoiDeclaration).filter_by(application_id=a.id, user_id=u.id).first()
+        if not d or d.conflict: raise HTTPException(409, "declare that you have no conflict of interest first: POST /applications/{id}/conflict-declaration")
+    class CoiIn(BaseModel): conflict: bool; note: str = ""
+    @app.post("/applications/{aid}/conflict-declaration")
+    def coi(aid: int, i: CoiIn, u=Depends(user), s=Depends(db)):
+        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a)
+        if a.status not in ("Under review", "Clarification requested"): raise HTTPException(409, f"cannot declare while application is {a.status}")
+        if i.conflict and len(i.note.strip()) < 10: raise HTTPException(422, "describe the conflict (at least 10 characters)")
+        d = s.query(CoiDeclaration).filter_by(application_id=aid, user_id=u.id).first()
+        if d and not d.conflict and not i.conflict: return {"declared": "no conflict", "already": True}
+        d = d or CoiDeclaration(application_id=aid, user_id=u.id); d.conflict, d.note, d.at = i.conflict, i.note.strip() or None, now(); s.add(d)
+        if i.conflict:      # step aside: back to the authority for reassignment
+            a.assessor_id = None
+            if a.status != "Submitted": move_app(s, a, "Submitted", f"assessor declared a conflict of interest: {i.note.strip()}", u)
+            for x in authorities(s): notify(s, x, "assessor_conflict", f"Assessor {u.email} declared a conflict of interest on application #{aid}; it needs a new assessor.", f"app:{aid}", f"coi:{aid}:{u.id}:{x}")
+        log(s, u.email, "coi.declare", f"app:{aid}", {"conflict": i.conflict, "note": i.note}); s.commit()
+        return {"declared": "conflict, application returned to the authority" if i.conflict else "no conflict"}
     class DecIn(BaseModel): credit_id: int; decision: str; awarded_points: float = 0; comment: str = ""
     @app.post("/applications/{aid}/decisions")
     def decide(aid: int, d: DecIn, u=Depends(user), s=Depends(db)):
-        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a)
+        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a); declared(s, a, u)
         if a.status != "Under review": raise HTTPException(409, a.status)
         if d.decision not in ("Accepted", "Rejected", "Ineligible"): raise HTTPException(422)
         x = next((x for x in a.assessments if x.credit_id == d.credit_id), None); cr = s.get(Credit, d.credit_id)
@@ -629,7 +657,7 @@ def create_app(db_url=None):
         s.add(ObservationMessage(observation_id=o.id, author=u.email, author_role=u.role, body=body, kind=kind))
     @app.post("/applications/{aid}/observations")
     def obs(aid: int, o: ObsIn, u=Depends(user), s=Depends(db)):
-        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a)
+        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a); declared(s, a, u)
         if a.status != "Under review": raise HTTPException(409, f"observations can only be raised while under review (now {a.status})")
         if not o.issue.strip(): raise HTTPException(422, "issue text is required")
         if o.due:
@@ -723,10 +751,12 @@ def create_app(db_url=None):
         move_app(s, a, "Under review", "resubmitted", u); log(s, u.email, "application.resubmit", f"app:{aid}"); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/recommend")
     def recommend(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a)
+        need(u, "assessor"); a = get_app(s, aid, u); mine(u, a); declared(s, a, u)
         if a.status != "Under review": raise HTTPException(409, f"can only recommend while under review (now {a.status})")
         if s.query(Observation).filter(Observation.application_id == aid, Observation.status.in_(("Open", "Reopened", "Responded"))).count():
             raise HTTPException(409, "close all observations before recommending")
+        undecided = [x for x in a.assessments if x.decision == "Pending" and (x.claimed_points or 0) > 0]
+        if undecided: raise HTTPException(409, f"{len(undecided)} claimed credit(s) still have no decision")
         if s.get(FrameworkVersion, a.version_id).requires_technical_review:
             if not a.reviewer_id: raise HTTPException(409, "this framework requires technical review: assign a reviewer first")
             move_app(s, a, "Technical review", "recommended to technical review", u)
@@ -854,6 +884,80 @@ def create_app(db_url=None):
                 s.add(Notification(user_id=user_id, kind=kind, message=message, ref=ref, dedupe=dedupe)); s.flush()
             return True
         except IntegrityError: return False
+    # ---- appeals and reassessment (WFL-008) ----
+    APPEAL_DAYS = int(os.environ.get("APPEAL_WINDOW_DAYS", "30"))
+    class AppealIn(BaseModel): reason: str
+    class AppealDecisionIn(BaseModel): outcome: str; note: str
+    def appeal_dict(x): return dict(id=x.id, application_id=x.application_id, status=x.status, reason=x.reason, filed_by=x.filed_by, filed_at=str(x.filed_at), decided_by=x.decided_by, decision_note=x.decision_note, decided_at=str(x.decided_at) if x.decided_at else None)
+    @app.post("/applications/{aid}/appeal")
+    def file_appeal(aid: int, i: AppealIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant"); a = get_app(s, aid, u)
+        if a.status != "Rejected": raise HTTPException(409, f"only rejected applications can be appealed (now {a.status})")
+        if len(i.reason.strip()) < 20: raise HTTPException(422, "explain the grounds for appeal (at least 20 characters)")
+        if s.query(Appeal).filter_by(application_id=aid).count(): raise HTTPException(409, "this application has already been appealed once")
+        rej = s.query(AppStatusHistory).filter_by(application_id=aid, to_status="Rejected").order_by(AppStatusHistory.id.desc()).first()
+        if rej and (now() - (rej.at if rej.at.tzinfo else rej.at.replace(tzinfo=dt.timezone.utc))).days > APPEAL_DAYS: raise HTTPException(409, f"the {APPEAL_DAYS}-day appeal window has closed")
+        x = Appeal(application_id=aid, filed_by=u.email, reason=i.reason.strip(), original_assessor_id=a.assessor_id); s.add(x); s.flush()
+        move_app(s, a, "Appealed", "appeal filed: " + i.reason.strip()[:200], u)
+        for t_ in authorities(s): notify(s, t_, "appeal_filed", f"Appeal filed on rejected application #{aid}.", f"app:{aid}", f"appeal:{x.id}:{t_}")
+        log(s, u.email, "appeal.file", f"app:{aid}", {"appeal": x.id}); s.commit(); return {"id": x.id, "status": a.status}
+    @app.get("/applications/{aid}/appeals")
+    def list_appeals(aid: int, u=Depends(user), s=Depends(db)):
+        get_app(s, aid, u); return [appeal_dict(x) for x in s.query(Appeal).filter_by(application_id=aid).order_by(Appeal.id)]
+    @app.get("/appeals")
+    def open_appeals(u=Depends(user), s=Depends(db)):
+        need(u, "authority", "admin"); return [appeal_dict(x) for x in s.query(Appeal).filter_by(status="Open").order_by(Appeal.id)]
+    @app.post("/appeals/{xid}/decide")
+    def decide_appeal(xid: int, i: AppealDecisionIn, u=Depends(user), s=Depends(db)):
+        need(u, "authority"); x = s.get(Appeal, xid)
+        if not x: raise HTTPException(404, "not found")
+        a = get_app(s, x.application_id, u)
+        if x.status != "Open" or a.status != "Appealed": raise HTTPException(409, "this appeal has already been decided")
+        if i.outcome not in ("uphold", "reassess"): raise HTTPException(422, "outcome must be uphold or reassess")
+        if len(i.note.strip()) < 10: raise HTTPException(422, "give the reasons for the decision (at least 10 characters)")
+        rej = s.query(AppStatusHistory).filter_by(application_id=a.id, to_status="Rejected").order_by(AppStatusHistory.id.desc()).first()
+        if rej and rej.by == u.email: raise HTTPException(409, "an appeal must be decided by a different authority user than the one who rejected the application")
+        b = s.get(Building, a.building_id); x.decided_by, x.decision_note, x.decided_at = u.email, i.note.strip(), now()
+        if i.outcome == "uphold":
+            x.status = "Upheld"; move_app(s, a, "Rejected", "appeal upheld: " + i.note.strip(), u); kind, text = "appeal_upheld", f"The appeal on application #{a.id} was not successful: {i.note.strip()}"
+        else:
+            x.status = "Reassessment granted"; a.assessor_id = None; a.reviewer_id = None
+            for asm in a.assessments: asm.decision, asm.awarded_points = "Pending", 0     # a fresh assessment; the earlier decisions stay in the audit log
+            move_app(s, a, "Submitted", "appeal granted, reassessment by a different assessor: " + i.note.strip(), u); kind, text = "appeal_granted", f"The appeal on application #{a.id} was granted. It will be reassessed by a different assessor."
+        for usr in org_users(s, b.org_id): notify(s, usr.id, kind, text, f"app:{a.id}", f"{kind}:{x.id}:{usr.id}")
+        log(s, u.email, "appeal.decide", f"app:{a.id}", {"appeal": x.id, "outcome": i.outcome}); s.commit(); return appeal_dict(x)
+    # ---- SLA timers ----
+    SLA_DEFAULT = {"Submitted": 3, "Under review": 30, "Clarification requested": 14, "Technical review": 7, "Ready for approval": 7, "Appealed": 14}
+    def sla_days():
+        d = dict(SLA_DEFAULT)
+        try: d.update({k: int(v) for k, v in json.loads(os.environ.get("SLA_DAYS_JSON", "{}")).items()})
+        except Exception: pass
+        return d
+    SLA_OWNER = {"Submitted": "authority", "Under review": "assessor", "Clarification requested": "applicant", "Technical review": "reviewer", "Ready for approval": "authority", "Appealed": "authority"}
+    def sla_rows(s, u, today=None):
+        today = today or dt.datetime.now(dt.timezone.utc); sd = sla_days(); out = []
+        for a in s.query(Application).filter(Application.status.in_(list(sd))).order_by(Application.id):
+            try: get_app(s, a.id, u)
+            except HTTPException: continue
+            h = s.query(AppStatusHistory).filter_by(application_id=a.id, to_status=a.status).order_by(AppStatusHistory.id.desc()).first()
+            since = (h.at if h and h.at.tzinfo else (h.at.replace(tzinfo=dt.timezone.utc) if h else (a.created if a.created.tzinfo else a.created.replace(tzinfo=dt.timezone.utc))))
+            days = (today - since).days; due = (since + dt.timedelta(days=sd[a.status])).date().isoformat()
+            out.append(dict(application_id=a.id, status=a.status, waiting_on=SLA_OWNER[a.status], since=since.date().isoformat(), days_in_status=days, sla_days=sd[a.status], due=due, overdue=days > sd[a.status], days_overdue=max(0, days - sd[a.status])))
+        return out
+    @app.get("/sla")
+    def sla(overdue_only: bool = False, u=Depends(user), s=Depends(db)):
+        rows = sla_rows(s, u); return [r for r in rows if r["overdue"]] if overdue_only else rows
+    @app.post("/admin/run-sla")
+    def run_sla(u=Depends(user), s=Depends(db)):
+        """Cron sweep: nudges whoever an overdue application is waiting on, once per status entry."""
+        need(u, "admin"); n = 0
+        for r in sla_rows(s, u):
+            if not r["overdue"]: continue
+            a = s.get(Application, r["application_id"]); b = s.get(Building, a.building_id); who = r["waiting_on"]
+            targets = authorities(s) if who == "authority" else [a.assessor_id] if who == "assessor" else [a.reviewer_id] if who == "reviewer" else [x.id for x in org_users(s, b.org_id)]
+            for t_ in [x for x in targets if x]:
+                if notify(s, t_, "sla_overdue", f"Application #{a.id} ({b.name}) has been '{a.status}' for {r['days_in_status']} days (target {r['sla_days']}).", f"app:{a.id}", f"sla:{a.id}:{a.status}:{r['since']}:{t_}"): n += 1
+        log(s, u.email, "sla.run", "system", {"notified": n}); s.commit(); return {"notified": n}
     @app.post("/admin/run-reminders")
     def run_reminders(today: str | None = None, u=Depends(user), s=Depends(db)):
         need(u, "admin")

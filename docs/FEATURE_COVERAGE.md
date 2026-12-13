@@ -43,7 +43,7 @@ Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of 
 | Tenant isolation (ORG-005) | DONE | App-layer checks plus PostgreSQL row-level security (needs the app to connect as a non-superuser role). SQLite dev mode has app-layer checks only |
 | MFA (ORG-006) | DONE | TOTP + recovery codes, optional enforcement per role |
 | SSO (ORG-007) | NOT STARTED | |
-| In-app notifications (ORG-008) | PARTIAL | Only recertification/expiry reminders. No notices for assignments, observations, decisions. No email |
+| In-app notifications (ORG-008) | PARTIAL | Notices for assignment, observations, review, rejection, withdrawal, appeals, SLA, certificates, alerts, reports. No email, no unread badge |
 | Subscription management | NOT STARTED | |
 | Token revocation, rate limiting | DONE | Server-side sessions, logout/refresh, lockout (DB-backed), per-process request limiter |
 
@@ -159,12 +159,12 @@ Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interva
 | Approval validation, certificate, QR, PDF | DONE | |
 | Public verification, suspend | DONE | |
 | Validity, expiry, reminders, recertification, superseding | DONE | Reminder job not scheduled; no email |
-| Conflict of interest | PARTIAL | Same-organisation block only; no declarations |
+| Conflict of interest | DONE | Same-organisation block plus per-application assessor declaration required before decisions/observations/recommend; declaring a conflict returns the file to the authority and bars that assessor |
 | Reject / withdraw application | DONE | Reason required; status history kept |
 | Suspend / reinstate / revoke certificate | DONE | History, notices, revoked is terminal; reasons are not shown publicly |
 | Technical reviewer step (WFL-007) | DONE | Optional per framework version; configurable multi-level approval hierarchy still not built |
-| SLA timers | NOT STARTED | |
-| Appeals and reassessment (WFL-008) | NOT STARTED | |
+| SLA timers | DONE | Per-status targets (env `SLA_DAYS_JSON` to change), `/sla` list with overdue flag, `/admin/run-sla` cron sweep notifies whoever the application waits on; no escalation chain |
+| Appeals and reassessment (WFL-008) | DONE | One appeal per rejection within 30 days; decided by a different authority user; reassessment resets decisions and excludes the original assessor |
 | PKI digital signature | NOT STARTED | HMAC integrity token only |
 
 ### 16 Reporting and analytics
