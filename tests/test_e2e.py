@@ -2091,3 +2091,44 @@ def test_credit_editor(c):
     e2 = c.get(f"/framework-versions/{v2}/editor", headers=a).json(); assert e2["editable"] and len(e2["credits"]) == n0 and e2["requires_technical_review"] and e2["levels"][1]["name"] == "Gold"
     assert c.delete(f"/framework-versions/{v2}", headers=a).status_code == 200 and c.get(f"/framework-versions/{v2}/editor", headers=a).status_code == 404
     assert {"framework.credit.add", "framework.clone", "framework.discard", "framework.meta.edit"} <= {x["action"] for x in c.get("/audit?limit=200", headers=a).json()}
+
+
+# ---- PKI: signed certificate PDFs ----
+def test_pdf_signatures(c, monkeypatch, tmp_path):
+    import base64
+    from app import pki
+    a = H("admin@platform"); o = H("own@abc")
+    num = issue_cert(c, 5)
+    num = num["number"] if isinstance(num, dict) else num
+    # not configured: unsigned PDF, status says so, key endpoint absent
+    r = c.get(f"/certificates/{num}/pdf", headers=o); assert r.status_code == 200 and r.headers["x-pdf-signed"] == "no"
+    assert c.get("/pki/certificate").status_code == 404 and c.get("/admin/signing", headers=a).json()["configured"] is False
+    unsigned = r.content; v = c.post("/verify-pdf", json={"content_base64": base64.b64encode(unsigned).decode()}).json()
+    assert v["signed"] is False and v["certificates_named"][0]["number"] == num and v["certificates_named"][0]["status"] == "Active"
+    # configure a test key: PDFs come back signed and verify as intact and trusted; the platform's own certificate is public
+    k, cp = pki.make_self_signed(str(tmp_path)); monkeypatch.setenv("SIGNING_KEY_FILE", k); monkeypatch.setenv("SIGNING_CERT_FILE", cp)
+    st = c.get("/admin/signing", headers=a).json(); assert st["ok"] and st["self_signed"] and st["self_test"] == "passed" and st["days_left"] > 700 and any("self-signed" in w for w in st["warnings"])
+    assert c.get("/admin/signing", headers=o).status_code == 403 and "BEGIN CERTIFICATE" in c.get("/pki/certificate").text
+    r = c.get(f"/certificates/{num}/pdf", headers=o); assert r.headers["x-pdf-signed"] == "yes"; signed = r.content
+    v = c.post("/verify-pdf", json={"content_base64": base64.b64encode(signed).decode()}).json()
+    sg = v["signatures"][0]; assert v["ok"] and sg["intact"] and sg["trusted"] and sg["covers_whole_file"] and sg["sha256"] == st["sha256"] and v["certificates_named"][0]["status"] == "Active"
+    assert c.get(f"/verify/{num}").json()["pdf_signing_certificate_sha256"] == st["sha256"]
+    # tampering: change a byte inside the signed part, or append content after signing
+    bad = bytearray(signed); i = bad.find(b"/Type /Catalog") if b"/Type /Catalog" in bad else 200
+    bad[i + 3] ^= 0x01
+    v = c.post("/verify-pdf", json={"content_base64": base64.b64encode(bytes(bad)).decode()})
+    assert v.status_code == 422 or not v.json()["ok"]
+    import io as _io
+    from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
+    from pyhanko.pdf_utils import generic
+    w = IncrementalPdfFileWriter(_io.BytesIO(signed)); w.root["/Pwned"] = generic.pdf_string("changed after signing"); w.update_root(); out = _io.BytesIO(); w.write(out)
+    v = c.post("/verify-pdf", json={"content_base64": base64.b64encode(out.getvalue()).decode()}).json()
+    assert v["signatures"][0]["intact"] and not v["signatures"][0]["covers_whole_file"] and not v["ok"], v
+    # input validation
+    assert c.post("/verify-pdf", json={"content_base64": "!!"}).status_code == 422 and c.post("/verify-pdf", json={"content_base64": base64.b64encode(b"hello").decode()}).status_code == 422
+    # required but unusable key: no unsigned PDF is handed out; a missing key stops production start-up
+    monkeypatch.setenv("SIGNING_REQUIRED", "1"); monkeypatch.setenv("SIGNING_KEY_FILE", str(tmp_path / "missing.pem"))
+    assert c.get(f"/certificates/{num}/pdf", headers=o).status_code == 503
+    monkeypatch.setenv("APP_ENV", "production"); monkeypatch.setenv("APP_SECRET", "x" * 40); monkeypatch.setenv("PUBLIC_BASE_URL", "https://x.example"); monkeypatch.setenv("DATABASE_URL", "postgresql://u@h/d")
+    from app.main import production_checks
+    with pytest.raises(RuntimeError, match="SIGNING_REQUIRED"): production_checks()

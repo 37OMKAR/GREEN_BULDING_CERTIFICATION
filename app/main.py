@@ -16,6 +16,11 @@ def production_checks():
     if os.environ.get("ALLOW_DEV_HEADER") == "1": bad.append("ALLOW_DEV_HEADER must not be 1 in production (it lets anyone act as any user)")
     if not os.environ.get("PUBLIC_BASE_URL", "").startswith("https://"): bad.append("PUBLIC_BASE_URL must be an https:// address")
     if os.environ.get("DATABASE_URL", "").startswith("sqlite") or not os.environ.get("DATABASE_URL"): bad.append("DATABASE_URL must point to PostgreSQL (restricted role, so row-level security applies)")
+    if os.environ.get("SIGNING_REQUIRED") == "1":
+        from . import pki
+        st = pki.status()
+        if not st.get("ok"): bad.append("SIGNING_REQUIRED=1 but the signing key/certificate is not configured or cannot be loaded" + (": " + st["error"] if st.get("error") else ""))
+        elif st["days_left"] < 0: bad.append("the signing certificate has expired")
     if bad: raise RuntimeError("unsafe production configuration: " + "; ".join(bad))
 
 def create_app(db_url=None):
@@ -1056,7 +1061,7 @@ def create_app(db_url=None):
             if old and old.status == "Active": old.status, old.reason = "Superseded", f"replaced by {c.number}"
         move_app(s, a, "Certificate issued", "approved", u); log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
         return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
-    from . import certpdf as P
+    from . import certpdf as P, pki as PKI
     def eff_status(c, today=None):
         today = today or dt.date.today()
         if c.status == "Active" and c.valid_until and today.isoformat() > c.valid_until: return "Expired"
@@ -1079,8 +1084,45 @@ def create_app(db_url=None):
         c = s.query(Certificate).filter_by(number=num).first()
         if not c: raise HTTPException(404)
         b, ctx = cert_ctx(s, c); own(s, u, b)
-        pdf, sig = P.build_pdf(ctx)
-        return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{num}.pdf"', "X-Content-Type-Options": "nosniff"})
+        pdf, sig = P.build_pdf(ctx); hd = {"Content-Disposition": f'inline; filename="{num}.pdf"', "X-Content-Type-Options": "nosniff", "X-PDF-Signed": "no"}
+        if PKI.configured():
+            try: pdf = PKI.sign_pdf(pdf, reason=f"Certificate {num} issued by the certification platform"); hd["X-PDF-Signed"] = "yes"
+            except PKI.PkiError as e:
+                if PKI.required(): raise HTTPException(503, "the certificate cannot be signed right now; contact the administrator")
+                log(s, "system", "pki.sign_failed", f"certificate:{num}", {"error": str(e)[:200]}); s.commit()
+        elif PKI.required(): raise HTTPException(503, "digital signing is required but not configured")
+        return Response(pdf, media_type="application/pdf", headers=hd)
+    @app.get("/pki/certificate")
+    def pki_cert():
+        """The public certificate the platform signs PDFs with, for checking a signature independently."""
+        if not PKI.configured(): raise HTTPException(404, "digital signing is not configured")
+        try: return Response(PKI.certificate_pem(), media_type="application/x-pem-file", headers={"Content-Disposition": 'attachment; filename="platform-signing-certificate.pem"'})
+        except PKI.PkiError: raise HTTPException(503, "signing certificate unavailable")
+    @app.get("/admin/signing")
+    def signing_status(u=Depends(user), s=Depends(db)):
+        need(u, "admin"); st = PKI.status()
+        if st.get("ok"):
+            try: v = PKI.verify_pdf(PKI.sign_pdf(P.build_pdf(dict(number="CERT-0000-00000", building="self-test", building_code="-", owner="-", framework="-", version="-", category="-", rating="-", issued="2000-01-01", status="Test", reason=None, valid_until=None))[0], reason="self-test")); st["self_test"] = "passed" if v.get("ok") else "FAILED"
+            except PKI.PkiError as e: st["self_test"] = "FAILED: " + str(e)[:150]
+        return st
+    class PdfIn(BaseModel): content_base64: str
+    @app.post("/verify-pdf")
+    def verify_pdf_ep(i: PdfIn, s=Depends(db)):
+        """Public: upload a certificate PDF to check its digital signature and see the certificate's current status in the register."""
+        import base64, binascii
+        try: data = base64.b64decode(i.content_base64, validate=True)
+        except (binascii.Error, ValueError): raise HTTPException(422, "content is not valid base64")
+        if not data.startswith(b"%PDF-") or len(data) > ST2.MAX_BYTES: raise HTTPException(422, "not a PDF, or too large")
+        try: r = PKI.verify_pdf(data)
+        except PKI.PkiError as e: raise HTTPException(422, str(e))
+        set_ctx(s, "verify"); regs = []
+        for n in PKI.certificate_numbers(data)[:5]:
+            c = s.query(Certificate).filter_by(number=n).first()
+            if c: regs.append({"number": n, "status": eff_status(c), "rating": c.rating, "valid_until": c.valid_until})
+            else: regs.append({"number": n, "status": "not in this register"})
+        r["certificates_named"] = regs; r["sha256"] = hashlib.sha256(data).hexdigest()
+        r["advice"] = "The signature is intact and the file is unchanged since signing. The register status above is the current one." if r.get("ok") else "Do not rely on this file: it is unsigned, altered, or signed by an unknown party."
+        return r
     @app.get("/verify/{num}/qr.png")
     def cert_qr(num: str, s=Depends(db)):
         set_ctx(s, "verify")
@@ -1292,6 +1334,9 @@ def create_app(db_url=None):
         st = eff_status(c)
         out = {"valid": st == "Active", "status": st, "building": b.name, "building_id": b.code,
                "rating": c.rating, "issued": ctx["issued"], "valid_until": c.valid_until}
+        if PKI.configured():
+            ps = PKI.status()
+            if ps.get("ok"): out["pdf_signing_certificate_sha256"] = ps["sha256"]
         nxt = s.query(Application).filter_by(previous_cert_number=num).first()
         if nxt:
             nc = s.query(Certificate).filter_by(application_id=nxt.id).first()

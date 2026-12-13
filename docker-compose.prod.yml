@@ -30,7 +30,14 @@ services:
       SMTP_USER: "${SMTP_USER:-}"
       SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
       SMTP_FROM: "${SMTP_FROM:-}"
-    volumes: [uploads:/data/uploads]
+      SIGNING_KEY_FILE: "${SIGNING_KEY_FILE:-}"
+      SIGNING_CERT_FILE: "${SIGNING_CERT_FILE:-}"
+      SIGNING_CHAIN_FILE: "${SIGNING_CHAIN_FILE:-}"
+      SIGNING_KEY_PASSPHRASE: "${SIGNING_KEY_PASSPHRASE:-}"
+      SIGNING_TRUST_FILE: "${SIGNING_TRUST_FILE:-}"
+      SIGNING_TSA_URL: "${SIGNING_TSA_URL:-}"
+      SIGNING_REQUIRED: "${SIGNING_REQUIRED:-}"
+    volumes: [uploads:/data/uploads, ./secrets:/run/signing:ro]
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*' --workers 2"
   caddy:
     image: caddy:2

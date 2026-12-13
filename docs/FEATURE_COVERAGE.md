@@ -165,7 +165,7 @@ Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interva
 | Technical reviewer step (WFL-007) | DONE | Optional per framework version; configurable multi-level approval hierarchy still not built |
 | SLA timers | DONE | Per-status targets (env `SLA_DAYS_JSON` to change), `/sla` list with overdue flag, `/admin/run-sla` cron sweep notifies whoever the application waits on; no escalation chain |
 | Appeals and reassessment (WFL-008) | DONE | One appeal per rejection within 30 days; decided by a different authority user; reassessment resets decisions and excludes the original assessor |
-| PKI digital signature | NOT STARTED | HMAC integrity token only |
+| PKI digital signature | PARTIAL | Certificate PDFs signed with PAdES (pyHanko) using a supplied key (PEM or PKCS#12), optional RFC 3161 time-stamping, required-mode that blocks unsigned downloads and fails production start-up, public signing certificate and fingerprint on the verification page, public PDF checker (intact / unchanged since signing / trusted / current register status), admin status with expiry warnings and self-test. Missing: HSM/PKCS#11 keys, long-term validation data (revocation info embedded), per-assessor signatures, signing of reports, sign-off on approval |
 
 ### 16 Reporting and analytics
 | Feature | Status | Note |

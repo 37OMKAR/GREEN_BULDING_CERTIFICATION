@@ -4,3 +4,7 @@ __pycache__/
 uploads/
 .pytest_cache/
 .venv/
+
+secrets/
+*.pem
+*.p12

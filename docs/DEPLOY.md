@@ -25,6 +25,9 @@ The platform is a Python (FastAPI) application with a PostgreSQL database. **Hos
 ## What the app enforces in production
 With `APP_ENV=production` (set by the compose file) the app refuses to start if `APP_SECRET` is shorter than 32 characters, `ALLOW_DEV_HEADER=1`, `PUBLIC_BASE_URL` is not https, or `DATABASE_URL` is not PostgreSQL. API docs pages are switched off. Two workers run the scheduler; a database lease makes each job run once.
 
+## Digital signatures on certificates
+Certificate PDFs are signed (PAdES) with a key you provide. Buy an organisation document-signing certificate from a recognised CA (in India, a licensed Certifying Authority) so Adobe Reader shows the signature as trusted. Copy the PEM key and certificate (and the CA chain) into `./secrets/` on the server (permissions 600, never in git), set `SIGNING_KEY_FILE=/run/signing/key.pem`, `SIGNING_CERT_FILE=/run/signing/cert.pem` (+ `SIGNING_CHAIN_FILE`, `SIGNING_KEY_PASSPHRASE`) and, ideally, `SIGNING_TSA_URL` (an RFC 3161 time-stamp server your CA offers). Set `SIGNING_REQUIRED=1` so the app refuses to start, and refuses to hand out unsigned PDFs, if signing breaks. Admin → *Digital signature* shows the certificate, expiry and a signing self-test. For testing only, `python scripts/make_signing_cert.py ./secrets` makes a self-signed pair. Anyone can check a PDF at Certificates → *Check a certificate PDF* (`POST /verify-pdf`). When you renew the certificate, put the old certificate in `SIGNING_TRUST_FILE` so earlier PDFs keep verifying here. Keys sit in files on the server; an HSM / PKCS#11 token is not supported yet.
+
 ## Before real users
 - Configure e-mail (`SMTP_*`) and send a test from Admin → E-mail.
 - Back up the `pgdata` and `uploads` volumes (for example nightly `pg_dump` plus a copy of `uploads`) and test a restore.
