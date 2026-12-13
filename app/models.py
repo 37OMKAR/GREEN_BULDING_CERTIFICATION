@@ -562,3 +562,15 @@ class AdaptationAction(Base):
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
     hazard = Column(String); action = Column(String); owner = Column(String, nullable=True); due = Column(String, nullable=True); cost = Column(Float, nullable=True)
     status = Column(String, default="planned"); note = Column(String, nullable=True); created_by = Column(String); created = Column(DateTime, default=now)
+
+
+class CarbonTarget(Base):
+    __tablename__ = "carbon_targets"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), unique=True)
+    baseline_year = Column(Integer); baseline_tco2e = Column(Float, nullable=True); target_year = Column(Integer); target_pct_reduction = Column(Float, nullable=True); target_tco2e = Column(Float, nullable=True)
+    set_by = Column(String); updated = Column(DateTime, default=now)
+
+class CarbonScenario(Base):
+    __tablename__ = "carbon_scenarios"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); name = Column(String); measures = Column(JSON)
+    created_by = Column(String); created = Column(DateTime, default=now)

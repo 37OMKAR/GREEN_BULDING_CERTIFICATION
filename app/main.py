@@ -2075,6 +2075,40 @@ def create_app(db_url=None):
         pv = as_system(s, peers)       # other organisations' buildings are not visible to the caller; only counts and quartiles are returned
         label = f"{b.category} buildings" + (f" in climate zone {b.climate_zone}" if same_climate and b.climate_zone else "")
         r = BM.build(own, pv, label); r["building"] = {"id": b.id, "name": b.name}; r["min_peers"] = BM.MIN_PEERS; return r
+    # ---- carbon targets, pathway and scenarios ----
+    from . import carbonplan as CP
+    class TargetIn(BaseModel): baseline_year: int; baseline_tco2e: float | None = None; target_year: int; target_pct_reduction: float | None = None; target_tco2e: float | None = None
+    @app.put("/buildings/{bid}/carbon-target")
+    def set_target(bid: int, i: TargetIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        try: CP.validate_target(i.model_dump())
+        except CP.PlanError as e: raise HTTPException(422, str(e))
+        x = s.query(CarbonTarget).filter_by(building_id=bid).first() or CarbonTarget(building_id=bid)
+        old = None if x.id is None else {"target_year": x.target_year, "pct": x.target_pct_reduction, "tco2e": x.target_tco2e}
+        x.baseline_year, x.baseline_tco2e, x.target_year, x.target_pct_reduction, x.target_tco2e, x.set_by, x.updated = i.baseline_year, i.baseline_tco2e, i.target_year, i.target_pct_reduction, i.target_tco2e, u.email, dt.datetime.utcnow()
+        s.add(x); log(s, u.email, "carbon.target.set", f"building:{bid}", {"new": i.model_dump(), "old": old}); s.commit(); return {"ok": True}
+    class ScenarioIn(BaseModel): name: str; measures: list[dict]
+    @app.post("/buildings/{bid}/carbon-scenarios")
+    def add_scenario(bid: int, i: ScenarioIn, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); get_b(s, u, bid)
+        try: CP.validate_scenario(i.model_dump())
+        except CP.PlanError as e: raise HTTPException(422, str(e))
+        x = CarbonScenario(building_id=bid, name=i.name.strip(), measures=i.measures, created_by=u.email); s.add(x); s.flush(); log(s, u.email, "carbon.scenario.add", f"building:{bid}", {"id": x.id}); s.commit(); return {"id": x.id}
+    @app.delete("/carbon-scenarios/{xid}")
+    def del_scenario(xid: int, u=Depends(user), s=Depends(db)):
+        need(u, "owner", "consultant", "admin"); x = s.get(CarbonScenario, xid)
+        if not x: raise HTTPException(404, "not found")
+        get_b(s, u, x.building_id); log(s, u.email, "carbon.scenario.delete", f"building:{x.building_id}", {"id": xid}); s.delete(x); s.commit(); return {"ok": True}
+    @app.get("/buildings/{bid}/carbon-pathway")
+    def carbon_pathway(bid: int, scenario_id: int | None = None, u=Depends(user), s=Depends(db)):
+        b = get_b(s, u, bid); t = s.query(CarbonTarget).filter_by(building_id=bid).first()
+        scs = [{"id": x.id, "name": x.name, "measures": x.measures} for x in s.query(CarbonScenario).filter_by(building_id=bid).order_by(CarbonScenario.id)]
+        if not t: return {"target": None, "scenarios": scs, "pathway": {"ready": False, "reason": "no carbon target set"}}
+        sc = next((x for x in scs if x["id"] == scenario_id), None) if scenario_id else None
+        if scenario_id and not sc: raise HTTPException(404, "scenario not found")
+        act = CP.actuals(s.query(CalcResult).filter_by(building_id=bid, indicator="operational_carbon").all())
+        return {"building": {"id": b.id, "name": b.name, "area_m2": b.built_up_area}, "target": {"baseline_year": t.baseline_year, "baseline_tco2e": t.baseline_tco2e, "target_year": t.target_year, "target_pct_reduction": t.target_pct_reduction, "target_tco2e": t.target_tco2e},
+                "scenarios": scs, "pathway": CP.pathway(t, act, sc, horizon_end=max(t.target_year, max((m["from_year"] for x in ([sc] if sc else []) for m in x["measures"]), default=0)))}
     # ---- utility bills and tariffs ----
     from . import tariffs as TF, storage as ST2
     class BillIn(BaseModel):

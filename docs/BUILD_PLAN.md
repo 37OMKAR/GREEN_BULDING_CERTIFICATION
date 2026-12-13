@@ -193,3 +193,6 @@ Migration 0029; `app/resilience.py`; Climate tab section; test `test_resilience_
 
 ## Inspection checklists (done)
 Migration 0030; templates and pass/fail/n-a results per inspection; test `test_inspection_checklists`.
+
+## Carbon targets and scenarios (done)
+Migration 0031; `app/carbonplan.py`; Carbon tab chart; test `test_carbon_target_and_scenarios`.

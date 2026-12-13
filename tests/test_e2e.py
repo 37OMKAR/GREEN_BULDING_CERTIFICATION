@@ -2457,3 +2457,25 @@ def test_inspection_checklists(c):
     assert I().json()["failed_items"] == 0                                    # a free-form inspection still works
     ls = c.get(f"/buildings/{bid}/inspections", headers=o).json(); assert len(ls) == 2 and ls[1]["failed_items"] == 1 and ls[1]["kind"] == "waste" and ls[1]["checklist"][0]["note"] == "mixed skip, no labels"
     mkuser(c, "ext@insp", role="owner", org="Insp Org"); assert c.get(f"/buildings/{bid}/inspections", headers=H("ext@insp")).status_code == 404
+
+def test_carbon_target_and_scenarios(c):
+    o = H("own@abc"); bid = c.post("/buildings", json=dict(name="Carbon Tower", category="commercial", **LL(), built_up_area=1000, floors=2), headers=o).json()["id"]
+    assert c.get(f"/buildings/{bid}/carbon-pathway", headers=o).json()["pathway"]["ready"] is False
+    T = lambda **k: c.put(f"/buildings/{bid}/carbon-target", json={**dict(baseline_year=2024, target_year=2030, target_pct_reduction=30), **k}, headers=o)
+    assert T(target_year=2024).status_code == 422 and T(target_pct_reduction=None).status_code == 422 and T(target_tco2e=5).status_code == 422 and T(target_pct_reduction=0).status_code == 422 and T(baseline_year=1800).status_code == 422
+    assert T().status_code == 200 and T(target_year=2031).status_code == 200                                                                     # one target per building, updated in place
+    p = c.get(f"/buildings/{bid}/carbon-pathway", headers=o).json()["pathway"]; assert p["ready"] is False and "no baseline" in p["reason"]
+    ef = c.post("/emission-factors", json=dict(activity="Grid electricity", unit="kWh", kg_co2e_per_unit=0.5, source="test", version="1", year=2024, region="IN", gwp_basis="AR5"), headers=H("admin@platform")).json()["id"]
+    rec = lambda qty, per: c.post("/carbon/operational", json={"building_id": bid, "lines": [{"factor_id": ef, "quantity": qty, "scope": 2}], "period": per}, headers=o)
+    rec(200000, "2024"); rec(190000, "2025-01..2025-12")                                                                                        # 100 t then 95 t
+    p = c.get(f"/buildings/{bid}/carbon-pathway", headers=o).json()["pathway"]
+    assert p["ready"] and p["baseline_tco2e"] == 100 and p["target_tco2e"] == 70 and p["target_year"] == 2031
+    r25 = next(r for r in p["rows"] if r["year"] == 2025); assert r25["actual"] == 95 and r25["pathway"] == round(100 - 30 / 7, 2)
+    assert p["status"] == "on track" and p["gap_to_pathway_tco2e"] == round(95 - (100 - 30 / 7), 2) and p["year_on_year"] == [{"year": 2025, "change_pct": -5.0}]
+    S = lambda **k: c.post(f"/buildings/{bid}/carbon-scenarios", json={**dict(name="Retrofit", measures=[{"name": "LED", "tco2e_per_year": 10, "from_year": 2026}, {"name": "Solar", "tco2e_per_year": 20, "from_year": 2028}]), **k}, headers=o)
+    assert S(name=" ").status_code == 422 and S(measures=[]).status_code == 422 and S(measures=[{"name": "x", "tco2e_per_year": 0, "from_year": 2026}]).status_code == 422 and S(measures=[{"name": "x", "tco2e_per_year": 5, "from_year": "soon"}]).status_code == 422
+    sid = S().json()["id"]; d = c.get(f"/buildings/{bid}/carbon-pathway?scenario_id={sid}", headers=o).json()["pathway"]
+    sc = {r["year"]: r.get("scenario") for r in d["rows"]}; assert sc[2025] is None and sc[2026] == 85 and sc[2028] == 65 and d["scenario_meets_target_in"] == 2028 and d["scenario_meets_target_by_target_year"] is True
+    assert c.get(f"/buildings/{bid}/carbon-pathway?scenario_id=999", headers=o).status_code == 404
+    mkuser(c, "ext@carb", role="owner", org="Carb Org"); assert c.get(f"/buildings/{bid}/carbon-pathway", headers=H("ext@carb")).status_code == 404 and c.delete(f"/carbon-scenarios/{sid}", headers=H("ext@carb")).status_code == 404
+    assert c.delete(f"/carbon-scenarios/{sid}", headers=o).status_code == 200
