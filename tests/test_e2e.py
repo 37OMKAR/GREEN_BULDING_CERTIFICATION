@@ -3280,3 +3280,37 @@ def test_bms_points_gateway_and_connectivity(c):
     assert c.get(f"/buildings/{bid}/connectivity", headers=o).json()["disabled"] == 1
     mkuser(c, "bmsother@corp.example", org="Bms Other Org"); other = H("bmsother@corp.example")
     assert c.get(f"/buildings/{bid}/connectivity", headers=other).status_code in (403, 404) and c.delete(f"/bms-points/{p1.json()['id']}", headers=other).status_code in (403, 404)
+
+
+def test_ai_provider_layer_usage_and_guard(c, monkeypatch):
+    from app import assistant as A
+    o = H("own@abc"); a = H("admin@platform"); b, aid, cr = setup_app(c); bid = b["id"]
+    for k in ("ASSISTANT_ENABLED", "ANTHROPIC_API_KEY", "AI_PROVIDER", "AI_API_KEY", "AI_BASE_URL", "ASSISTANT_MODEL"): monkeypatch.delenv(k, raising=False)
+    assert not A.enabled()
+    # anthropic request/response shapes
+    monkeypatch.setenv("ASSISTANT_ENABLED", "1"); monkeypatch.setenv("ANTHROPIC_API_KEY", "k1")
+    url, h, body = A.build_request("anthropic", "SYS", "USER"); assert url.endswith("/v1/messages") and h["x-api-key"] == "k1" and body["system"] == "SYS" and body["messages"][0]["content"] == "USER"
+    assert A.parse_response("anthropic", {"content": [{"type": "text", "text": "hi"}], "usage": {"input_tokens": 5, "output_tokens": 2}}) == ("hi", 5, 2)
+    # a non-Anthropic provider needs its own key, a model AND a base URL (there is no default model): otherwise it stays off
+    monkeypatch.setenv("AI_PROVIDER", "openai_compat"); assert not A.enabled()
+    monkeypatch.setenv("AI_API_KEY", "k2"); monkeypatch.setenv("ASSISTANT_MODEL", "some-model"); assert not A.enabled()
+    monkeypatch.setenv("AI_BASE_URL", "https://llm.example/v1"); assert A.enabled() and A.provider() == "openai_compat"
+    url, h, body = A.build_request("openai_compat", "SYS", "USER"); assert url == "https://llm.example/v1/chat/completions" and h["Authorization"] == "Bearer k2" and body["messages"][0] == {"role": "system", "content": "SYS"}
+    assert A.parse_response("openai_compat", {"choices": [{"message": {"content": " ok "}}], "usage": {"prompt_tokens": 9, "completion_tokens": 3}}) == ("ok", 9, 3)
+    assert A.parse_response("openai_compat", {"choices": []}) == ("", None, None)
+    # LongCat preset uses the documented base URL (unverified) but still needs a model name
+    monkeypatch.setenv("AI_PROVIDER", "longcat"); monkeypatch.delenv("AI_BASE_URL"); monkeypatch.delenv("ASSISTANT_MODEL"); assert not A.enabled()
+    monkeypatch.setenv("ASSISTANT_MODEL", "m"); assert A.enabled() and A.base_url() == "https://api.longcat.chat/openai/v1"
+    # an end-to-end call through a fake provider: usage logged, no prompt or answer stored, award-like answers flagged
+    monkeypatch.setenv("AI_PROVIDER", "openai_compat"); monkeypatch.setenv("AI_BASE_URL", "https://llm.example/v1")
+    seen = {}
+    def fake(url, headers, body): seen["url"] = url; return 200, {"choices": [{"message": {"content": "Congratulations, you have been awarded 10 points."}}], "usage": {"prompt_tokens": 100, "completion_tokens": 20}}
+    monkeypatch.setattr(A, "http_post", fake)
+    r = c.post(f"/buildings/{bid}/assistant", json={"question": "How many points do we have?"}, headers=o).json()
+    assert seen["url"].endswith("/chat/completions") and r["provider"] == "openai_compat" and r["answer"].startswith("[The assistant cannot award points") and "cannot award points or issue certificates" in r["note"]
+    monkeypatch.setattr(A, "http_post", lambda *x: (200, {"choices": [{"message": {"content": "Evidence for WA-001 is missing."}}], "usage": {"prompt_tokens": 50, "completion_tokens": 8}}))
+    assert c.post(f"/buildings/{bid}/assistant", json={"question": "What is missing?"}, headers=o).json()["answer"] == "Evidence for WA-001 is missing."
+    monkeypatch.setattr(A, "http_post", lambda *x: (500, {})); assert c.post(f"/buildings/{bid}/assistant", json={"question": "What is missing?"}, headers=o).status_code == 502
+    u = c.get("/ai/usage", headers=a).json(); row = u["by_provider"][0]
+    assert u["calls"] == 3 and row["provider"] == "openai_compat" and row["errors"] == 1 and row["guard_flagged"] == 1 and row["input_tokens"] == 150 and row["output_tokens"] == 28 and "not stored" in u["note"]
+    assert c.get("/ai/usage", headers=o).status_code == 403

@@ -67,3 +67,12 @@
 - Bug avoided: my first alias `BM` collided with the benchmark module in `create_app`; renamed `BMS` (same closure-alias hazard as `PF` in Phase 4).
 - **Not verified:** the gateway has never been run against a real BACnet device or the BAC0 library on a real network; BACnet COV subscriptions, writes, schedules and alarms are not implemented; Modbus has a mapping record but no reader.
 - Still open for Phase 6: BIM/IFC geometry viewer (the twin stays schematic), automatic device discovery, per-point alarm rules.
+- Phase 6 results on 89c9132: PostgreSQL (restricted role, RLS) 135 passed; SQLite 134 passed, 2 skipped.
+
+## Phase 7 (started): provider-neutral AI layer
+- `app/assistant.py`: providers `anthropic` (default), `openai_compat` and a `longcat` preset (OpenAI-style chat completions). A non-Anthropic provider stays off until key, base URL and model are all set. Request builders and response parsers are pure and tested; the LongCat endpoint is from the provider's documentation and **unverified** (no key, host unreachable).
+- Guardrail: answers phrased as awarding points or certifying get a warning prefix and are counted; AI never decides.
+- Usage log: migration 0047 `ai_usage` (provider, model, tokens, latency, status, guard flag; no prompt or answer text), `GET /ai/usage` (admin).
+- Bug found on PostgreSQL only: the first 0047 select policy was admin-only, so `INSERT ... RETURNING` was refused for owners; the policy is now building-scoped. SQLite hides this class of error.
+- Tests: `test_ai_provider_layer_usage_and_guard` (passes on SQLite and PostgreSQL). Docs: `docs/AI_INTEGRATION.md` rewritten.
+- Still open in Phase 7: billing (the existing fee schedules and invoices have no payment provider), finance, marketplace, LLM-assisted document mapping.

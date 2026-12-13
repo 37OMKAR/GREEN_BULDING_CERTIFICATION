@@ -629,6 +629,14 @@ class BmsPoint(Base):
     created_by = Column(String); created = Column(DateTime, default=now)
 
 
+class AiUsage(Base):
+    """One call to a model provider: who, which provider and model, size and outcome. No prompt or answer text is stored."""
+    __tablename__ = "ai_usage"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), nullable=True, index=True); user_email = Column(String); purpose = Column(String)
+    provider = Column(String); model = Column(String); input_tokens = Column(Integer, nullable=True); output_tokens = Column(Integer, nullable=True); latency_ms = Column(Integer, nullable=True)
+    status = Column(String); guard_flagged = Column(Boolean, default=False, nullable=False, server_default="0"); created = Column(DateTime, default=now)
+
+
 class CarbonTarget(Base):
     __tablename__ = "carbon_targets"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), unique=True)

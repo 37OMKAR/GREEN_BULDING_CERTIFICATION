@@ -2695,7 +2695,7 @@ def create_app(db_url=None):
     # ---- assistant and evidence suggestions ----
     from . import assistant as AI
     @app.get("/assistant/status")
-    def assistant_status(u=Depends(user)): return {"enabled": AI.enabled(), "model": AI.model() if AI.enabled() else None,
+    def assistant_status(u=Depends(user)): return {"enabled": AI.enabled(), "provider": AI.provider() if AI.enabled() else None, "model": AI.model() if AI.enabled() else None,
                                                   "privacy": "Questions and a summary of the selected building's recorded data are sent to the model provider. Nothing else leaves the platform."}
     class AskIn(BaseModel): question: str; application_id: int | None = None
     def building_facts(s, u, b, app_id):
@@ -2714,9 +2714,20 @@ def create_app(db_url=None):
     def assistant(bid: int, i: AskIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "admin", "assessor", "facility_manager"); b = get_b(s, u, bid)
         if not AI.enabled(): raise HTTPException(503, "the assistant is not enabled on this platform")
-        try: ans = AI.ask(i.question, building_facts(s, u, b, i.application_id))
-        except AI.AssistantError as e: raise HTTPException(422 if "question of" in str(e) else 502, str(e))
-        log(s, u.email, "assistant.ask", f"building:{bid}", {"q": i.question.strip()[:200], "model": AI.model()}); s.commit(); return {"answer": ans, "model": AI.model(), "note": "AI-generated from your recorded data; check it before relying on it."}
+        try: r = AI.ask_detailed(i.question, building_facts(s, u, b, i.application_id))
+        except AI.AssistantError as e:
+            if "question of" not in str(e): s.add(AiUsage(building_id=bid, user_email=u.email, purpose="assistant", provider=AI.provider(), model=AI.model(), status="error")); s.commit()
+            raise HTTPException(422 if "question of" in str(e) else 502, str(e))
+        s.add(AiUsage(building_id=bid, user_email=u.email, purpose="assistant", provider=r["provider"], model=r["model"], input_tokens=r["input_tokens"], output_tokens=r["output_tokens"], latency_ms=r["latency_ms"], status="ok", guard_flagged=r["guard_flagged"]))
+        log(s, u.email, "assistant.ask", f"building:{bid}", {"q": i.question.strip()[:200], "provider": r["provider"], "model": r["model"]}); s.commit()
+        return {"answer": r["answer"], "provider": r["provider"], "model": r["model"], "note": "AI-generated from your recorded data; check it before relying on it. It cannot award points or issue certificates."}
+    @app.get("/ai/usage")
+    def ai_usage(days: int = 30, u=Depends(user), s=Depends(db)):
+        need(u, "admin"); since = MT.utcnow() - dt.timedelta(days=max(1, min(days, 365))); rows = s.query(AiUsage).filter(AiUsage.created >= since).all(); by = {}
+        for r in rows:
+            k = (r.provider, r.model); d = by.setdefault(k, {"provider": r.provider, "model": r.model, "calls": 0, "errors": 0, "input_tokens": 0, "output_tokens": 0, "guard_flagged": 0})
+            d["calls"] += 1; d["errors"] += r.status != "ok"; d["input_tokens"] += r.input_tokens or 0; d["output_tokens"] += r.output_tokens or 0; d["guard_flagged"] += bool(r.guard_flagged)
+        return {"days": days, "calls": len(rows), "by_provider": list(by.values()), "note": "Counts only; prompts and answers are not stored."}
     class SuggestIn(BaseModel): title: str = ""; filename: str = ""
     @app.post("/applications/{aid}/evidence-suggestions")
     def evidence_suggestions(aid: int, i: SuggestIn, u=Depends(user), s=Depends(db)):
