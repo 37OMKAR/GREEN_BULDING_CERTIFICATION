@@ -326,8 +326,8 @@ Open `/ui` for the portal and `/docs` for the interactive API reference. Hosting
 
 | Check | Result |
 |---|---|
-| Full suite, PostgreSQL + RLS (ownership-check fix) | **141 passed** |
-| Full suite, SQLite (ownership-check fix) | **139 passed**, 2 skipped |
+| Full suite, PostgreSQL + RLS (MFA default) | **142 passed** |
+| Full suite, SQLite (MFA default) | **140 passed**, 2 skipped |
 | CI (3 jobs: sqlite, postgres, docker) | green on `b6c4dce` (run 69) |
 | Browser tests (Playwright) | carbon factors, performance page, hazard layers |
 | Migrations | upgrade / downgrade / upgrade and `alembic check` clean through 0047 |

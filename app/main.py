@@ -25,6 +25,12 @@ def production_checks():
         elif st["days_left"] < 0: bad.append("the signing certificate has expired")
     if bad: raise RuntimeError("unsafe production configuration: " + "; ".join(bad))
 
+def mfa_roles():
+    """Roles that must enrol in MFA. REQUIRE_MFA_ROLES wins when set (an empty value turns it off); in production, when unset, administrators, authorities and assessors are required."""
+    v = os.environ.get("REQUIRE_MFA_ROLES")
+    if v is None: v = "admin,authority,assessor" if os.environ.get("APP_ENV") == "production" else ""
+    return [x.strip() for x in v.split(",") if x.strip()]
+
 def create_app(db_url=None):
     production_checks()
     app = FastAPI(title="Green Building Certification Platform", docs_url=None if os.environ.get("APP_ENV") == "production" else "/docs", redoc_url=None, openapi_url=None if os.environ.get("APP_ENV") == "production" else "/openapi.json")
@@ -136,7 +142,7 @@ def create_app(db_url=None):
     def user(request: Request, authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
         u = resolve(authorization, x_user, s); u._write = request.method not in ("GET", "HEAD", "OPTIONS")
         if u.custom_role_id: enforce_custom_role(s, u, request)
-        need_mfa = [r.strip() for r in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if r.strip()]
+        need_mfa = mfa_roles()
         if u.role in need_mfa and not u.mfa_enabled and getattr(u, "_session", None) is not None:
             raise HTTPException(403, "mfa enrolment required: use /mfa/setup")
         return u
@@ -202,7 +208,7 @@ def create_app(db_url=None):
             return {"mfa_required": True, "mfa_token": make_token(u.email, 300, scope="mfa_pending")}
         attempt(s, i.email, ip, True)
         r = start_session(s, u, req); log(s, u.email, "login", f"user:{u.id}"); s.commit()
-        need_mfa = [x.strip() for x in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if x.strip()]
+        need_mfa = mfa_roles()
         if u.role in need_mfa: r["mfa_setup_required"] = True
         return r
     class MfaLoginIn(BaseModel): mfa_token: str; code: str
@@ -4071,7 +4077,7 @@ def create_app(db_url=None):
         trust = bool(p.trust_idp_mfa)
         if u.mfa_enabled and not trust: s.commit(); return {"mfa_required": True, "mfa_token": make_token(u.email, 300, scope="mfa_pending")}
         r = start_session(s, u, req); log(s, u.email, "login", f"user:{u.id}", {"via": "sso"}); s.commit()
-        need_mfa = [x.strip() for x in os.environ.get("REQUIRE_MFA_ROLES", "").split(",") if x.strip()]
+        need_mfa = mfa_roles()
         if u.role in need_mfa and not trust: r["mfa_setup_required"] = True
         return r
     # ---- file storage and malware scanning ----

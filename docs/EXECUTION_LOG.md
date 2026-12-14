@@ -109,3 +109,9 @@
 - Six endpoints (`/applications`, `/calculations`, `/carbon/operational`, `/carbon/embodied`, `/energy/savings`, `/inspections`) never ran their ownership check because it followed a `raise` on the same line. Impact: SQLite/dev no isolation on those writes; PostgreSQL RLS hid other organisations' buildings but a view-only project-team member could still write. Fixed; two regression tests added (the ownership test fails on the old code on both databases; the static scan finds no other unreachable statements in `app/`).
 - Full suites after the fix (clean runs): PostgreSQL 141 passed; SQLite 139 passed, 2 skipped.
 - Not proven: write isolation for every route; external penetration test; Docker image scan.
+
+## 2026-12-14 — Phase 8: role-check audit and MFA default
+
+- Static audit of 26 write routes without a literal `need(...)`: all self-service or delegating to helpers that check role and ownership; none unguarded.
+- In production, MFA enrolment is required by default for admin, authority and assessor when `REQUIRE_MFA_ROLES` is unset (empty value disables). Test added.
+- Full suites (clean runs): PostgreSQL 142 passed; SQLite 140 passed, 2 skipped. CI on `ff13a64` green; the run for `4848a42` was still in progress when last checked.

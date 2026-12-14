@@ -3409,3 +3409,12 @@ def test_phase8_no_unreachable_statements_after_raise_or_return():
                     for i, st in enumerate(seq[:-1]):
                         if isinstance(st, (ast.Raise, ast.Return, ast.Continue, ast.Break)): bad.append(f"{p}:{seq[i + 1].lineno}")
     assert not bad, "statements that can never run: " + ", ".join(bad)
+
+
+def test_phase8_mfa_roles_default_in_production(monkeypatch):
+    from app.main import mfa_roles
+    monkeypatch.delenv("REQUIRE_MFA_ROLES", raising=False); monkeypatch.delenv("APP_ENV", raising=False)
+    assert mfa_roles() == []
+    monkeypatch.setenv("APP_ENV", "production"); assert mfa_roles() == ["admin", "authority", "assessor"]
+    monkeypatch.setenv("REQUIRE_MFA_ROLES", ""); assert mfa_roles() == []
+    monkeypatch.setenv("REQUIRE_MFA_ROLES", "admin, owner"); assert mfa_roles() == ["admin", "owner"]
