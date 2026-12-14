@@ -2,19 +2,19 @@
 
 Figures below are from runs on this repository's own test suites. Each line says what was run; nothing is claimed beyond that.
 
-## Latest full runs (2026-12-14, after the ownership-check fix and the MFA default)
+## Latest full runs (2026-12-14, after the strict content security policy)
 
 | Suite | Result | Notes |
 |---|---|---|
-| `pytest tests` on PostgreSQL 16 (restricted role `gb_app`, row-level security, schema built by the real migrations) | **142 passed** | 5 min 13 s |
-| `pytest tests` on SQLite | **140 passed, 2 skipped** | 2 min 24 s; the skipped tests need PostgreSQL features |
+| `pytest tests` on PostgreSQL 16 (restricted role `gb_app`, row-level security, schema built by the real migrations) | **143 passed** | 5 min 37 s |
+| `pytest tests` on SQLite | **141 passed, 2 skipped** | 2 min 31 s; the skipped tests need PostgreSQL features |
 | GitHub Actions CI (sqlite, postgres, docker jobs + dependency audit) | **green** on `cd72da1` (run 68) and `b6c4dce` (run 69) | includes the new pip-audit step |
 
 Earlier clean runs: 136 passed (PostgreSQL) and 134 passed + 2 skipped (SQLite) on commit `84b98f1`.
 
 ## Browser tests (real Chromium, Playwright, against a local server with seeded demo data)
 
-`tests/ui/carbon_factors.js`, `performance_page.js`, `hazard_layers.js`, `risk_matrix.js`, `connected_building.js`, `xss_tariff.js`. Each must be run once against a freshly reset server; a second run on dirty state gives false failures. Last clean runs: all passed (xss_tariff: 5 checks pass on the fixed page and 4 fail on the old one).
+`tests/ui/carbon_factors.js`, `performance_page.js`, `hazard_layers.js`, `risk_matrix.js`, `connected_building.js`, `xss_tariff.js`, and `csp_sweep.js` (every page under the strict content security policy). Each must be run once against a freshly reset server; a second run on dirty state gives false failures. Last clean runs: all passed (xss_tariff: 5 checks pass on the fixed page and 4 fail on the old one).
 
 ## Migrations
 

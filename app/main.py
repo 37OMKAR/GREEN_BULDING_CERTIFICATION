@@ -42,8 +42,9 @@ def create_app(db_url=None):
         r.headers.setdefault("X-Content-Type-Options", "nosniff"); r.headers.setdefault("X-Frame-Options", "DENY"); r.headers.setdefault("Referrer-Policy", "same-origin")
         r.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"); r.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
         if not request.url.path.startswith("/docs"):
-            # The portal page uses inline script and style, so 'unsafe-inline' stays until it is split into files; everything else is locked to this origin.
-            r.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+            # No inline script is allowed anywhere: page code is served from /static, and event handlers are data-attributes parsed by that code. Inline style *attributes* stay allowed
+            # (they cannot run code); web fonts come from Google Fonts.
+            r.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
         if (r.headers.get("content-type") or "").startswith("application/json"): r.headers.setdefault("Cache-Control", "no-store")
         if os.environ.get("APP_ENV") == "production" or os.environ.get("PUBLIC_BASE_URL", "").startswith("https://"): r.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return r
@@ -4245,6 +4246,12 @@ def create_app(db_url=None):
         if x.role == "admin" and s.query(User).filter(User.role == "admin", User.is_active == True, User.id != x.id).count() == 0: raise HTTPException(409, "cannot erase the last active administrator")
         if not i.confirm: raise HTTPException(422, "send confirm=true: this cannot be undone")
         n = as_system(s, lambda: RT.anonymise(s, x)); log(s, u.email, "user.anonymise", f"user:{uid}", n); s.commit(); return {"ok": True, "removed": n, "note": "the append-only audit log still holds the old address"}
+    STATIC_DIR = pathlib.Path(__file__).parent / "static"
+    @app.get("/static/{name}")
+    def static_file(name: str):
+        """Page scripts and stylesheets. Only plain file names ending .js or .css that exist in app/static are served (no paths)."""
+        if not re.fullmatch(r"[a-z0-9_-]+\.(js|css)", name) or not (STATIC_DIR / name).is_file(): raise HTTPException(404, "not found")
+        return Response((STATIC_DIR / name).read_bytes(), media_type="text/javascript" if name.endswith(".js") else "text/css", headers={"Cache-Control": "no-cache"})
     @app.get("/ui", response_class=HTMLResponse)
     def ui(): return (pathlib.Path(__file__).parent / "ui.html").read_text()
     return app

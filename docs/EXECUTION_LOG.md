@@ -115,3 +115,10 @@
 - Static audit of 26 write routes without a literal `need(...)`: all self-service or delegating to helpers that check role and ownership; none unguarded.
 - In production, MFA enrolment is required by default for admin, authority and assessor when `REQUIRE_MFA_ROLES` is unset (empty value disables). Test added.
 - Full suites (clean runs): PostgreSQL 142 passed; SQLite 140 passed, 2 skipped. CI on `ff13a64` green; the run for `4848a42` was still in progress when last checked.
+
+## 2026-12-14 — Phase 8: strict content security policy
+
+- Moved the portal, survey and tenant scripts and styles to `app/static/`; replaced 228 inline event-handler attributes with `data-click`/`data-change`/`data-submit` read by a strict parser and an allow-list; compound handlers became named functions. CSP now `script-src 'self'` (no unsafe-inline).
+- Browser checks (real Chromium, fresh server each): `csp_sweep.js` all pass (25 owner + 26 admin pages, ~1,800 actions, 0 violations); carbon_factors, performance_page, hazard_layers, risk_matrix, connected_building, xss_tariff all pass. CI on `6f8f5d8` (runs 74, 75) green including the container smoke step.
+- Not covered by browser clicks: handlers that were not exercised by the six functional tests only have their form and allow-list membership checked, not their behaviour.
+- Full suites after the strict-CSP change (clean runs): PostgreSQL 143 passed; SQLite 141 passed, 2 skipped. An earlier run failed 7 tests that looked for screen text in the page HTML; that text now lives in `/static/ui.js`, so those tests read the page plus its script and stylesheet (same assertions). No other test failed.

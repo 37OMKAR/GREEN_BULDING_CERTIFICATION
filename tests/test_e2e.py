@@ -60,6 +60,10 @@ def setup_app(c):
     cr = {x["code"]: x for x in c.get(f"/framework-versions/{c.vid}", headers=H("own@abc")).json()["credits"]}
     return b, app_id, cr
 
+def ui_text(c):
+    """The portal page plus its script and stylesheet: the screens' text lives in /static/ui.js since the strict content security policy moved it out of the page."""
+    return c.get("/ui").text + "\n" + c.get("/static/ui.js").text + "\n" + c.get("/static/ui.css").text
+
 EF_PROV = dict(source="Fixture citation for tests, not a real publication", source_url="https://example.org/fixture", valid_from="2020-01-01", scope=2)
 def approved_ef(c, admin, **kw):
     """Create an emission factor with full provenance and approve it (the only way to make one usable)."""
@@ -239,7 +243,7 @@ def test_gis_endpoints(c):
     assert c.get(f"/buildings/{bid}/climate-profile", headers=H("asr@cb")).status_code == 200
 
 def test_ui_has_all_screens(c):
-    h = c.get("/ui").text
+    h = ui_text(c)
     for k in ("Calculators", "Inspections", "Climate", "const esc=", "/energy/savings", "climate-profile", "/non-conformances"):
         assert k in h
     assert "X-User" not in h   # UI uses bearer tokens only
@@ -266,7 +270,7 @@ def test_attachments(c):
     assert c.get(f"/attachments/{r['id']}", headers=H("rival@x")).status_code == 404
 
 def test_ui_photo_upload_wired(c):
-    h = c.get("/ui").text
+    h = ui_text(c)
     assert 'type=file' in h and "/attachments" in h and "FileReader" in h
 
 def test_ef_list_and_carbon_ui(c):
@@ -274,7 +278,7 @@ def test_ef_list_and_carbon_ui(c):
     c.post("/emission-factors", json=dict(activity="grid", unit="kWh", kg_co2e_per_unit=0.7, source="test-sample", version="s1", year=2025), headers=a)
     r = c.get("/emission-factors", headers=H("own@abc")).json()
     assert r[0]["source"] == "test-sample" and r[0]["version"] == "s1"
-    h = c.get("/ui").text
+    h = ui_text(c)
     assert "Carbon" in h and "/carbon/operational" in h and "/carbon/embodied" in h and "never netted" in h
 
 def test_certificate_pdf_and_qr(c):
@@ -483,7 +487,7 @@ def test_evidence_files_folders_expiry(c):
     assert any("evidence" in i for i in chk["issues"])
 
 def test_ui_evidence_upload_wired(c):
-    h = c.get("/ui").text
+    h = ui_text(c)
     assert "evup(" in h and "/evidence/" in h and "FOLDERS" in h and "Expiry date" in h
 
 
@@ -575,7 +579,7 @@ def test_reinstate_blocked_after_validity_ends(c, monkeypatch):
     assert c.post(f"/certificates/{num}/reinstate", params={"reason": "Finding closed"}, headers=au).status_code == 409
 
 def test_ui_reject_withdraw_revoke_wired(c):
-    h = c.get("/ui").text
+    h = ui_text(c)
     for k in ("reasoned(", "'reject'", "'withdraw'", "certact(", "'revoke'", "'reinstate'", "Status history", "certhist("): assert k in h
 
 def under_review(c, vid, suffix):
@@ -680,7 +684,7 @@ def test_applications_are_tenant_isolated(c):
     assert c.get(f"/applications/{aid}", headers=o).status_code == 200
 
 def test_ui_threads_and_reviewer_wired(c):
-    h = c.get("/ui").text
+    h = ui_text(c)
     for k in ("thread(", "postMsg(", "obsact(", "newObs(", "review/recommend", "review/return", "OVERDUE"): assert k in h
 
 FULL = dict(name="Full Tower", category="commercial", lat=19.07, lon=72.87, built_up_area=20000, floors=20, ownership_type="private", developer_name="ABC Developers",
@@ -799,7 +803,7 @@ def test_csv_import(c):
     assert c.post("/buildings/import", json={"csv_text": "name,category,lat,lon,built_up_area,floors,evil\nZ,c,1,1,1,1,x\n"}, headers=o).json()["invalid"] == 1   # unknown column
 
 def test_ui_building_profile_wired(c):
-    h = c.get("/ui").text
+    h = ui_text(c)
     for k in ("bprofile(", "saveNew(", "saveB(", "setStage(", "addFloor(", "profile_completeness", "Change history", "PATCH"): assert k in h
 
 rls_only = pytest.mark.skipif(not os.environ.get("TEST_APP_DATABASE_URL"), reason="needs TEST_APP_DATABASE_URL (restricted PostgreSQL role)")
@@ -3418,3 +3422,29 @@ def test_phase8_mfa_roles_default_in_production(monkeypatch):
     monkeypatch.setenv("APP_ENV", "production"); assert mfa_roles() == ["admin", "authority", "assessor"]
     monkeypatch.setenv("REQUIRE_MFA_ROLES", ""); assert mfa_roles() == []
     monkeypatch.setenv("REQUIRE_MFA_ROLES", "admin, owner"); assert mfa_roles() == ["admin", "owner"]
+
+
+def test_phase8_strict_csp_and_no_inline_code(c):
+    import re, pathlib
+    csp = c.get("/ui").headers["content-security-policy"]
+    script_src = re.search(r"script-src ([^;]*)", csp).group(1)
+    assert script_src == "'self'", script_src            # no 'unsafe-inline', no 'unsafe-eval'
+    assert "unsafe-eval" not in csp and "frame-ancestors 'none'" in csp
+    app_dir = pathlib.Path("app")
+    for name in ("ui.html", "survey.html", "tenant.html"):
+        h = (app_dir / name).read_text()
+        assert not re.search(r"<script(?![^>]*\bsrc=)", h), name + " has an inline script"
+        assert "<style" not in h, name + " has an inline style block"
+        assert not re.search(r"\son[a-z]+\s*=\s*[\"']", h, re.I), name + " has an inline event handler attribute"
+    js = (app_dir / "static" / "ui.js").read_text()
+    assert not re.search(r"(?<=\s)on(click|change|submit|input|keydown|keyup|load|error)=[\"']", js), "ui.js builds inline handler attributes"
+    acts = set(re.search(r"^const ACT=\{(.*?)\};", js, re.M | re.S).group(1).split(","))
+    used = {re.match(r"\s*([A-Za-z_$][\w$]*)", m.group(1) or m.group(2)).group(1) for m in re.finditer(r"""(?<=\s)data-(?:click|change|submit)=(?:"([A-Za-z_$][^"]*)"|'([A-Za-z_$][^']*)')""", js + (app_dir / "ui.html").read_text())}
+    assert used and not (used - acts), sorted(used - acts)
+    # the static route serves only plain .js/.css names that exist
+    assert c.get("/static/ui.js").status_code == 200 and c.get("/static/ui.css").status_code == 200
+    for bad in ("../main.py", "ui.html", "..%2fmain.py", "ui.js%00", "nope.js", "UI.JS"):
+        assert c.get("/static/" + bad).status_code == 404, bad
+    # the public pages still carry the token for their script, escaped to a safe alphabet
+    r = c.get("/s/abc-DEF_123"); assert r.status_code == 200 and 'name="page-token" content="abc-DEF_123"' in r.text and "<script>" not in r.text
+    r = c.get("/t/abc%22%3E%3Cscript%3E"); assert r.status_code == 200 and "<script>" not in r.text and "abc" in r.text

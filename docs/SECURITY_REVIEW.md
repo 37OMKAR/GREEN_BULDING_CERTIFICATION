@@ -10,7 +10,7 @@ Dated 2026-12-14. Everything below was checked in this repository; what was run 
 |---|---|---|
 | Unauthenticated routes | Enumerated all 356 registered routes with their dependencies; 28 have no sign-in dependency | All 28 are intended public endpoints: health, login/MFA/SSO, password reset and invite, public certificate verification, ingest (key-authenticated), survey/tenant token pages, the UI shell, API docs. |
 | API schema exposure | Code review | **Fixed.** In production `/docs` was already off but `/openapi.json` still listed every route; it is now off too. |
-| Security headers | Code review + test | **Added** Content-Security-Policy (`default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`), Permissions-Policy, Cross-Origin-Opener-Policy, `Cache-Control: no-store` on JSON, HSTS when served over https. Already present: nosniff, X-Frame-Options, Referrer-Policy. **Limit:** the portal page uses inline script and style, so the CSP keeps `'unsafe-inline'` for script and style until the page is split into files; it therefore gives clickjacking, framing, plugin and exfiltration-target protection but is not a strong XSS mitigation yet. |
+| Security headers and CSP | Code review + tests + real-browser sweep | **Added** Content-Security-Policy, Permissions-Policy, Cross-Origin-Opener-Policy, `Cache-Control: no-store` on JSON, HSTS over https (nosniff, X-Frame-Options and Referrer-Policy were already there). **The policy is now strict for script:** `script-src 'self'` with no `unsafe-inline` or `unsafe-eval`. To make that possible the portal's inline script and style were moved to `/static/ui.js` and `/static/ui.css` (likewise the survey and tenant pages), and all 228 inline `onclick`/`onchange`/`onsubmit` handlers became `data-click`/`data-change`/`data-submit` attributes holding one call with literal arguments. A small parser reads them (never `eval`); only functions in an explicit allow-list (`ACT`) can be called, so injected markup cannot run arbitrary code. Compound handlers became named functions. **Remaining limits:** inline `style="..."` attributes are still allowed (`style-src-attr 'unsafe-inline'`; they cannot run code); fonts come from Google Fonts; an XSS that injects an element with a `data-click` could still call an allow-listed function with literal arguments, so output escaping remains the primary defence. Checked by `test_phase8_strict_csp_and_no_inline_code` and the browser sweep `tests/ui/csp_sweep.js` (25 owner and 26 administrator pages, about 1,800 rendered actions, no CSP violation, none unparsed) plus the six functional browser tests, all passing under the strict policy. |
 | Request size | Code review | **Added** a body-size limit (`MAX_BODY_BYTES`, default 20 MiB) that rejects a declared oversize body with 413. A request without Content-Length is not measured by the app; the reverse proxy (Caddy in the compose file) must cap bodies as well. |
 | Rate limiting | Code review | The in-process limiter was off unless `RATE_LIMIT_PER_MIN` was set and its table never shrank. **Fixed:** defaults to 600/min in production, and idle keys are dropped. It is still per worker; login lockout is database-backed and shared. |
 | First-run takeover | Code review | `POST /bootstrap` is open until the first user exists. **Added** optional `BOOTSTRAP_TOKEN` (header `X-Bootstrap-Token`); when set it is required. Recommended in production. |
@@ -31,6 +31,8 @@ Dated 2026-12-14. Everything below was checked in this repository; what was run 
 
 - `test_phase8_security_headers_limits_and_bootstrap_token` (headers, HSTS, 413, bootstrap token, production hides the schema)
 - `test_phase8_sso_issuer_refuses_private_addresses`
+- `test_phase8_strict_csp_and_no_inline_code`
+- `tests/ui/csp_sweep.js` (real browser, every page)
 - `test_phase8_mfa_roles_default_in_production`
 - `test_phase8_cross_tenant_read_sweep`
 - `test_phase8_building_ownership_enforced_on_writes`
@@ -43,6 +45,6 @@ Dated 2026-12-14. Everything below was checked in this repository; what was run 
 - Write-side isolation is not proven for every route (see the cross-tenant writes row).
 - Docker images were not vulnerability-scanned. The image is built in CI and a smoke step checks it starts, runs as non-root and carries no secrets; the full compose stack has not been run. A `.dockerignore` now keeps local databases, uploads, keys and `.git` out of any local build. The app container trusts forwarded headers from any source (`--forwarded-allow-ips=*`), which is only safe because the production compose file publishes just Caddy's ports.
 - No review of the BACnet gateway against real devices, nor of the third-party services' own security.
-- CSP still allows inline script/style (see above).
+- Inline `style` attributes are still allowed by the CSP (see above).
 - Per-user rate limits are per worker, not shared.
 - Backup and restore was demonstrated once on a small test database only (`docs/BACKUP_AND_RESTORE.md`), not on a production host.
