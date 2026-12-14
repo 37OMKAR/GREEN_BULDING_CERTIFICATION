@@ -103,3 +103,9 @@
 - CI green on `cd72da1` (run 68) and `b6c4dce` (run 69), including the dependency audit and docker jobs.
 - Scheduler loop now logs tick-level failures. Only the scheduler and Phase 8 tests (5) were re-run for this one-line change; full suites were last run on `cd72da1` (139 PostgreSQL / 137 SQLite).
 - New `scripts/backup_restore_check.sh`; run on the test database: dump and restore succeeded, row counts, RLS and policies identical, revision 0047. Small data only; production RPO/RTO not measured.
+
+## 2026-12-14 — Phase 8: authorisation bug found by the write sweep
+
+- Six endpoints (`/applications`, `/calculations`, `/carbon/operational`, `/carbon/embodied`, `/energy/savings`, `/inspections`) never ran their ownership check because it followed a `raise` on the same line. Impact: SQLite/dev no isolation on those writes; PostgreSQL RLS hid other organisations' buildings but a view-only project-team member could still write. Fixed; two regression tests added (the ownership test fails on the old code on both databases; the static scan finds no other unreachable statements in `app/`).
+- Full suites after the fix (clean runs): PostgreSQL 141 passed; SQLite 139 passed, 2 skipped.
+- Not proven: write isolation for every route; external penetration test; Docker image scan.

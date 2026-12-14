@@ -3376,3 +3376,36 @@ def test_phase8_cross_tenant_read_sweep(c):
         if rx.status_code == 200 and rx.content not in (b"[]", b"{}", b"null") and url not in allowed: unexpected.append((url, rx.status_code))
     assert swept > 100, swept
     assert not unexpected, unexpected
+
+
+def test_phase8_building_ownership_enforced_on_writes(c):
+    """These endpoints take a building id in the body. A user of another organisation must not act on the building, and a view-only project-team member must not write.
+    (A one-line bug once put the ownership check after a raise on the same line, so it never ran; PostgreSQL row-level security hid the building, SQLite did not.)"""
+    b, aid, cr = setup_app(c); o = H("own@abc"); bid = b["id"]
+    mkuser(c, "out@teamless", org="Teamless Org"); out = H("out@teamless")
+    mkuser(c, "view@team", org="Team Org"); mkuser(c, "edit@team", org="Team Org"); viewer = H("view@team"); editor = H("edit@team")
+    assert c.post(f"/buildings/{bid}/team", json={"email": "view@team", "access": "view"}, headers=o).status_code == 200
+    assert c.post(f"/buildings/{bid}/team", json={"email": "edit@team", "access": "contribute"}, headers=o).status_code == 200
+    calls = [("/applications", {"building_id": bid, "version_id": c.vid}), ("/calculations", {"building_id": bid, "indicator": "x", "inputs": {}}),
+             ("/carbon/operational", {"building_id": bid, "lines": []}), ("/carbon/embodied", {"building_id": bid, "materials": []}),
+             ("/energy/savings", {"building_id": bid, "baseline_year": "2023", "reporting_year": "2024", "baseline_kwh": 1, "actual_kwh": 1}),
+             ("/inspections", {"building_id": bid, "notes": "x", "lat": 1.0, "lon": 1.0})]
+    for url, body in calls:
+        r = c.post(url, json=body, headers=out); assert r.status_code == 404, (url, "outsider", r.status_code, r.text[:120])
+        r = c.post(url, json=body, headers=viewer); assert r.status_code == 403, (url, "view-only member", r.status_code, r.text[:120])
+        r = c.post(url, json=body, headers=editor); assert r.status_code not in (403, 404), (url, "edit member", r.status_code, r.text[:120])
+
+
+def test_phase8_no_unreachable_statements_after_raise_or_return():
+    """`if cond: raise X; check()` on one line puts check() inside the if, after the raise, so it never runs. This is how an authorisation check once went dead; the scan covers every module under app/."""
+    import ast, pathlib
+    bad = []
+    for p in sorted(pathlib.Path("app").glob("*.py")):
+        src = p.read_text(); tree = ast.parse(src)
+        for n in ast.walk(tree):
+            for fld in ("body", "orelse", "finalbody"):
+                seq = getattr(n, fld, None)
+                if isinstance(seq, list):
+                    for i, st in enumerate(seq[:-1]):
+                        if isinstance(st, (ast.Raise, ast.Return, ast.Continue, ast.Break)): bad.append(f"{p}:{seq[i + 1].lineno}")
+    assert not bad, "statements that can never run: " + ", ".join(bad)

@@ -1064,7 +1064,8 @@ def create_app(db_url=None):
     @app.post("/applications")
     def mk_app(i: AppIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); b = s.get(Building, i.building_id); v = s.get(FrameworkVersion, i.version_id)
-        if not b: raise HTTPException(404, "building"); own(s, u, b)
+        if not b: raise HTTPException(404, "building")
+        own(s, u, b)
         if not v or not v.published: raise HTTPException(422, "framework version must be published")
         if not FW.enabled(v): raise HTTPException(422, f"this framework version is {v.lifecycle.replace('_', ' ')} and is not enabled for certification applications")
         if FW_state(v) != "in_force": raise HTTPException(422, f"this framework version is {FW_state(v).replace('_', ' ')}" + (f" (effective {v.effective_from})" if v.effective_from and FW_state(v) == "scheduled" else "") + "; use a version that is in force (see /framework-versions/available)")
@@ -3293,7 +3294,8 @@ def create_app(db_url=None):
     @app.post("/calculations")
     def calc(i: CalcIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "assessor", "admin"); b = s.get(Building, i.building_id)
-        if not b: raise HTTPException(404); own(s, u, b)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
         if i.basis not in ("design_estimate", "measured", "calculated", "self_reported"): raise HTTPException(422, "invalid basis")
         if i.indicator not in SIMPLE: raise HTTPException(422, f"unknown indicator; choose {sorted(SIMPLE)}")
         try: v, unit, method = SIMPLE[i.indicator](**i.inputs)
@@ -3374,7 +3376,8 @@ def create_app(db_url=None):
     @app.post("/carbon/operational")
     def carbon(i: GhgIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "admin"); b = s.get(Building, i.building_id)
-        if not b: raise HTTPException(404); own(s, u, b)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
         items = []
         for l in i.lines:
             f = s.get(EmissionFactor, l.factor_id)
@@ -3396,7 +3399,8 @@ def create_app(db_url=None):
     @app.post("/carbon/embodied")
     def embodied(i: EmbIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "admin"); b = s.get(Building, i.building_id)
-        if not b: raise HTTPException(404); own(s, u, b)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
         lines = []; registry = 0
         for m in i.materials:
             d = m.model_dump(exclude={"factor_id"})
@@ -3422,7 +3426,8 @@ def create_app(db_url=None):
     @app.post("/energy/savings")
     def savings(i: SaveIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant", "assessor", "admin"); b = s.get(Building, i.building_id)
-        if not b: raise HTTPException(404); own(s, u, b)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
         if i.baseline_year == i.reporting_year: raise HTTPException(422, "baseline and reporting year must differ")
         try: r = C.energy_savings(i.baseline_kwh, i.actual_kwh, [d.model_dump() for d in i.drivers])
         except C.CalcError as e: raise HTTPException(422, str(e))
@@ -3613,7 +3618,8 @@ def create_app(db_url=None):
     @app.post("/inspections")
     def inspect(i: InspIn, u=Depends(user), s=Depends(db)):
         need(u, "assessor", "consultant", "owner", "contractor"); b = s.get(Building, i.building_id)
-        if not b: raise HTTPException(404); own(s, u, b)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
         h = hashlib.sha256(i.photo_content.encode()).hexdigest() if i.photo_content else None
         try: cl, failed = CN.check_inspection(i.kind, i.checklist)
         except CN.ConstructionError as e: raise HTTPException(422, str(e))

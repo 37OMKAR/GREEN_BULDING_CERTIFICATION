@@ -2,12 +2,12 @@
 
 Figures below are from runs on this repository's own test suites. Each line says what was run; nothing is claimed beyond that.
 
-## Latest full runs (2026-12-14)
+## Latest full runs (2026-12-14, after the ownership-check fix)
 
 | Suite | Result | Notes |
 |---|---|---|
-| `pytest tests` on PostgreSQL 16 (restricted role `gb_app`, row-level security, schema built by the real migrations) | **139 passed** | 5 min 33 s |
-| `pytest tests` on SQLite | **137 passed, 2 skipped** | 2 min 23 s; the skipped tests need PostgreSQL features |
+| `pytest tests` on PostgreSQL 16 (restricted role `gb_app`, row-level security, schema built by the real migrations) | **141 passed** | 5 min 32 s |
+| `pytest tests` on SQLite | **139 passed, 2 skipped** | 2 min 30 s; the skipped tests need PostgreSQL features |
 | GitHub Actions CI (sqlite, postgres, docker jobs + dependency audit) | **green** on `cd72da1` (run 68) and `b6c4dce` (run 69) | includes the new pip-audit step |
 
 Earlier clean runs: 136 passed (PostgreSQL) and 134 passed + 2 skipped (SQLite) on commit `84b98f1`.
