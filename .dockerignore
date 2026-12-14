@@ -1,0 +1,18 @@
+# Keep local state, secrets and development files out of the image (COPY . . would otherwise include them)
+.git
+.github
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+*.db
+uploads/
+secrets/
+*.pem
+*.p12
+.env
+.env.*
+!.env.production.example
+tests/
+docs/
+node_modules

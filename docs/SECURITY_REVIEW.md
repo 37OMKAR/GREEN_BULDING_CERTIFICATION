@@ -41,7 +41,7 @@ Dated 2026-12-14. Everything below was checked in this repository; what was run 
 
 - No third-party penetration test, no dynamic scanner (e.g. ZAP), no fuzzing.
 - Write-side isolation is not proven for every route (see the cross-tenant writes row).
-- Docker images were not scanned; the Docker stack has not been built or run in a real environment.
+- Docker images were not vulnerability-scanned. The image is built in CI and a smoke step checks it starts, runs as non-root and carries no secrets; the full compose stack has not been run. A `.dockerignore` now keeps local databases, uploads, keys and `.git` out of any local build. The app container trusts forwarded headers from any source (`--forwarded-allow-ips=*`), which is only safe because the production compose file publishes just Caddy's ports.
 - No review of the BACnet gateway against real devices, nor of the third-party services' own security.
 - CSP still allows inline script/style (see above).
 - Per-user rate limits are per worker, not shared.

@@ -26,7 +26,7 @@ See `docs/SECURITY_REVIEW.md`: route inventory, cross-tenant read sweep (test ke
 
 ## Known gaps in testing
 
-- Docker build and the production compose stack have not been run in a real environment.
+- The Docker image is built in CI on every push; a CI step now also starts it, checks `/healthz`, a non-root user and the absence of secrets/test files (result in `docs/EXECUTION_LOG.md` once CI has run). The production compose stack (PostgreSQL, ClamAV, Caddy) has not been run anywhere.
 - No load, soak or failover testing.
 - External services were never called live: Open-Meteo and NASA POWER parsers, the BACnet gateway (no real devices), the LongCat endpoint, SMTP, ClamAV, S3, OIDC providers.
 - Browser tests cover specific pages, not every form.
