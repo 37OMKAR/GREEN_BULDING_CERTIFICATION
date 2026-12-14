@@ -1,7 +1,33 @@
 # Test report
 
-Latest runs on this build (framework lifecycle phase):
-- SQLite: 117 passed, 2 skipped.
-- PostgreSQL (restricted role, RLS): run started after the SQLite pass; result recorded in EXECUTION_LOG.md when it finishes.
-- Migration 0036 upgrade/downgrade/upgrade and `alembic check` on PostgreSQL: clean.
-- Not run: Docker build, production-config checks, form-level browser interaction tests.
+Figures below are from runs on this repository's own test suites. Each line says what was run; nothing is claimed beyond that.
+
+## Latest full runs (2026-12-14)
+
+| Suite | Result | Notes |
+|---|---|---|
+| `pytest tests` on PostgreSQL 16 (restricted role `gb_app`, row-level security, schema built by the real migrations) | **139 passed** | 5 min 33 s |
+| `pytest tests` on SQLite | **137 passed, 2 skipped** | 2 min 23 s; the skipped tests need PostgreSQL features |
+| GitHub Actions CI (sqlite, postgres, docker jobs + dependency audit) | see `docs/EXECUTION_LOG.md`; run 67 on `7672f82` was green | the run for the Phase 8 commit is recorded there when it ends |
+
+Earlier clean runs: 136 passed (PostgreSQL) and 134 passed + 2 skipped (SQLite) on commit `84b98f1`.
+
+## Browser tests (real Chromium, Playwright, against a local server with seeded demo data)
+
+`tests/ui/carbon_factors.js`, `performance_page.js`, `hazard_layers.js`, `risk_matrix.js`, `connected_building.js`, `xss_tariff.js`. Each must be run once against a freshly reset server; a second run on dirty state gives false failures. Last clean runs: all passed (xss_tariff: 5 checks pass on the fixed page and 4 fail on the old one).
+
+## Migrations
+
+Upgrade, downgrade and upgrade again plus `alembic check` were run on a fresh PostgreSQL database for each new migration through 0047; all clean.
+
+## Security checks run
+
+See `docs/SECURITY_REVIEW.md`: route inventory, cross-tenant read sweep (test kept), RLS catalogue check, `pip-audit`, `bandit`, secret scan.
+
+## Known gaps in testing
+
+- Docker build and the production compose stack have not been run in a real environment.
+- No load, soak or failover testing.
+- External services were never called live: Open-Meteo and NASA POWER parsers, the BACnet gateway (no real devices), the LongCat endpoint, SMTP, ClamAV, S3, OIDC providers.
+- Browser tests cover specific pages, not every form.
+- Requirement-level correctness of the 40 under-validation framework definitions is not tested; the tests check structure and totals only.

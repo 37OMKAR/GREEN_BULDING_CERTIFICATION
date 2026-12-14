@@ -1,4 +1,4 @@
-import hashlib, json, pathlib
+import hashlib, json, logging, pathlib
 from fastapi.responses import HTMLResponse, Response
 from fastapi import FastAPI, Depends, Header, HTTPException, Request
 import datetime as dt
@@ -3937,7 +3937,7 @@ def create_app(db_url=None):
         def loop():
             while not stop_flag.wait(15):
                 try: scheduler_tick()
-                except Exception: pass
+                except Exception: logging.getLogger("scheduler").exception("scheduler tick failed")      # per-job results are stored; this catches a failure of the tick itself (e.g. database down)
         threading.Thread(target=loop, name="scheduler", daemon=True).start()
     @app.on_event("shutdown")
     def stop_scheduler(): stop_flag.set()
