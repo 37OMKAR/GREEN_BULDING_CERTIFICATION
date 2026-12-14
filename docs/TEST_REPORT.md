@@ -8,7 +8,7 @@ Figures below are from runs on this repository's own test suites. Each line says
 |---|---|---|
 | `pytest tests` on PostgreSQL 16 (restricted role `gb_app`, row-level security, schema built by the real migrations) | **139 passed** | 5 min 33 s |
 | `pytest tests` on SQLite | **137 passed, 2 skipped** | 2 min 23 s; the skipped tests need PostgreSQL features |
-| GitHub Actions CI (sqlite, postgres, docker jobs + dependency audit) | see `docs/EXECUTION_LOG.md`; run 67 on `7672f82` was green | the run for the Phase 8 commit is recorded there when it ends |
+| GitHub Actions CI (sqlite, postgres, docker jobs + dependency audit) | **green** on `cd72da1` (run 68) and `b6c4dce` (run 69) | includes the new pip-audit step |
 
 Earlier clean runs: 136 passed (PostgreSQL) and 134 passed + 2 skipped (SQLite) on commit `84b98f1`.
 

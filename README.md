@@ -328,7 +328,7 @@ Open `/ui` for the portal and `/docs` for the interactive API reference. Hosting
 |---|---|
 | Full suite, PostgreSQL + RLS (Phase 8 change on `7672f82`) | **139 passed** |
 | Full suite, SQLite (Phase 8 change on `7672f82`) | **137 passed**, 2 skipped |
-| CI (3 jobs: sqlite, postgres, docker) | green on `84b98f1` (run 66) |
+| CI (3 jobs: sqlite, postgres, docker) | green on `b6c4dce` (run 69) |
 | Browser tests (Playwright) | carbon factors, performance page, hazard layers |
 | Migrations | upgrade / downgrade / upgrade and `alembic check` clean through 0047 |
 

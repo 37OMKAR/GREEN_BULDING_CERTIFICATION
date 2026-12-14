@@ -40,4 +40,4 @@ Dated 2026-12-14. Everything below was checked in this repository; what was run 
 - No review of the BACnet gateway against real devices, nor of the third-party services' own security.
 - CSP still allows inline script/style (see above).
 - Per-user rate limits are per worker, not shared.
-- Backups and restore have not been demonstrated.
+- Backup and restore was demonstrated once on a small test database only (`docs/BACKUP_AND_RESTORE.md`), not on a production host.

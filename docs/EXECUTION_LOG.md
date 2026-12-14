@@ -97,3 +97,9 @@
 - Fixed: stored XSS in tariff time-of-use names, `/openapi.json` exposed in production, no CSP/HSTS/Permissions-Policy, no body-size limit, limiter off by default in production and unbounded, optional bootstrap token, SSO issuer private-address refusal; CI runs `pip-audit`.
 - Full suites on this change (clean runs): PostgreSQL 139 passed; SQLite 137 passed, 2 skipped. Browser test `tests/ui/xss_tariff.js`: 5 PASS on the fixed page, 4 FAIL on the old page.
 - Open: write-side IDOR sweep inconclusive for 103 routes; no external penetration test; CSP still allows inline script/style; Docker images not scanned. Details in `docs/SECURITY_REVIEW.md`.
+
+## 2026-12-14 — Phase 8 continued: CI, scheduler logging, backup/restore demonstration
+
+- CI green on `cd72da1` (run 68) and `b6c4dce` (run 69), including the dependency audit and docker jobs.
+- Scheduler loop now logs tick-level failures. Only the scheduler and Phase 8 tests (5) were re-run for this one-line change; full suites were last run on `cd72da1` (139 PostgreSQL / 137 SQLite).
+- New `scripts/backup_restore_check.sh`; run on the test database: dump and restore succeeded, row counts, RLS and policies identical, revision 0047. Small data only; production RPO/RTO not measured.
