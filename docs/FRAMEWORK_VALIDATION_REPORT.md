@@ -2,7 +2,7 @@
 
 Generated from `data/frameworks/*.json` (fields `lifecycle`, `validation`, `provenance`). **Validated** here means structural validation only: credit names, point allocations, mandatory flags and certification thresholds were checked against the published checklist, and the calculated point total equals the source total. It does not mean the requirement text has been verified, and it is not an authorisation to issue an official rating.
 
-**Summary:** 49 versions: 10 validated, 37 under validation, 2 imported (counted from `data/frameworks/*.json`; asserted by `test_docs_framework_counts_match_data`).
+**Summary:** 51 versions: 10 validated, 39 under validation, 2 imported (counted from `data/frameworks/*.json`; asserted by `test_docs_framework_counts_match_data`).
 
 Lifecycle states: imported, under_validation, validated, suspended, superseded. A version is published into the catalogue regardless of state, but new certification applications are accepted only for **validated** versions that are in force (`app/frameworks.py: enabled`). A version cannot be moved to validated while it records unresolved issues, has no provenance, or its integrity report is unclean (`PUT /framework-versions/{id}/lifecycle`).
 
@@ -21,6 +21,8 @@ Lifecycle states: imported, under_validation, validated, suspended, superseded. 
 | IGBC-HC-NEW | IGBC Green Healthcare Facilities (new facility) | 1.0 | 59 | 12 | 100 | 100 | 0 | 3 | validated | yes | - |
 | IGBC-HOMES | IGBC Green Homes | 3.0 | 47 | 10 | 100 | 100 | 0 | 3 | validated | yes | - |
 | IGBC-HWB | IGBC Health and Well-being | pilot | 31 | 4 | 100 | 100 | 0 | not set | under_validation | no | Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued. |
+| IGBC-HOTELS-EX | IGBC Green Hotels (existing hotels) | pilot | 58 | 10 | 100 | 100 | 0 | not set | under_validation | no | Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued. |
+| IGBC-HOTELS-NEW | IGBC Green Hotels (new hotels) | pilot | 60 | 11 | 100 | 100 | 0 | not set | under_validation | no | Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued. |
 | IGBC-INT-EX | IGBC Green Interiors (existing interiors) | 1.0 | 30 | 3 | 75 | 75 | 0 | not set | under_validation | no | Certificate validity is not stated in the abridged guide; an administrator must configure it (clone the version, set the period, publish) before certificates are issued. |
 | IGBC-INT-NEW | IGBC Green Interiors (new interiors) | 1.0 | 37 | 3 | 100 | 100 | 0 | not set | under_validation | no | Certificate validity is not stated in the abridged guide; an administrator must configure it (clone the version, set the period, publish) before certificates are issued. |
 | IGBC-LAND-L | IGBC Green Landscape (large parks, over 5 acres) | pilot | 55 | 7 | 100 | 100 | 0 | not set | under_validation | no | Certificate validity is not stated in the abridged guide; an administrator must configure it (clone the version, set the period, publish) before certificates are issued. |

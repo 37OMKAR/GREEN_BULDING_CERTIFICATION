@@ -76,3 +76,10 @@
 - Bug found on PostgreSQL only: the first 0047 select policy was admin-only, so `INSERT ... RETURNING` was refused for owners; the policy is now building-scoped. SQLite hides this class of error.
 - Tests: `test_ai_provider_layer_usage_and_guard` (passes on SQLite and PostgreSQL). Docs: `docs/AI_INTEGRATION.md` rewritten.
 - Still open in Phase 7: billing (the existing fee schedules and invoices have no payment provider), finance, marketplace, LLM-assisted document mapping.
+
+## 2026-12-14 — IGBC Green Hotels (pilot) loaded
+
+- The Hotels page on igbc.in links the pilot Abridged Reference Guide (public PDF). Checklist transcribed into `igbc_hotels_new` (60 credits) and `igbc_hotels_ex` (58 credits); module totals and the printed 100 agree for both; thresholds 50/60/70/80; validity not stated, so it is unset and an administrator must configure it. Lifecycle `under_validation`.
+- Totals now: 51 framework files — 10 validated, 39 under validation, 2 imported. IGBC coverage: 24 of 32 named ratings loaded; 8 have no public guide (Cities, Existing Cities, Hill Habitat, MRTS, Existing MRTS, Railway Stations, High Speed Rail, Schools).
+- Checked: framework/doc-count tests on SQLite (3 passed). Full suites for this commit: see below once run.
+- Unsloth/LongCat was not used: no API key or tool is available here and the host is not reachable from this sandbox.

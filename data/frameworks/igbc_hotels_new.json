@@ -1,0 +1,477 @@
+{
+ "_source": "IGBC Green Hotels (new hotels): IGBC Green Hotels Rating System (Pilot Version), Abridged Reference Guide, published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-HOTELS-NEW",
+ "name": "IGBC Green Hotels (new hotels)",
+ "version": "pilot",
+ "building_types": [
+  "hospitality"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 50
+  },
+  {
+   "name": "Silver",
+   "min_points": 60
+  },
+  {
+   "name": "Gold",
+   "min_points": 70
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": null,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SS-M1",
+   "category": "Sustainable Sites",
+   "name": "Statutory Compliances",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SS-M2",
+   "category": "Sustainable Sites",
+   "name": "Soil Erosion Control",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SS-M3",
+   "category": "Sustainable Sites",
+   "name": "Universal Design",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SS-C1",
+   "category": "Sustainable Sites",
+   "name": "Sustainable Landscape",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C2",
+   "category": "Sustainable Sites",
+   "name": "Heat Island Reduction, Roof & Non-roof",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C3",
+   "category": "Sustainable Sites",
+   "name": "Nocturnal Environment Protection",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SS-C4",
+   "category": "Sustainable Sites",
+   "name": "Climate Resilience and Mitigation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-M1",
+   "category": "Water Conservation",
+   "name": "Rainwater Harvesting",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-M2",
+   "category": "Water Conservation",
+   "name": "Water Efficiency",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WC-C1",
+   "category": "Water Conservation",
+   "name": "Enhanced Rainwater Harvesting",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C2",
+   "category": "Water Conservation",
+   "name": "Enhanced Water Efficiency",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "WC-C3",
+   "category": "Water Conservation",
+   "name": "Water Efficient Dishwashing System",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C4",
+   "category": "Water Conservation",
+   "name": "Water Efficient Laundry System",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WC-C5",
+   "category": "Water Conservation",
+   "name": "Irrigation Management",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-C6",
+   "category": "Water Conservation",
+   "name": "Waste Water Treatment",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "WC-C7",
+   "category": "Water Conservation",
+   "name": "Alternative Water Performance",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WC-C8",
+   "category": "Water Conservation",
+   "name": "Water Metering and Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-M1",
+   "category": "Energy Efficiency",
+   "name": "Eco Friendly Refrigerant",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-M2",
+   "category": "Energy Efficiency",
+   "name": "Minimum Energy Performance",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-M3",
+   "category": "Energy Efficiency",
+   "name": "Commissioning Plan for Building Equipment & Systems",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Eco-Friendly Refrigerant",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Enhanced Energy Performance",
+   "mandatory": false,
+   "max_points": 8
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficient Kitchen System",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EE-C4",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficient Cold Room",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C5",
+   "category": "Energy Efficiency",
+   "name": "Domestic Hot Water System",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C6",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficient Laundry System",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C7",
+   "category": "Energy Efficiency",
+   "name": "Energy Efficient Dish Washing System",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C8",
+   "category": "Energy Efficiency",
+   "name": "Energy Recovery Systems",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EE-C10",
+   "category": "Energy Efficiency",
+   "name": "Energy Performance",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MS-M1",
+   "category": "Material Stewardship",
+   "name": "Waste Segregation & Circularity",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MS-C1",
+   "category": "Material Stewardship",
+   "name": "Sustainable Procurement",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MS-C2",
+   "category": "Material Stewardship",
+   "name": "Waste Footprint Reduction",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MS-C3",
+   "category": "Material Stewardship",
+   "name": "Green Products",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MS-C4",
+   "category": "Material Stewardship",
+   "name": "Organic Waste Management",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "CN-C1",
+   "category": "Carbon Neutrality",
+   "name": "Embodied Carbon Optimization",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "CN-C2",
+   "category": "Carbon Neutrality",
+   "name": "Green Power",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "CN-C3",
+   "category": "Carbon Neutrality",
+   "name": "Promotion of Local Economy",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "CN-C4",
+   "category": "Carbon Neutrality",
+   "name": "Sustainable Transportation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "CN-C5",
+   "category": "Carbon Neutrality",
+   "name": "GHG Inventorisation and Roadmap",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "EGW-M1",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Minimum Fresh Air Ventilation",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EGW-M2",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Tobacco Smoke Control",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "EGW-C1",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Daylighting",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EGW-C2",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Connectivity with Nature",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EGW-C3",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Low Emitting Materials",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EGW-C4",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Wellbeing Facilities",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EGW-C5",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Vernacular Art and Culture",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EGW-C6",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Inclusive Guest Experience",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EGW-C7",
+   "category": "Environment for Guest Wellbeing",
+   "name": "IEQ Monitoring and Management",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EGW-C8",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Guest Comfort Feedback",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EGW-C9",
+   "category": "Environment for Guest Wellbeing",
+   "name": "Green Education",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HFB-C1",
+   "category": "Healthy Food and Beverages",
+   "name": "Drinking Water Quality",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HFB-C2",
+   "category": "Healthy Food and Beverages",
+   "name": "Responsible Sourcing of Food & Beverage",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HFB-C3",
+   "category": "Healthy Food and Beverages",
+   "name": "Wellness Menu",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "GH-C1",
+   "category": "Green Housekeeping",
+   "name": "Chemical Footprint Reduction",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GH-C2",
+   "category": "Green Housekeeping",
+   "name": "Sustainable Linen Policy",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GH-C3",
+   "category": "Green Housekeeping",
+   "name": "Wellness Toiletries",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "GH-C4",
+   "category": "Green Housekeeping",
+   "name": "Swimming Pool for Guest Wellness",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "GH-C5",
+   "category": "Green Housekeeping",
+   "name": "Organic Fertilizers",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "INN-C1",
+   "category": "Innovation and Exemplary Performance",
+   "name": "Innovation in Design Process",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "INN-C2",
+   "category": "Innovation and Exemplary Performance",
+   "name": "IGBC Accredited Professional",
+   "mandatory": false,
+   "max_points": 2
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Green Hotels Rating System (Pilot Version), Abridged Reference Guide",
+  "edition": "pilot",
+  "publication_year": null,
+  "source_url": "https://d1yox9jz2qmsla.cloudfront.net/website-assets/frontend-assets/images/7a9051fa-b6bf-4440-a984-f95c757597de_Green_Hotels_Rating_Pilot_Version_.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Project checklist and certification-level pages (guide pp. xvii-xx)",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 100,
+  "calculated_total": 100,
+  "discrepancy": 0,
+  "unresolved": [
+   "Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued."
+  ],
+  "verification": "Checklist transcribed; module totals recomputed and equal the printed 100 for both new and existing hotels; thresholds as printed. The guide numbers two guest-wellbeing mandatory requirements both as EGW MR 1; they are coded EGW-M1 and EGW-M2 here. Requirement wording not validated (copyright).",
+  "validity_verified": false
+ }
+}

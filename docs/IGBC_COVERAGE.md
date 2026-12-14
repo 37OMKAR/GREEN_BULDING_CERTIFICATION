@@ -2,7 +2,7 @@
 
 Checked on 2026-12-13 against https://igbc.in/igbcratingsystems. The site groups its ratings as Residential 4, Commercial 9, Industrial 2, Built Environment 10, Net Zero 4, Other Building Typologies 5 (34 in all, as stated on the page). The page text I could read names 32 of them (the Other group names three; I could not identify the other two from the page, so they are not listed).
 
-**Result: 23 of the 32 ratings I could name are now loaded (6 added on 2026-12-13: Existing Buildings, Service Buildings, Campus, Place of Worship, Net Zero Carbon, Health and Well-being, and NEST as imported-only); 9 are not.** Some ratings map to several of our files (new/existing, owner/tenant).
+**Result: 24 of the 32 ratings I could name are now loaded (Hotels added 2026-12-14; 6 added on 2026-12-13: Existing Buildings, Service Buildings, Campus, Place of Worship, Net Zero Carbon, Health and Well-being, and NEST as imported-only); 8 are not.** Some ratings map to several of our files (new/existing, owner/tenant).
 
 The "Guide on the website" column says only whether the rating's own page links a public guide. It does not mean the credits have been transcribed.
 
@@ -20,7 +20,7 @@ The "Guide on the website" column says only whether the rating's own page links 
 | Commercial | IGBC Green Service Buildings | IGBC-SB-NEW, IGBC-SB-EX | Loaded (under validation) | pilot abridged guide (May 2020) on the page |
 | Commercial | IGBC Green Resorts | IGBC-RESORTS | Loaded (under validation) |  |
 | Commercial | IGBC Green Interiors | IGBC-INT-NEW, IGBC-INT-EX | Loaded (under validation) |  |
-| Commercial | IGBC Green Hotels |  | **Missing** | page links only New Buildings v3.0 addenda, no hotels guide |
+| Commercial | IGBC Green Hotels | IGBC-HOTELS-NEW, IGBC-HOTELS-EX | Loaded (under validation) | pilot abridged guide linked on the Hotels page |
 | Industrial | IGBC Green Factory Buildings | IGBC-FACTORY | Loaded (validated) |  |
 | Industrial | IGBC Green Logistics Parks and Warehouses | IGBC-LOG-* (4 variants) | Loaded (under validation) |  |
 | Built Environment | IGBC Green Townships | IGBC-TOWN | Loaded (under validation) |  |
@@ -44,7 +44,7 @@ The "Guide on the website" column says only whether the rating's own page links 
 ## What this means
 - Nothing in the missing rows has been invented or approximated. They are simply not in the platform yet.
 - Where a public guide exists on the rating's page, the next step is to transcribe names, points, flags and thresholds into `data/frameworks/` the same way as the existing ones, and record the source in `docs/FRAMEWORK_SOURCE_REGISTER.md`.
-- Where the page links no guide (Cities, Existing Cities, Hill Habitat, the transit and rail ratings, Schools, Health and Well-being, Hotels), the credit list cannot be taken from the website and needs the publisher's documents.
+- Where the page links no guide (Cities, Existing Cities, Hill Habitat, the transit and rail ratings, Schools, Health and Well-being), the credit list cannot be taken from the website and needs the publisher's documents.
 - All loaded IGBC ratings remain platform-supported only, with no official certification rights.
 
 ## Added in the second pass
