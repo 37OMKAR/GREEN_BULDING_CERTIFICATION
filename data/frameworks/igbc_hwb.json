@@ -1,0 +1,276 @@
+{
+ "_source": "IGBC Health and Well-being: IGBC Health & Well-being Rating System (pilot version), published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-HWB",
+ "name": "IGBC Health and Well-being",
+ "version": "pilot",
+ "building_types": [
+  "commercial",
+  "institutional",
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 50
+  },
+  {
+   "name": "Silver",
+   "min_points": 60
+  },
+  {
+   "name": "Gold",
+   "min_points": 70
+  },
+  {
+   "name": "Platinum",
+   "min_points": 80
+  }
+ ],
+ "validity_years": null,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "IAQ-M1",
+   "category": "Indoor Air Quality",
+   "name": "Tobacco Smoke Control",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IAQ-M2",
+   "category": "Indoor Air Quality",
+   "name": "Fresh Air Ventilation",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "IAQ-C1",
+   "category": "Indoor Air Quality",
+   "name": "Monitor Indoor Air Quality",
+   "mandatory": false,
+   "max_points": 7
+  },
+  {
+   "code": "IAQ-C2",
+   "category": "Indoor Air Quality",
+   "name": "Reduce Indoor Emissions",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WQ-M1",
+   "category": "Water Quality",
+   "name": "Access to Drinking Water",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WQ-C1",
+   "category": "Water Quality",
+   "name": "Quality of Drinking Water",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "WQ-C2",
+   "category": "Water Quality",
+   "name": "Quality of Recycled Water",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "CT-M1",
+   "category": "Comfort",
+   "name": "Occupant Satisfaction Survey",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "CT-C1",
+   "category": "Comfort",
+   "name": "Visual Comfort",
+   "mandatory": false,
+   "max_points": 11
+  },
+  {
+   "code": "CT-C2",
+   "category": "Comfort",
+   "name": "Thermal Comfort",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "CT-C3",
+   "category": "Comfort",
+   "name": "Acoustic Comfort",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "CT-C4",
+   "category": "Comfort",
+   "name": "Olfactory Comfort",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "CT-C5",
+   "category": "Comfort",
+   "name": "Ergonomics",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "CT-C6",
+   "category": "Comfort",
+   "name": "Comfort for Differently Abled Occupants",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "HS-C1",
+   "category": "Health & Sanitation",
+   "name": "Housekeeping",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HS-C2",
+   "category": "Health & Sanitation",
+   "name": "Eco-friendly Chemicals",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HS-C3",
+   "category": "Health & Sanitation",
+   "name": "Control of Outdoor Dust Pollutants",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "FNC-C1",
+   "category": "Fitness & Nutritional Choices",
+   "name": "Fitness Facilities",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "FNC-C2",
+   "category": "Fitness & Nutritional Choices",
+   "name": "Awareness on Physical Fitness",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "FNC-C3",
+   "category": "Fitness & Nutritional Choices",
+   "name": "Nutritional Choices",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "EIW-C1",
+   "category": "Emotional and Intellectual Well-being",
+   "name": "Exterior Connectivity to Occupants",
+   "mandatory": false,
+   "max_points": 12
+  },
+  {
+   "code": "EIW-C2",
+   "category": "Emotional and Intellectual Well-being",
+   "name": "HR Policies",
+   "mandatory": false,
+   "max_points": 6
+  },
+  {
+   "code": "EIW-C3",
+   "category": "Emotional and Intellectual Well-being",
+   "name": "Spiritual Well-being",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SW-C1",
+   "category": "Social Well-being",
+   "name": "Recreation and Culture",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "SW-C2",
+   "category": "Social Well-being",
+   "name": "Employee Safety",
+   "mandatory": false,
+   "max_points": 5
+  },
+  {
+   "code": "SW-C3",
+   "category": "Social Well-being",
+   "name": "Service to Society",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C1",
+   "category": "Innovation & Design",
+   "name": "Innovation & Design 1",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C2",
+   "category": "Innovation & Design",
+   "name": "Innovation & Design 2",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C3",
+   "category": "Innovation & Design",
+   "name": "Innovation & Design 3",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C4",
+   "category": "Innovation & Design",
+   "name": "Innovation & Design 4",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "ID-C5",
+   "category": "Innovation & Design",
+   "name": "Innovation & Design 5",
+   "mandatory": false,
+   "max_points": 1
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC Health & Well-being Rating System (pilot version)",
+  "edition": "pilot",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/IGBC%20Health%20and%20Well-being%20Rating%20System.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Checklist and rating-level pages (guide pages 16-17)",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 100,
+  "calculated_total": 100,
+  "discrepancy": 0,
+  "unresolved": [
+   "Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued."
+  ],
+  "verification": "Checklist transcribed; module totals 10/6/35/4/10/20/10/10/5 recomputed and equal the printed 100; thresholds as printed. The contents page lists Innovation & Design credits 1.1-1.4 and 2 (IGBC AP) while the checklist lists five one-point credits; the checklist is followed. Requirement-level wording not validated (copyright).",
+  "validity_verified": false
+ }
+}
