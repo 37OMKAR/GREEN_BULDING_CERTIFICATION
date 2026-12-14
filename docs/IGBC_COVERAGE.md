@@ -11,7 +11,8 @@ The "Guide on the website" column says only whether the rating's own page links 
 | Residential | IGBC Green Homes | IGBC-HOMES | Loaded (validated) |  |
 | Residential | IGBC Green Residential Societies | IGBC-RS | Loaded (validated) |  |
 | Residential | IGBC Green Affordable Housing | IGBC-AFH | Loaded (under validation) |  |
-| Residential | IGBC NEST | IGBC-NEST-NEW, IGBC-NEST-EX | Loaded as imported only (parameters and thresholds; per-parameter points not published) | guide PDF on the rating page (NEST PLUS 2024) |
+| Residential | IGBC NEST Ecofriendly Self-developed Tenements | IGBC-NEST-TEN | Loaded (under validation); checklist prints 35 but its items add to 36 (recorded) | pilot guide (Oct 2022), found 2026-12-14 on the abridged-guides path |
+| Residential | IGBC NESTPLUS | IGBC-NEST-NEW, IGBC-NEST-EX | Loaded as imported only (parameters and thresholds; per-parameter points not published) | guide PDF on the rating page (NEST PLUS 2024) |
 | Commercial | IGBC Green New Buildings | IGBC-NB-OO, IGBC-NB-TO | Loaded (validated) |  |
 | Commercial | IGBC Green Existing Buildings | IGBC-EB | Loaded (under validation) | O&M guide v2 and checklist PDFs on the page |
 | Commercial | IGBC Health and Well-being | IGBC-HWB | Loaded (under validation) | no rating guide link found on the page |
@@ -54,5 +55,5 @@ The "Guide on the website" column says only whether the rating's own page links 
 - The Net Zero Carbon levels also depend on embodied-carbon and offset conditions that the platform records but does not calculate.
 
 - **Health and Well-being (pilot)** was found on a second pass under the *Resources and rating page links*: its guide PDF is linked from the rating's page. Totals match the printed 100.
-- A fuller **NEST** guide (Pilot Version, Feb 2023) is linked but returns *Access Denied* from the publisher's storage, so NEST stays imported-only.
+- The **NEST Ecofriendly Self-developed Tenements** pilot guide (Feb 2023 file) *was* reachable on the abridged-guides path and is now loaded as its own rating. It is not NESTPLUS, which stays imported-only.
 - **Green Cities Initiative** is a short brochure (about 230 words) with no checklist; Cities remain unloaded.

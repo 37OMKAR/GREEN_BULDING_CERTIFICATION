@@ -1,0 +1,201 @@
+{
+ "_source": "IGBC NEST Ecofriendly Self-developed Tenements: IGBC's NEST - Ecofriendly Self-developed Tenements (Pilot Version), Reference Manual, October 2022, published at https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/",
+ "_note": "Credit names, points, mandatory flags and certification thresholds follow the checklist in the public IGBC guide. Requirement wording, calculation methods and documentation belong to IGBC (copyright) and are not reproduced. Verify against the current IGBC guide and addenda before relying on it.",
+ "code": "IGBC-NEST-TEN",
+ "name": "IGBC NEST Ecofriendly Self-developed Tenements",
+ "version": "pilot",
+ "building_types": [
+  "residential"
+ ],
+ "levels": [
+  {
+   "name": "Certified",
+   "min_points": 20
+  }
+ ],
+ "validity_years": null,
+ "requires_technical_review": false,
+ "credits": [
+  {
+   "code": "SS-M1",
+   "category": "Site Selection",
+   "name": "Local Building Regulations",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "SS-C1",
+   "category": "Site Selection",
+   "name": "Topsoil Preservation",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "SS-C2",
+   "category": "Site Selection",
+   "name": "Setbacks",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C3",
+   "category": "Site Selection",
+   "name": "Vegetation",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "SS-C4",
+   "category": "Site Selection",
+   "name": "White Finish / Vegetation over Roof",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WE-M1",
+   "category": "Water Efficiency",
+   "name": "Rainwater Harvesting",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "WE-C1",
+   "category": "Water Efficiency",
+   "name": "Enhanced Rainwater Harvesting and Reuse",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WE-C2",
+   "category": "Water Efficiency",
+   "name": "Water Saving Fixtures",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "WE-C3",
+   "category": "Water Efficiency",
+   "name": "Water Saving Appliances",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C1",
+   "category": "Energy Efficiency",
+   "name": "Wall",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C2",
+   "category": "Energy Efficiency",
+   "name": "Glass for Window",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C3",
+   "category": "Energy Efficiency",
+   "name": "Sunshades / Chajjas",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "EE-C4",
+   "category": "Energy Efficiency",
+   "name": "Solar Power 1 kW and/or Solar Hot Water System",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "EE-C5",
+   "category": "Energy Efficiency",
+   "name": "Energy Saving Appliances",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "MR-M1",
+   "category": "Materials and Resources",
+   "name": "Wet and Dry Waste Bins",
+   "mandatory": true,
+   "max_points": 0
+  },
+  {
+   "code": "MR-C1",
+   "category": "Materials and Resources",
+   "name": "Kitchen Waste Composting",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "MR-C2",
+   "category": "Materials and Resources",
+   "name": "Green Construction Materials",
+   "mandatory": false,
+   "max_points": 4
+  },
+  {
+   "code": "MR-C3",
+   "category": "Materials and Resources",
+   "name": "Certified Green Products",
+   "mandatory": false,
+   "max_points": 3
+  },
+  {
+   "code": "MR-C4",
+   "category": "Materials and Resources",
+   "name": "Odourless Paints",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HW-C1",
+   "category": "Resident Health and Well-being",
+   "name": "Window Openings - Daylighting and Ventilation",
+   "mandatory": false,
+   "max_points": 1
+  },
+  {
+   "code": "HW-C2",
+   "category": "Resident Health and Well-being",
+   "name": "Exhaust System",
+   "mandatory": false,
+   "max_points": 2
+  },
+  {
+   "code": "HW-C3",
+   "category": "Resident Health and Well-being",
+   "name": "Cross Ventilation",
+   "mandatory": false,
+   "max_points": 3
+  }
+ ],
+ "provenance": {
+  "publisher": "Indian Green Building Council (IGBC)",
+  "document_title": "IGBC's NEST - Ecofriendly Self-developed Tenements (Pilot Version), Reference Manual, October 2022",
+  "edition": "pilot (October 2022)",
+  "publication_year": null,
+  "source_url": "https://d1owjfc1d3lv0e.cloudfront.net/website-assets/frontend-assets/html_pdfs/abridged/IGBC%27s%20NEST%20Eco-friendly%20Self-developed%20Tenements%20%28Pilot%20Version%29%20-%20Feb%2C2023.pdf",
+  "source_type": "abridged guide",
+  "access_date": "2026-12-13",
+  "document_date": null,
+  "page_reference": "Checklist (guide pp. 16-17)",
+  "extraction_method": "Manual transcription of the checklist table from the guide text",
+  "manual_verification": "Module sub-totals and the grand total recomputed from the transcribed credits and compared with the guide's stated figures; thresholds read from the guide",
+  "authorisation_status": "No agreement with the publisher: platform-supported framework for self-assessment and review workflow only; not an official rating or certification by the publisher."
+ },
+ "lifecycle": "under_validation",
+ "validation": {
+  "source_total": 35,
+  "calculated_total": 36,
+  "discrepancy": -1,
+  "unresolved": [
+   "The checklist prints 35 points in total and 8 for Energy Efficiency, but the five energy items listed add to 9 (so the items add to 36). The discrepancy is recorded, not resolved; confirm against the current IGBC document.",
+   "Scope: owner-developed EWS/LIG/MIG homes up to 150 sq m built-up area; certification includes a building audit and geo-tagged photographs.",
+   "Certificate validity is not stated in the source; an administrator must configure it (clone the version, set the period, publish) before certificates are issued."
+  ],
+  "verification": "Checklist transcribed; the grand total from the credits (36) differs from the printed 35 because the energy section's items add to 9 against a printed 8. Single certification level (Certified, 20 points or more). Requirement wording not validated (copyright).",
+  "validity_verified": false
+ }
+}

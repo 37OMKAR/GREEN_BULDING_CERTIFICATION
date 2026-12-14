@@ -8,7 +8,7 @@
 *Applications · Evidence · Assessment · Signed certificates · Real building performance*
 
 ![Python](https://img.shields.io/badge/Python-3.13-0f9d74?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-0b7f8f?logo=fastapi&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20RLS-2563eb?logo=postgresql&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-dev-475569?logo=sqlite&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-ready-0ea5e9?logo=docker&logoColor=white)
-![Frameworks](https://img.shields.io/badge/frameworks-51-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-39-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-45-7c3aed) ![Status](https://img.shields.io/badge/status-in%20development-ef4444)
+![Frameworks](https://img.shields.io/badge/frameworks-52-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-40-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-47-7c3aed) ![Status](https://img.shields.io/badge/status-in%20development-ef4444)
 
 [Quick start](#-quick-start) · [Features](#-features) · [Screens](#%EF%B8%8F-screens-one-by-one) · [Frameworks](#-frameworks) · [Architecture](#%EF%B8%8F-architecture) · [Security](#-security) · [Docs](#-documentation) · [Roadmap](#%EF%B8%8F-roadmap)
 
@@ -32,7 +32,7 @@ Green building certification (GRIHA, IGBC, LEED, ECBC) is slow and paper-heavy: 
 
 ## 📊 At a glance
 
-| 51 | 25 | ~350 | 45 | 6 | 29 |
+| 52 | 25 | ~350 | 47 | 6 | 29 |
 |:--:|:--:|:--:|:--:|:--:|:--:|
 | framework definitions | UI modules | API routes | DB migrations | user roles | screens captured |
 
@@ -42,7 +42,7 @@ Green building certification (GRIHA, IGBC, LEED, ECBC) is slow and paper-heavy: 
 <p align="center"><img src="docs/charts/frameworks_by_status.svg" alt="Frameworks by family and status" width="740"></p>
 <p align="center"><img src="docs/charts/credits_by_family.svg" alt="Credit entries per family" width="740"></p>
 
-<sub>Framework and credit figures are counted from `data/frameworks/*.json`; test figures are from the full runs on commit `ecb76b8`.</sub>
+<sub>Framework and credit figures are counted from `data/frameworks/*.json`; test figures are from the full runs on commit `84b98f1` (plus the framework and doc-count tests after the last data-only addition).</sub>
 
 ## ✨ Features
 
@@ -275,7 +275,7 @@ Browse them all in one page: [`docs/screenshots/index.html`](docs/screenshots/in
 
 ## 📚 Frameworks
 
-Loaded as 51 JSON definitions in `data/frameworks/`:
+Loaded as 52 JSON definitions in `data/frameworks/`:
 
 | Family | Included |
 |---|---|
@@ -300,7 +300,7 @@ FastAPI app (app/main.py)  ── role checks ── audit log
         │
 SQLAlchemy 2  ──►  PostgreSQL 16 (row-level security, restricted role)  /  SQLite (dev)
         │
-Alembic (45 migrations)         Object storage · SMTP · scheduler
+Alembic (47 migrations)         Object storage · SMTP · scheduler
 ```
 
 **Roles:** owner, consultant, assessor, reviewer, authority, admin.
@@ -326,11 +326,11 @@ Open `/ui` for the portal and `/docs` for the interactive API reference. Hosting
 
 | Check | Result |
 |---|---|
-| Full suite, PostgreSQL + RLS (commit `ecb76b8`) | **134 passed** |
-| Full suite, SQLite (commit `ecb76b8`) | **132 passed**, 2 skipped |
-| CI (3 jobs: sqlite, postgres, docker) | green on `ecb76b8` (run 60) |
+| Full suite, PostgreSQL + RLS (commit `84b98f1`) | **136 passed** |
+| Full suite, SQLite (commit `84b98f1`) | **134 passed**, 2 skipped |
+| CI (3 jobs: sqlite, postgres, docker) | green on `84b98f1` (run 66) |
 | Browser tests (Playwright) | carbon factors, performance page, hazard layers |
-| Migrations | upgrade / downgrade / upgrade and `alembic check` clean through 0045 |
+| Migrations | upgrade / downgrade / upgrade and `alembic check` clean through 0047 |
 
 Both suites include the climate connector and risk matrix tests. Details in [`docs/EXECUTION_LOG.md`](docs/EXECUTION_LOG.md).
 

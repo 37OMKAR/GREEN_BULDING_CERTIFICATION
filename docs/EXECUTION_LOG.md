@@ -83,3 +83,10 @@
 - Totals now: 51 framework files — 10 validated, 39 under validation, 2 imported. IGBC coverage: 24 of 32 named ratings loaded; 8 have no public guide (Cities, Existing Cities, Hill Habitat, MRTS, Existing MRTS, Railway Stations, High Speed Rail, Schools).
 - Checked: framework/doc-count tests on SQLite (3 passed). Full suites for this commit: see below once run.
 - Unsloth/LongCat was not used: no API key or tool is available here and the host is not reachable from this sandbox.
+
+## 2026-12-14 — NEST tenements loaded; full suites on 84b98f1
+
+- Loaded `igbc_nest_tenements` (22 credits, Certified at 20+ points). The checklist prints 35 points, but its items add to 36 (energy section prints 8, items add to 9); recorded as an unresolved discrepancy. Totals now 52 files: 10 validated, 40 under validation, 2 imported.
+- Full suites on commit `84b98f1` (clean, nothing run concurrently): PostgreSQL 136 passed; SQLite 134 passed, 2 skipped. An earlier PostgreSQL run showed 1 error because I ran tests against the same database at the same time; it passed alone and in the clean run.
+- CI: runs 64-66 (commits b660b99, 029c346, 84b98f1) success. Runs 61 (5744990) and 63 (89c9132) failed on earlier commits and were not individually investigated; later runs pass.
+- After adding the NEST file, only the framework/doc-count tests were re-run (3 passed); full suites were not repeated.
