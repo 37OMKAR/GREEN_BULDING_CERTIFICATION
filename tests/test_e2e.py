@@ -3314,3 +3314,65 @@ def test_ai_provider_layer_usage_and_guard(c, monkeypatch):
     u = c.get("/ai/usage", headers=a).json(); row = u["by_provider"][0]
     assert u["calls"] == 3 and row["provider"] == "openai_compat" and row["errors"] == 1 and row["guard_flagged"] == 1 and row["input_tokens"] == 150 and row["output_tokens"] == 28 and "not stored" in u["note"]
     assert c.get("/ai/usage", headers=o).status_code == 403
+
+
+def test_phase8_security_headers_limits_and_bootstrap_token(tmp_path, monkeypatch):
+    def fresh(name="a"): return TestClient(create_app(f"sqlite:///{tmp_path}/{name}.db"))
+    # headers on every response, no-store on JSON, HSTS only when served over https
+    monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
+    r = fresh().get("/healthz")
+    assert "default-src 'self'" in r.headers["content-security-policy"] and "frame-ancestors 'none'" in r.headers["content-security-policy"] and "object-src 'none'" in r.headers["content-security-policy"]
+    assert r.headers["x-content-type-options"] == "nosniff" and r.headers["x-frame-options"] == "DENY" and "camera=()" in r.headers["permissions-policy"]
+    assert r.headers["cache-control"] == "no-store" and "strict-transport-security" not in r.headers
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://x.example")
+    assert fresh("b").get("/healthz").headers["strict-transport-security"].startswith("max-age=")
+    monkeypatch.delenv("PUBLIC_BASE_URL")
+    # oversize bodies are refused before they are read
+    monkeypatch.setenv("MAX_BODY_BYTES", "1000")
+    big = fresh("c").post("/login", content=b"x" * 5000, headers={"content-type": "application/json"})
+    assert big.status_code == 413
+    assert fresh("c2").post("/login", json={"email": "a@b.c", "password": "x"}).status_code != 413
+    monkeypatch.delenv("MAX_BODY_BYTES")
+    # first-run bootstrap can be gated by a token
+    monkeypatch.setenv("BOOTSTRAP_TOKEN", "s3cret-bootstrap")
+    cl = fresh("d"); body = {"name": "Platform", "type": "admin", "admin_password": "Admin-demo-pass-1"}
+    assert cl.post("/bootstrap", json=body).status_code == 403
+    assert cl.post("/bootstrap", json=body, headers={"X-Bootstrap-Token": "wrong"}).status_code == 403
+    assert cl.post("/bootstrap", json=body, headers={"X-Bootstrap-Token": "s3cret-bootstrap"}).status_code == 200
+    # production serves no API schema or docs
+    monkeypatch.delenv("ALLOW_DEV_HEADER", raising=False)
+    for k, v in (("APP_ENV", "production"), ("APP_SECRET", "x" * 40), ("PUBLIC_BASE_URL", "https://x.example"), ("DATABASE_URL", "postgresql://u@h/d")): monkeypatch.setenv(k, v)
+    prod = fresh("e")
+    assert prod.get("/openapi.json").status_code == 404 and prod.get("/docs").status_code == 404
+    assert prod.get("/healthz").headers["strict-transport-security"]
+
+
+def test_phase8_sso_issuer_refuses_private_addresses(monkeypatch):
+    from app import sso
+    monkeypatch.delenv("SSO_ALLOW_PRIVATE", raising=False); monkeypatch.delenv("SSO_ALLOW_HTTP", raising=False)
+    for bad in ("https://127.0.0.1", "https://localhost", "https://169.254.169.254", "https://10.0.0.5/realm", "https://192.168.1.10", "https://[::1]", "https://keycloak", "https://idp.internal", "https://box.local"):
+        with pytest.raises(sso.SsoError): sso.check_issuer(bad)
+    assert sso.check_issuer("https://login.example.com/") == "https://login.example.com"
+    monkeypatch.setenv("SSO_ALLOW_PRIVATE", "1"); assert sso.check_issuer("https://10.0.0.5") == "https://10.0.0.5"
+
+
+def test_phase8_cross_tenant_read_sweep(c):
+    """Every GET route with an id in its path, called by a user of ANOTHER organisation: it must not return the first organisation's data.
+    Routes that legitimately answer 200 (shared catalogues, the caller's own data, the UI shell) are listed; a new route that answers 200 here must be reviewed and added on purpose."""
+    import re
+    b, aid, cr = setup_app(c); o = H("own@abc")
+    c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF("sweep"), credit_ids=[cr["EN-001"]["id"]]), headers=o)
+    c.post(f"/buildings/{b['id']}/meters", json=dict(name="M1", kind="electricity", unit="kWh"), headers=o)
+    mkuser(c, "out@sweep", org="Sweep Other Org"); out = H("out@sweep")
+    allowed = {"/framework-versions/1", "/inspection-templates", "/me/notification-preferences", "/sso/callback", "/ui", "/map/config", "/assistant/status", "/frameworks/available-versions",
+               "/water/kinds", "/waste/kinds", "/materials/kinds", "/me", "/me/export", "/dashboard/portfolio", "/portfolio/map", "/reports/portfolio.pdf", "/reports/portfolio.xlsx", "/healthz"}
+    swept = 0; unexpected = []
+    for r in c.app.routes:
+        if not hasattr(r, "dependant") or "GET" not in r.methods or r.path.startswith(("/admin", "/docs", "/openapi")): continue
+        params = re.findall(r"\{(\w+)\}", r.path)
+        if any(not re.fullmatch(r"\w*id", x) for x in params): continue
+        url = re.sub(r"\{\w+\}", "1", r.path); swept += 1
+        rx = c.get(url, headers=out)
+        if rx.status_code == 200 and rx.content not in (b"[]", b"{}", b"null") and url not in allowed: unexpected.append((url, rx.status_code))
+    assert swept > 100, swept
+    assert not unexpected, unexpected

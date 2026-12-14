@@ -90,3 +90,10 @@
 - Full suites on commit `84b98f1` (clean, nothing run concurrently): PostgreSQL 136 passed; SQLite 134 passed, 2 skipped. An earlier PostgreSQL run showed 1 error because I ran tests against the same database at the same time; it passed alone and in the clean run.
 - CI: runs 64-66 (commits b660b99, 029c346, 84b98f1) success. Runs 61 (5744990) and 63 (89c9132) failed on earlier commits and were not individually investigated; later runs pass.
 - After adding the NEST file, only the framework/doc-count tests were re-run (3 passed); full suites were not repeated.
+
+## 2026-12-14 — Phase 8 security hardening, first pass
+
+- Route inventory (356 routes, 28 public by design), cross-tenant read sweep (135 GET routes, none leaked), RLS catalogue check (86 of 87 tables), `pip-audit` (no known vulnerabilities in either requirements file), `bandit` (no high-severity findings; 2 medium in dev helper scripts, 3 low), secret scan (none).
+- Fixed: stored XSS in tariff time-of-use names, `/openapi.json` exposed in production, no CSP/HSTS/Permissions-Policy, no body-size limit, limiter off by default in production and unbounded, optional bootstrap token, SSO issuer private-address refusal; CI runs `pip-audit`.
+- Full suites on this change (clean runs): PostgreSQL 139 passed; SQLite 137 passed, 2 skipped. Browser test `tests/ui/xss_tariff.js`: 5 PASS on the fixed page, 4 FAIL on the old page.
+- Open: write-side IDOR sweep inconclusive for 103 routes; no external penetration test; CSP still allows inline script/style; Docker images not scanned. Details in `docs/SECURITY_REVIEW.md`.

@@ -10,8 +10,19 @@ SAFE_ROLES = ("owner", "consultant", "contractor", "facility_manager", "investor
 class SsoError(Exception): pass
 
 
+def _private_host(host):
+    """True for localhost, internal-only names and literal private, loopback, link-local or reserved IP addresses (SSRF guard; DNS names are not resolved here)."""
+    import ipaddress
+    h = (host or "").lower().rstrip(".")
+    if h == "localhost" or h.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")) or "." not in h and ":" not in h: return True
+    try: ip = ipaddress.ip_address(h.strip("[]"))
+    except ValueError: return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+
+
 def check_issuer(url):
     u = urllib.parse.urlparse(url or "")
+    if u.hostname and _private_host(u.hostname) and os.environ.get("SSO_ALLOW_PRIVATE") != "1": raise SsoError("the issuer must be a public address (set SSO_ALLOW_PRIVATE=1 only for a trusted internal identity provider)")
     if u.scheme == "https" and u.hostname: return url.rstrip("/")
     if u.scheme == "http" and os.environ.get("SSO_ALLOW_HTTP") == "1" and u.hostname: return url.rstrip("/")
     raise SsoError("the issuer must be an https:// address")

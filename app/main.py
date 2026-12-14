@@ -27,14 +27,27 @@ def production_checks():
 
 def create_app(db_url=None):
     production_checks()
-    app = FastAPI(title="Green Building Certification Platform", docs_url=None if os.environ.get("APP_ENV") == "production" else "/docs", redoc_url=None)
+    app = FastAPI(title="Green Building Certification Platform", docs_url=None if os.environ.get("APP_ENV") == "production" else "/docs", redoc_url=None, openapi_url=None if os.environ.get("APP_ENV") == "production" else "/openapi.json")
     S = make_session(db_url); app.state.session_factory = S
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         r = await call_next(request)
         r.headers.setdefault("X-Content-Type-Options", "nosniff"); r.headers.setdefault("X-Frame-Options", "DENY"); r.headers.setdefault("Referrer-Policy", "same-origin")
+        r.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"); r.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        if not request.url.path.startswith("/docs"):
+            # The portal page uses inline script and style, so 'unsafe-inline' stays until it is split into files; everything else is locked to this origin.
+            r.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+        if (r.headers.get("content-type") or "").startswith("application/json"): r.headers.setdefault("Cache-Control", "no-store")
+        if os.environ.get("APP_ENV") == "production" or os.environ.get("PUBLIC_BASE_URL", "").startswith("https://"): r.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return r
+    MAX_BODY = int(os.environ.get("MAX_BODY_BYTES", str(20 * 1024 * 1024)))
+    @app.middleware("http")
+    async def body_limit(request: Request, call_next):
+        """Refuse oversize bodies early. Uploads are base64 inside JSON, so this sits above MAX_UPLOAD_BYTES; a request without Content-Length is not measured here (the reverse proxy must cap it too)."""
+        cl = request.headers.get("content-length")
+        if cl and cl.isdigit() and int(cl) > MAX_BODY: return Response("request body too large", status_code=413)
+        return await call_next(request)
     @app.get("/healthz")
     def healthz():
         from sqlalchemy import text
@@ -48,12 +61,14 @@ def create_app(db_url=None):
     hits = collections.defaultdict(collections.deque)
     @app.middleware("http")
     async def rate_limit(request: Request, call_next):
-        lim = int(os.environ.get("RATE_LIMIT_PER_MIN", "0"))
+        lim = int(os.environ.get("RATE_LIMIT_PER_MIN", "600" if os.environ.get("APP_ENV") == "production" else "0"))
         if lim:
             key = request.headers.get("authorization", "")[-24:] or client_ip(request); q = hits[key]; t0 = _time.time()
             while q and q[0] < t0 - 60: q.popleft()
             if len(q) >= lim: return Response("rate limit exceeded", status_code=429, headers={"Retry-After": "60"})
             q.append(t0)
+            if len(hits) > 5000:      # keep memory bounded: drop keys with no hit in the last minute
+                for k in [k for k, v in hits.items() if not v or v[-1] < t0 - 60]: hits.pop(k, None)
         return await call_next(request)
 
     def db():
@@ -148,7 +163,9 @@ def create_app(db_url=None):
     class UserIn(BaseModel): email: str; role: str; org_id: int; password: str | None = None
     class LoginIn(BaseModel): email: str; password: str
     @app.post("/bootstrap")  # prototype: create first admin
-    def bootstrap(o: OrgIn, s=Depends(db)):
+    def bootstrap(o: OrgIn, request: Request, s=Depends(db)):
+        want = os.environ.get("BOOTSTRAP_TOKEN")      # optional: when set, first-run set-up needs this value in X-Bootstrap-Token
+        if want and not hmac.compare_digest(request.headers.get("x-bootstrap-token", ""), want): raise HTTPException(403, "bootstrap token required")
         set_ctx(s, "system")
         if s.query(User).count(): raise HTTPException(409, "already bootstrapped")
         org = Org(name=o.name, type=o.type); s.add(org); s.flush()
