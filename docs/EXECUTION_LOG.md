@@ -122,3 +122,8 @@
 - Browser checks (real Chromium, fresh server each): `csp_sweep.js` all pass (25 owner + 26 admin pages, ~1,800 actions, 0 violations); carbon_factors, performance_page, hazard_layers, risk_matrix, connected_building, xss_tariff all pass. CI on `6f8f5d8` (runs 74, 75) green including the container smoke step.
 - Not covered by browser clicks: handlers that were not exercised by the six functional tests only have their form and allow-list membership checked, not their behaviour.
 - Full suites after the strict-CSP change (clean runs): PostgreSQL 143 passed; SQLite 141 passed, 2 skipped. An earlier run failed 7 tests that looked for screen text in the page HTML; that text now lives in `/static/ui.js`, so those tests read the page plus its script and stylesheet (same assertions). No other test failed.
+
+## 2026-12-14 — Finalisation pass
+
+- IGBC accounting re-checked against the live ratings page: every linked rating page maps to a coverage row (36 page links, 28 loaded, 8 without a public guide); all 42 IGBC framework files trace to a page.
+- Wrote `docs/FINAL_REPORT.md`, refreshed `docs/REMAINING_GAPS.md`, README status badge changed from "in development" to "release candidate" (not production-ready; see the report).

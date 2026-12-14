@@ -8,7 +8,7 @@
 *Applications · Evidence · Assessment · Signed certificates · Real building performance*
 
 ![Python](https://img.shields.io/badge/Python-3.13-0f9d74?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-0b7f8f?logo=fastapi&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20RLS-2563eb?logo=postgresql&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-dev-475569?logo=sqlite&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-ready-0ea5e9?logo=docker&logoColor=white)
-![Frameworks](https://img.shields.io/badge/frameworks-52-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-40-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-47-7c3aed) ![Status](https://img.shields.io/badge/status-in%20development-ef4444)
+![Frameworks](https://img.shields.io/badge/frameworks-52-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-40-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-47-7c3aed) ![Status](https://img.shields.io/badge/status-release%20candidate-0b7f8f)
 
 [Quick start](#-quick-start) · [Features](#-features) · [Screens](#%EF%B8%8F-screens-one-by-one) · [Frameworks](#-frameworks) · [Architecture](#%EF%B8%8F-architecture) · [Security](#-security) · [Docs](#-documentation) · [Roadmap](#%EF%B8%8F-roadmap)
 
@@ -345,6 +345,7 @@ Both suites include the climate connector and risk matrix tests. Details in [`do
 | Data | [`docs/GIS_DATA_SOURCES.md`](docs/GIS_DATA_SOURCES.md) |
 | Operations | [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/DEPLOYMENT_RUNBOOK.md`](docs/DEPLOYMENT_RUNBOOK.md), [`docs/BACKUP_AND_RESTORE.md`](docs/BACKUP_AND_RESTORE.md), [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) |
 | Security and tests | [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md), [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) |
+| Final report | [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) (what exists, what was verified, what is not, what blocks go-live) |
 | AI | [`docs/AI_INTEGRATION.md`](docs/AI_INTEGRATION.md) |
 
 ## 🗺️ Roadmap
