@@ -221,6 +221,10 @@ class Certificate(Base):
     application_id = Column(Integer, ForeignKey("applications.id")); rating = Column(String)
     status = Column(String, default="Active"); reason = Column(String); issued = Column(DateTime, default=now)
     valid_until = Column(String, nullable=True)  # ISO date or None (no expiry)
+    def status_on(self, day=None):
+        """The status as of a day: an active certificate past its validity date is expired (the stored status does not change)."""
+        day = (day or dt.date.today()).isoformat()
+        return "Expired" if self.status == "Active" and self.valid_until and day > self.valid_until else self.status
 
 class Audit(Base):  # append-only
     __tablename__ = "audit"
@@ -711,3 +715,13 @@ class TenantRequest(Base):   # an occupant's report or suggestion (anonymous unl
     category = Column(String); zone = Column(String, nullable=True); message = Column(Text); contact = Column(String, nullable=True)
     status = Column(String, default="new"); note = Column(Text, nullable=True); handled_by = Column(String, nullable=True)
     client = Column(String, nullable=True, index=True); created = Column(DateTime, default=now); updated = Column(DateTime, nullable=True)
+
+class CreditTask(Base):   # the applicant side's plan for one credit of an application: who does it, by when, how far it is (app/features_workplan.py)
+    __tablename__ = "credit_tasks"
+    __table_args__ = (UniqueConstraint("application_id", "credit_code", name="uq_credit_tasks_application_id_credit_code"),)
+    id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"), nullable=False, index=True)
+    credit_code = Column(String, nullable=False)      # the code, not the credit id, so the plan survives a move to a newer framework version
+    assignee_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True); assigned_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    due = Column(String, nullable=True)               # ISO date
+    status = Column(String, nullable=False, default="not_started", server_default="not_started")   # not_started | in_progress | blocked | done
+    note = Column(Text, nullable=True); updated_by = Column(String, nullable=True); updated = Column(DateTime, default=now)

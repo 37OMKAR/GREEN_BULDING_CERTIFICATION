@@ -1,18 +1,23 @@
-# Keep local state, secrets and development files out of the image (COPY . . would otherwise include them)
+# Keep local state, secrets and development files out of the image (COPY . . would otherwise include them).
+# A pattern without **/ only matches at the top of the folder, so the ones that can appear anywhere have it.
 .git
 .github
 .venv
-__pycache__
-*.pyc
-.pytest_cache
-*.db
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/*.db
+**/*.sqlite*
+**/*.dump
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/.env
+**/.env.*
 uploads/
 secrets/
-*.pem
-*.p12
-.env
-.env.*
-!.env.production.example
+backups/
 tests/
 docs/
 node_modules

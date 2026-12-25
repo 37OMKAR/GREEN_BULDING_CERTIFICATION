@@ -9,7 +9,7 @@ const bs=await (await fetch(B+'/buildings',{headers:H})).json();const bid=bs[0].
 await fetch(B+`/buildings/${bid}/climate`,{method:'POST',headers:H,body:JSON.stringify({hazard:'flood',level:'high',evidence_type:'modelled',source:'UI fixture indicator',source_date:'2025-01-01'})});
 await p.click('#nav >> text="Climate"');await p.waitForTimeout(1500);
 let t=(await p.innerText('#out')).replace(/\s+/g,' ');
-ok(/Risk matrix/.test(t),'risk matrix panel is shown');ok(/needs consequence/.test(t),'flood needs a consequence rating before it is scored');ok(/heat no data - not scored/.test(t),'hazards without data are not scored');
+ok(/Risk matrix/.test(t),'risk matrix panel is shown');ok(/needs consequence/.test(t),'flood needs a consequence rating before it is scored');ok(/heat no data - not scored/i.test(t),'hazards without data are not scored');
 const sel=p.locator('tr:has-text("flood") select').first();await sel.selectOption('3');await p.waitForTimeout(1500);
 t=(await p.innerText('#out')).replace(/\s+/g,' ');ok(/flood 3 3 high 9/.test(t)||/high 9/.test(t),'flood scored 3 x 3 = 9 (high): '+(t.match(/flood[^A-Za-z]*\S* \S* \S* \S* \S*/)||[''])[0]);
 const r=await (await fetch(B+`/buildings/${bid}/climate-risk`,{headers:H})).json();ok(r.hazards.flood.rationale==why,'rationale was stored with the rating');ok(r.overall_band==='high'&&r.driving_hazard==='flood','overall band is the worst hazard');

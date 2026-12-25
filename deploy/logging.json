@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "filters": {"redact": {"()": "app.logredact.RedactFilter"}},
+  "formatters": {
+    "server": {"()": "app.logredact.SafeFormatter", "fmt": "%(asctime)s %(levelname)s [%(process)d] %(name)s: %(message)s"},
+    "access": {"()": "app.logredact.SafeFormatter", "fmt": "%(asctime)s %(levelname)s [%(process)d] access: %(message)s"}
+  },
+  "handlers": {
+    "server": {"class": "logging.StreamHandler", "formatter": "server", "stream": "ext://sys.stderr"},
+    "access": {"class": "logging.StreamHandler", "formatter": "access", "filters": ["redact"], "stream": "ext://sys.stdout"}
+  },
+  "loggers": {
+    "uvicorn": {"handlers": ["server"], "level": "INFO", "propagate": false},
+    "uvicorn.error": {"level": "INFO"},
+    "uvicorn.access": {"handlers": ["access"], "level": "INFO", "propagate": false}
+  },
+  "root": {"handlers": ["server"], "level": "WARNING"}
+}

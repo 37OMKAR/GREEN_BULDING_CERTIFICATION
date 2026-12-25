@@ -36,8 +36,8 @@ def build(apps, history, certs, users, now=None):
     unassigned = sum(1 for a in apps if a.status in OPEN and not a.assessor_id)
     ratings = {}; issued_month = {}; cert_status = {}
     for c in certs:
-        cert_status[c.status] = cert_status.get(c.status, 0) + 1
-        if c.status == "Active": ratings[c.rating] = ratings.get(c.rating, 0) + 1
+        st = c.status_on(now.date()); cert_status[st] = cert_status.get(st, 0) + 1
+        if st == "Active": ratings[c.rating] = ratings.get(c.rating, 0) + 1
         if c.issued: issued_month[strip(c.issued).strftime("%Y-%m")] = issued_month.get(strip(c.issued).strftime("%Y-%m"), 0) + 1
     decided = by_status.get("Certificate issued", 0) + by_status.get("Rejected", 0)
     return {"applications_by_status": by_status, "total_applications": len(apps), "open_applications": sum(by_status.get(s, 0) for s in OPEN),

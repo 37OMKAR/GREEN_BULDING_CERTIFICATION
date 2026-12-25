@@ -23,7 +23,7 @@ def score(credits, assessments, levels, final, rules=None):
         a = by.get(c.id)
         if a is not None and a.decision == NA: na.append(c.code); continue
         if c.mandatory:
-            met = bool(a and (a.decision == "Accepted" if final else a.decision != "Ineligible"))
+            met = bool(a and (a.decision == "Accepted" if final else a.decision not in ("Ineligible", "Rejected")))
             if met and getattr(c, "paths", None) and not getattr(a, "path", None): met = False      # a path must be chosen
             prereq.append({"credit": c.code, "met": met})
         else:
@@ -33,6 +33,7 @@ def score(credits, assessments, levels, final, rules=None):
     rating = None; extra = {}
     capped = {k: {"claimed": round(v, 4), "cap": caps[k]} for k, v in cat_sum.items() if k in caps and v > caps[k]}
     for k, d in capped.items(): total -= d["claimed"] - d["cap"]
+    total = round(total, 4)      # decimal awards that add up to a threshold must reach it (14.7 + 5.6 + 9.7 is 29.999999999999996 in binary)
     if capped: extra["category_caps_applied"] = capped
     percent = bool(levels) and all(l.get("unit") == "percent" for l in levels)
     value = total

@@ -81,7 +81,7 @@ def build(s, a, today=None):
             "framework": {"name": fw.name, "code": fw.code, "version": v.version}, "as_of": today.isoformat(),
             "score": {"indicative": ind, "awarded": fin, "next_level_indicative": nxt(ind), "next_level_awarded": nxt(fin),
                       "max_points": sum(c.max_points for c in v.credits if not c.mandatory)},
-            "certificate": {"number": cert.number, "rating": cert.rating, "status": cert.status, "valid_until": cert.valid_until} if cert else None,
+            "certificate": {"number": cert.number, "rating": cert.rating, "status": cert.status_on(today), "valid_until": cert.valid_until} if cert else None,
             "credits": rows, "gaps": gaps,
             "summary": {"credits_claimed_or_required": len(active_rows), "evidence_by_state": by_state, "gaps_blocking": n_block,
                         "gaps_warning": sum(1 for g in gaps if g["severity"] == "warning"), "gaps_info": sum(1 for g in gaps if g["severity"] == "info"),

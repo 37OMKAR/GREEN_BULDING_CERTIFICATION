@@ -1,6 +1,13 @@
 {$DOMAIN} {
 	encode gzip
-	header Strict-Transport-Security "max-age=31536000"
-	request_body { max_size 30MB }
+	header {
+		# Only when the app did not already send it (the app sends HSTS itself), so the header appears once.
+		?Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	request_body {
+		max_size 30MB
+	}
+	# Caddy replaces any X-Forwarded-For sent by a client with the client's real address; the app trusts it only from this container.
 	reverse_proxy app:8000
 }

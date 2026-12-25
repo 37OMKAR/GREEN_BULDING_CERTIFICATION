@@ -106,6 +106,13 @@ def org_tables(s, org_id):
             if q is None: continue
         cols = [c.name for c in t.columns]; rows = [_row(o, cols) for o in q.order_by(m.id)]
         tables[name] = rows; scope[name] = {r["id"] for r in rows}
+    # records tied to the organisation by something other than a foreign key from one of its buildings
+    whole = lambda m, q: [_row(o, [c.name for c in m.__table__.columns]) for o in q.order_by(m.id)]
+    numbers = [r["number"] for r in tables.get("certificates", [])]
+    tables["cert_status_history"] = whole(M.CertStatusHistory, s.query(M.CertStatusHistory).filter(M.CertStatusHistory.certificate_number.in_(numbers)))
+    tables["listings"] = whole(M.Listing, s.query(M.Listing).filter_by(org_id=org_id))
+    mine = [r["id"] for r in tables["listings"]]
+    tables["enquiries"] = whole(M.Enquiry, s.query(M.Enquiry).filter((M.Enquiry.from_org_id == org_id) | M.Enquiry.listing_id.in_(mine)))     # sent and received
     # people: no credentials, secrets, or session data
     tables["users"] = [_row(u, USER_FIELDS) for u in s.query(M.User).filter_by(org_id=org_id).order_by(M.User.id)]
     emails = [u["email"] for u in tables["users"]]
@@ -129,7 +136,9 @@ def org_export(s, org, include_files=False, max_files_bytes=200 * 1024 * 1024, f
                 for r in t.get(tab, []):
                     if r.get("sha256"): names.setdefault(r["sha256"], r.get(fn))
             total = 0; got = 0
+            flagged = {h for (h,) in s.query(M.FileScan.sha256).filter(M.FileScan.status == "infected")}
             for h, fnm in names.items():
+                if h in flagged: notes.append(f"file {h[:12]} is quarantined by the virus scan and not included"); continue      # as for downloads
                 try: data = (file_loader or storage.load)(h)
                 except Exception: notes.append(f"file {h[:12]} missing from storage"); continue
                 if total + len(data) > max_files_bytes: notes.append(f"files stopped at {max_files_bytes} bytes; {len(names) - got} not included"); break
@@ -137,7 +146,9 @@ def org_export(s, org, include_files=False, max_files_bytes=200 * 1024 * 1024, f
             put("files/index.json", json.dumps({h: n for h, n in names.items()}, indent=1))
         man = {"format": 1, "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "organisation": {"id": org.id, "name": org.name, "type": org.type},
                "tables": counts, "files_included": bool(include_files), "notes": notes, "sha256": members,
-               "not_included": ["credentials, secrets and sessions", "global framework definitions", "other organisations' records you can see through project teams"]}
+               "not_included": ["credentials, secrets and sessions", "global framework definitions", "other organisations' records you can see through project teams",
+                                "in-app notifications (personal to each user, who can download them with their own data export)",
+                                "malware-scan verdicts (platform-wide, keyed by file content; quarantined files are listed in the notes)"]}
         z.writestr("manifest.json", json.dumps(man, indent=1))
     return buf.getvalue(), man
 

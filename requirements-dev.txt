@@ -1,3 +1,5 @@
+# CI installs requirements.lock first (the versions the image ships), then this file on top.
 -r requirements.txt
+pytest
 moto[s3]>=5
 paho-mqtt>=2.0   # only for scripts/mqtt_bridge.py

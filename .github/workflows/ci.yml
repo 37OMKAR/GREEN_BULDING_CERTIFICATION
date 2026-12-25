@@ -103,7 +103,9 @@ jobs:
       - name: Smoke test the built image (starts, answers /healthz, runs as a non-root user, has no secrets or test files)
         run: |
           set -euo pipefail
-          docker run -d --name gb -p 8000:8000 gb-app
+          # The image is production by default and must refuse to start without real settings.
+          if docker run --rm gb-app; then echo "::error::the image started without production settings"; exit 1; fi
+          docker run -d --name gb -p 8000:8000 -e APP_ENV=development gb-app
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/healthz && break; sleep 1; done
           curl -fsS http://127.0.0.1:8000/healthz || { docker logs gb; exit 1; }
           test "$(docker exec gb id -u)" != "0"

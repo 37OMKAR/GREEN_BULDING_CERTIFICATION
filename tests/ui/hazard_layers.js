@@ -9,6 +9,6 @@ await adm.click('summary:has-text("Upload layer")');await adm.selectOption('#lh'
 let t=await adm.innerText('#lyr');ok(/UI test flood/.test(t)&&/draft/.test(t),'layer uploaded as draft');
 await adm.click('#lyr button:has-text("Approve")');await adm.waitForTimeout(900);t=await adm.innerText('#lyr');ok(/approved/.test(t),'layer approved');
 await adm.click('button:has-text("Screen this building")');await adm.waitForTimeout(1200);t=await adm.innerText('#hzr');
-ok(/flood: high/.test(t)||/flood\s*:\s*high/.test(t),'flood screens as high for the building: '+t.slice(0,60).replace(/\n/g,' '));ok(/heat: no data/.test(t.replace(/\s+/g,' ')),'hazards without a layer show no data');
-await adm.click('#lyr button:has-text("Retire")');await adm.waitForTimeout(900);await adm.click('button:has-text("Screen this building")');await adm.waitForTimeout(1000);t=(await adm.innerText('#hzr')).replace(/\s+/g,' ');ok(/flood: no data/.test(t),'retired layer no longer screens');
+ok(/flood\s*:\s*high/i.test(t),'flood screens as high for the building: '+t.slice(0,60).replace(/\n/g,' '));ok(/heat: no data/i.test(t.replace(/\s+/g,' ')),'hazards without a layer show no data');
+await adm.click('#lyr button:has-text("Retire")');await adm.waitForTimeout(900);await adm.click('button:has-text("Screen this building")');await adm.waitForTimeout(1000);t=(await adm.innerText('#hzr')).replace(/\s+/g,' ');ok(/flood: no data/i.test(t),'retired layer no longer screens');
 ok(errs.filter(e=>!e.startsWith('dialog')).length==0,'no JS errors '+JSON.stringify(errs));console.log(f?'FAILED':'ALL PASSED');await b.close();process.exit(f?1:0)})()

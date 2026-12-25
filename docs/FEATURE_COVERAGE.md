@@ -1,193 +1,158 @@
-# Feature Coverage Audit
+# Feature coverage
 
-Checked against: the original 18-module blueprint, the PRD (`docs/PRD.md`) requirement IDs, and the code actually in `app/` (63 routes, 22 tables, 24 tests; verified by listing the routes, not from memory).
-Date: 2026-12-12. Legend: **DONE** = works and is tested. **PARTIAL** = some of it works, gaps listed. **NOT STARTED**.
+What is built, compared with the original 18-module blueprint and the requirement IDs in [PRD.md](PRD.md), as of commit `adf462c` (2026-12-25).
 
-## Honest summary
-- The **core certification path works end to end** and the platform now also covers the data modules: energy, water, waste, carbon (with target and scenarios), IEQ and comfort surveys, climate risk and adaptation, construction monitoring, map views, recommendations, benchmarking, fees/invoices, green finance readiness, a marketplace directory, an optional AI assistant, PKI signatures, SSO, MFA, row-level security, retention and export.
-- **Tenant portal** (public per-building page: certification status, optional performance figures, tips, comfort survey link, report/idea form with staff triage) is done.
-- **Operational digital twin** (live schematic: floors stacked, sensors placed with latest reading vs comfort band, stale-data detection, alerts, daily energy vs norm, open non-conformances) is done. A 3D/BIM twin is not.
-- **Still not built**: 3D/BIM digital twin, native BACnet (only via an MQTT gateway), ERP adapters, BIM geometry (IFC floors/areas/site location import is done), subscriptions and a payment gateway, native/offline mobile app, SAML/SCIM, OCR of scanned documents (text-based PDF/DOCX/XLSX/CSV extraction is done).
-- Framework content: **GRIHA 2019, IGBC New Buildings v4.0 (owner and tenant occupied), ECBC 2017 and LEED v4.1 BD+C NC are loaded from the official public documents** (structure, points, thresholds; not the copyrighted requirement text). **LEED v4.1 BD+C New Construction** (110 points, levels 40/50/60/80) is loaded too; other LEED adaptations and LEED v5 are not. See BUILD_PLAN.
-- Deployment needs a VPS/Docker host (see `docs/DEPLOY.md`); pre-launch items: SMTP, backups, CA-issued signing certificate, ClamAV/S3 decisions.
-- The per-module tables below are the source of truth; the older one-line status table was removed because it had gone stale.
+**DONE** = works and is tested. **PARTIAL** = some of it works; the gap is named. **NOT STARTED**. Open work in priority order is in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
-## Detail by module
-
-### 01 Organisation and user management
-| Feature | Status | Note |
+## 01 Organisation and users
+| Feature | Status | Notes |
 |---|---|---|
-| Organisation registration (ORG-001) | PARTIAL | Name and type only. Missing registration details, address, contacts, org document repository |
-| Users and roles (ORG-003) | PARTIAL | Roles: admin, owner, consultant, assessor, reviewer, authority, contractor (site/material/waste evidence, inspections, photos, NC responses), facility_manager (operations data), regulator (read-only across all), investor (read-only on team projects). Single sign-on via OpenID Connect (any compliant provider; Admin tab, callback `PUBLIC_BASE_URL/sso/callback`; privileged roles stay password-only unless explicitly allowed; `SSO_ALLOW_HTTP=1` only for local testing). Role profiles (restrict-only custom roles: a base role minus chosen capabilities, assigned per user; cannot add privileges). Missing: SAML, SCIM provisioning, a profile that grants new permissions |
-| Invite flow (ORG-002) | DONE | Admin invites by e-mail (or gets a link when no mail is set up); single-use 72 h link sets the password; forgot/reset password too. Self-service organisation sign-up and SSO not built |
-| Login, signed tokens, hashed passwords | DONE | |
-| Project teams, assignment/reassignment (ORG-004) | DONE | Per-building team of users from any organisation with view / contribute / manage access; enforced in the app and, on PostgreSQL, by row-level security; members can leave; changes audited. Team members do not yet receive org-wide notifications |
-| Tenant isolation (ORG-005) | DONE | App-layer checks plus PostgreSQL row-level security (needs the app to connect as a non-superuser role). SQLite dev mode has app-layer checks only |
-| MFA (ORG-006) | DONE | TOTP + recovery codes, optional enforcement per role |
-| SSO (ORG-007) | DONE | See users and roles above |
-| In-app notifications (ORG-008) | DONE | Notices for assignment, observations, review, rejection, withdrawal, appeals, SLA, certificates, alerts, reports; e-mail copies with retry, per-user opt-out and muting. No unread badge, no SMS/push |
-| Subscription management | NOT STARTED | Needs a commercial model from the client; per-application fees exist (see Fees) |
-| Token revocation, rate limiting | DONE | Server-side sessions, logout/refresh, lockout (DB-backed), per-process request limiter |
+| Organisation registration (ORG-001) | PARTIAL | Legal, contact and billing profile with verification; no organisation document repository |
+| Invite and password reset (ORG-002) | DONE | Single-use links (invite 72 h, reset 1 h); no self-service organisation sign-up |
+| Roles (ORG-003) | PARTIAL | 10 roles, plus custom profiles that only remove capabilities; no SAML or SCIM |
+| Project teams (ORG-004) | DONE | View, contribute or manage access per building, across organisations; members get the building's notices |
+| Tenant isolation (ORG-005) | DONE | App checks plus PostgreSQL row-level security; SQLite has app checks only |
+| MFA (ORG-006), SSO (ORG-007) | DONE | TOTP with recovery codes, enforceable per role; OpenID Connect |
+| Notifications (ORG-008) | DONE | In-app and e-mail with retry and muting; no SMS or push |
+| Sessions, lockout, rate limit | DONE | |
+| Subscriptions | NOT STARTED | Per-application fees exist (module 18) |
 
-### 02 Building registry and passport
-| Feature | Status | Note |
+## 02 Building registry and passport
+| Feature | Status | Notes |
 |---|---|---|
-| Registration with generated ID (REG-001) | DONE | Duplicate flag included |
-| Wizard, drafts (REG-002) | PARTIAL | One long form with validation and a completeness score; no step-by-step wizard or saved drafts (minimal registration can be completed later by editing) |
-| Profile fields | DONE | Ownership, developer, address, climate zone, elevation, plot/carpet/basement/floor-wise areas, height, year, occupancy, systems |
-| Digital passport (REG-003) | DONE | Profile, performance (latest per indicator, with basis), climate coverage, site area, open non-conformances, applications and certificates |
-| Campus, floors hierarchy (REG-004) | DONE | Campuses group buildings; floors with areas |
-| Ownership change history (REG-005) | DONE | Admin-only transfer, full history |
-| CSV bulk import (REG-006) | DONE | Dry run, row-level errors, 500 rows max |
-| Map view (REG-007) | DONE | Map tab: site boundary drawn to scale with climate hazards; no external service needed. Optional street/satellite basemap by setting MAP_TILE_URL (e.g. a `{z}/{x}/{y}` tile server) and MAP_ATTRIBUTION. No in-map boundary drawing or editing (boundary is entered as coordinates) |
-| Edit building after creation | DONE | Field-level history; core fields lock during assessment |
+| Registration with building ID and duplicate flag (REG-001) | DONE | |
+| Guided wizard with drafts (REG-002) | PARTIAL | One form with a completeness score; no saved drafts |
+| Profile, edit history, stage | DONE | Core fields lock during assessment |
+| Digital passport, on screen and PDF (REG-003) | DONE | Missing values print as "not recorded" or "not assessed" |
+| Campuses and floors (REG-004), ownership transfer (REG-005) | DONE | |
+| CSV bulk import (REG-006) | DONE | Dry run, row errors, 500 rows |
+| IFC import of storeys, floor areas and location | DONE | Preview then apply; no geometry viewer |
+| Map view (REG-007) | DONE | Boundary entered as corner points; optional tile basemap (`MAP_TILE_URL`); no in-map editing |
 
-### 03 Project lifecycle
-| Feature | Status | Note |
+## 03 Project lifecycle
+| Feature | Status | Notes |
 |---|---|---|
-| Stage field and transitions (LIF-001) | DONE | Four stages, history; moving backwards is admin-only with a reason |
-| Basis tags (estimate vs measured) (LIF-002) | DONE | On calculations and evidence |
-| Stage checklists (LIF-003) | DONE | Template checklist per lifecycle stage (required / optional lines), tick with who and when, custom lines added by owner/consultant/admin; moving to the next stage reports outstanding required items (advisory, does not block) |
-| Feasibility/pre-design assessment | NOT STARTED | |
+| Stages and history (LIF-001) | DONE | Moving backwards is admin-only, with a reason |
+| Estimate and measured basis tags (LIF-002) | DONE | |
+| Stage checklists (LIF-003) | DONE | Advisory; does not block |
+| Feasibility screening | DONE | Indicative only, never a rating |
 
-### 04 Certification framework engine
-| Feature | Status | Note |
+## 04 Framework engine
+| Feature | Status | Notes |
 |---|---|---|
-| Framework + version library, credits | DONE | |
-| Immutable published versions, draft edit | DONE | |
-| Applicability by building type | DONE | |
-| Project pinned to version | DONE | |
-| Credit attributes | PARTIAL | Has code, category, name, mandatory, max points. Missing objective, eligibility conditions, required calculations, evidence requirements, validation rules, review procedure, effective date |
-| Addenda, effective dates, migration with impact preview (FWK-003/004) | PARTIAL | Addenda (edit / add / remove credits, levels, validity) publish as a new version with the base left untouched; effective-from/until dates; impact preview per application (score and rating before and after); recertification uses the amended version. Draft applications can be moved to an in-force version of the same framework after a preview (claims carried by credit code and capped, evidence re-mapped, history entry); applications under review stay put. Not built: visual credit editor |
-| Admin UI for frameworks (FWK-005) | DONE | Visual credit editor (Admin → Frameworks → Edit): draft details, rating levels, credits grouped by category with inline editing, add/remove, points bar with level thresholds, live validation (duplicate codes, unreachable levels, missing names/categories; errors block publishing), clone any version to a new draft, discard drafts; published versions are read-only. Open: drag-to-reorder credits, JSON/Excel import into an existing draft, per-credit evidence-requirement definitions |
-| Draft validation, bulk import (FWK-006/007) | NOT STARTED | |
-| Real IGBC/GRIHA/LEED/ECBC content | NOT STARTED | Needs authorised documents |
+| Library, versions, project pinned to version (FWK-001, 003) | DONE | Published versions are immutable |
+| Lifecycle: imported, under validation, validated, suspended, superseded | DONE | Only validated versions accept new applications |
+| Credit attributes (FWK-002) | PARTIAL | Objective and evidence requirements are stored but never evaluated; no review procedure or validation rules |
+| Addenda, effective dates, migration with impact preview (FWK-004) | DONE | Draft applications can move to the new version |
+| Admin credit editor (FWK-005) | DONE | No drag-to-reorder; no file import into an existing draft |
+| Draft validation and bulk import (FWK-006, 007) | DONE | CSV, Excel or JSON with dry run; version comparison |
+| Real framework content | PARTIAL | 52 definitions: 10 validated, 40 under validation, 2 imported only |
 
-### 05 Sustainability assessment engine (scoring)
-| Feature | Status | Note |
+## 05 Scoring
+| Feature | Status | Notes |
 |---|---|---|
-| Prerequisites separate from credits | DONE | |
-| Points, caps, rating levels | DONE | |
-| Reproducible score versions, indicative vs final | DONE | |
-| Conditional criteria, alternative paths (SCR-001) | DONE | A credit can carry a condition (building categories, built-up area range, floors range, lifecycle stages): when the building does not meet it, the credit (or prerequisite) becomes "Not applicable" at application time, is left out of scoring, claims are refused and the reason is shown. A credit can offer alternative compliance paths with their own point caps; the applicant must choose a path, and scoring caps by it. Edited in the credit editor (Rules button, JSON) and validated before publishing. Claims on path-based credits restart when an application moves to a new version. Rating thresholds are not rescaled for not-applicable credits; no assessor override of applicability yet |
-| Assessor adjustments with reason (SCR-005) | PARTIAL | Assessor sets awarded points with a comment; no separate adjustment record |
-| Site/IEQ/materials assessment forms | NOT STARTED | |
+| Prerequisites, points, caps, levels, percentile mode | DONE | |
+| Stored score versions with methodology; indicative vs final | DONE | |
+| Conditional credits and alternative paths (SCR-001) | DONE | Point thresholds are not rescaled for not-applicable credits; no assessor override |
+| Assessor adjustments (SCR-005) | PARTIAL | A reason is required to reject or award less; no separate adjustment record |
+| Site, IEQ and materials assessment forms | NOT STARTED | |
 
-### 06 Document and evidence management
-| Feature | Status | Note |
+## 06 Evidence
+| Feature | Status | Notes |
 |---|---|---|
-| Evidence-to-credit mapping, versions, hashes, statuses | DONE | |
-| Duplicate detection | DONE | Same file hash within an application |
-| Evidence file storage | DONE | Files stored, type-checked, downloadable per version (added after the first audit found it missing) |
-| Standard folders (EVD-001) | DONE | Folder chosen per upload from the 11 standard folders + Other; not auto-created as empty folders |
-| Automated checks beyond duplicates (EVD-007) | PARTIAL | Duplicates, format, expiry, wrong-credit checks done. Building-ID mismatch and unreadable-file checks missing |
-| Evidence expiry status | DONE | Expired evidence cannot be accepted and blocks approval |
-| Virus scanning | DONE | Every upload is scanned before it is kept: built-in layer always on (test virus; PDFs with JavaScript/launch/embedded-file actions flagged, optionally refused) plus ClamAV over the clamd protocol (compose service included). Refuses uploads when the scanner is down unless SCAN_FAIL_OPEN=1; verdict stored per file; scheduled re-scan with fresh signatures and back-fill of old files; infected files blocked from download (HTTP 423), admins notified, admin purge/accept screen; SCAN_REQUIRED=1 stops production start-up without ClamAV. Open: scanning at the object-store edge, async scanning of very large files, per-file quarantine bucket |
-| Object storage (S3) | DONE | STORAGE_BACKEND=s3 for any S3-compatible bucket (server-side encryption on by default, KMS key option), content-addressed objects verified against their SHA-256 on every read, local backend still the default, `scripts/migrate_storage.py` copies existing uploads, admin reachability check. Open: pre-signed direct download URLs, lifecycle/versioning rules (set on the bucket), cross-region copies |
+| Credit mapping, versions, hashes, statuses, duplicates | DONE | |
+| Stored files, 11 standard folders plus Other (EVD-001) | DONE | |
+| Automated checks (EVD-007) | DONE | Unreadable files, another building's code, dates, missing metadata, unevidenced credits |
+| Per-credit evidence checklist (EVD-008) | PARTIAL | Gap report shows each credit's evidence state; no checklist defined by the framework |
+| Expiry | DONE | Expired evidence cannot be accepted |
+| Virus scanning | DONE | Built-in layer plus ClamAV; quarantine and rescan |
+| Object storage (S3-compatible) | DONE | Local disk is the default |
+| Text extraction and credit suggestions | PARTIAL | PDF, DOCX, XLSX, CSV; word overlap, a person decides; no OCR |
 
-### 07-10 Energy, water, carbon, materials and waste
-| Feature | Status | Note |
+## 07-10 Energy, water, carbon, materials, waste
+| Feature | Status | Notes |
 |---|---|---|
-| EUI, renewable share | DONE | Calculators only |
-| Energy baseline normalisation and savings | DONE | Estimated, labelled |
-| Water intensity and reuse | DONE | Calculators only |
-| Waste diversion | DONE | Calculator only |
-| Operational carbon, scopes, versioned factors, offsets separate | DONE | No factor data shipped |
-| Embodied carbon by life-cycle stage | DONE | |
-| Meter readings, utility bill upload, time series | DONE (manual + CSV) | Meters per building, period readings with overlap checks, monthly allocation, coverage, spike/drop flags; no bill file upload, no live feed |
-| Water balance, rainwater and STP tools | DONE | Monthly sources / uses / wastewater chain per building, supply-vs-use and STP consistency flags, freshwater intensity, alternative-source share, wastewater reuse, rainwater potential calculator; can be saved as indicators. No automatic link to water meters, no storage-tank sizing |
-| Material/supplier/EPD database | DONE | Catalogue (platform-wide by admin, plus per-organisation entries) with category, unit, GWP per life-cycle stage, supplier, EPD number / programme / validity / third-party verified flag, recycled content, density; EPD state (valid, expiring, unverified, expired, generic); bill of quantities per building with carbon roll-up by stage, category and material, data-quality and recycled-content figures; saved as embodied-carbon indicator. No supplier portal, no EPD file upload or registry lookup, no cost data |
-| Waste register, contractor records | DONE | Consignments by phase, stream, destination, hauler, facility and ticket; hazardous waste needs a manifest and cannot go to landfill; void with reason; diversion rate, by stream / hauler / month; CSV export; contractors record construction waste only. No file upload of tickets, no bulk import |
-| Net-zero (energy/water/waste/carbon) evaluation | DONE | Four dimensions judged from meters, water balance, waste register and operational carbon, with explicit criteria, gaps and data source; manual what-if figures for design-stage buildings; recorded snapshots with history; offset reliance flagged; embodied carbon reported alongside. Thresholds are fixed in code, not configurable per framework |
-| Carbon targets, scenarios, year-on-year | DONE | One target per building (baseline year, target year, % reduction or absolute); straight-line pathway against recorded operational carbon by year (period must start with the year); on track / behind; year-on-year change; named reduction scenarios (measure, tCO2e per year, from year) projected from the latest actual, with the year the target is met. Gross emissions, offsets never netted. Not built: non-linear/science-based pathways, embodied-carbon targets, intensity (per m²) targets |
-| Calculation results saved in a general report | PARTIAL | Listed in UI; no report document |
+| Calculators: EUI, renewable share, water, waste, green cover, savings | DONE | Labelled as estimates where they are |
+| Meters, readings (manual, CSV), bills, tariffs, costs | DONE | |
+| Performance against baselines, night-flow leak screening | DONE | Not weather-normalised |
+| Weather normalisation and consumption forecast | DONE | Statistical; weather data is opt-in |
+| Water balance, waste register | DONE | No ticket upload or bulk import |
+| Operational and embodied carbon, approved emission factors | DONE | No factor values shipped; no second-person approval |
+| Whole-life carbon view | DONE | Recorded stages only; missing stages are listed |
+| Material and EPD catalogue, bill of quantities | DONE | No EPD registry lookup |
+| Net-zero evaluation | DONE | Thresholds are fixed in code |
+| Carbon targets and scenarios | DONE | Linear pathway only |
 
-### 11 Indoor environmental quality
-| Feature | Status | Note |
+## 11 Indoor environment
+| Feature | Status | Notes |
 |---|---|---|
-| Sensor data (temperature, humidity, CO2, PM2.5, TVOC, light, noise), thresholds, compliance, exceedance events | DONE | Manual, CSV and gateway feed; default bands are generic and overridable per building |
-| Occupant comfort surveys | DONE | Anonymous public survey link per building (optional zones): six 7-point questions plus comment; results per question (mean, % satisfied 5-7 against an 80% target), zones with fewer than 5 answers are hidden, minimum responses before a result counts, repeat-submission limit per connection, open/close, saved as the `occupant_satisfaction` measured indicator. No respondent identity, so no de-duplication beyond the rate limit; no seasonal comparison |
-| Ventilation and daylight design checks | PARTIAL | Calculators: breathing-zone outdoor airflow check (Rp x people + Ra x area, rates supplied or office defaults) and BRE average daylight factor. No glare or daylight simulation, no spatial/annual daylight metrics, no CFD |
+| Sensors, limits, compliance, exceedances | DONE | Default limits are generic and can be changed per building |
+| Comfort surveys | DONE | Anonymous; groups under 5 answers hidden |
+| Ventilation and daylight checks | PARTIAL | Calculators only |
 
-### 12 GIS and climate intelligence
-| Feature | Status | Note |
+## 12 GIS and climate
+| Feature | Status | Notes |
 |---|---|---|
-| Site boundary validation, area, centroid | DONE | |
-| Climate indicators with evidence types and sources | DONE | Manually entered |
-| Hazard profile with "requires assessment" | DONE | |
-| Interactive map, satellite layers | PARTIAL | Clickable markers and site boundary; basemap only through MAP_TILE_URL; no pan/zoom, no layers |
-| Live hazard/vegetation/heat datasets | NOT STARTED | Needs approved sources |
-| Site climate risk score, resilience assessment, adaptation planner | DONE | Screening risk score (0-100) from the highest recorded level per assessed hazard, incompleteness flagged, share of high risks with an action in progress or done; adaptation action register (hazard, owner, due, cost, status). Not a hazard model: it only summarises indicators entered by people, with their sources |
-| GIS portfolio map | DONE | Portfolio map coloured by certificate status, with highest hazard, EUI and open non-conformances per building; no clustering |
+| Site boundary, area, portfolio map | DONE | |
+| Hazard profile, screening score, 4x4 risk matrix, adaptation actions | DONE | Missing data is never scored as low |
+| Admin-uploaded hazard layers screened at point and boundary | DONE | No hazard data shipped |
+| Climate connectors (Open-Meteo, NASA POWER) | PARTIAL | Off by default; not verified against the live services |
+| Bhuvan land cover | PARTIAL | Off by default; terms of use not verified |
+| Satellite imagery, raster analysis, PostGIS, map layers | NOT STARTED | |
 
-### 13 Construction monitoring
-| Feature | Status | Note |
+## 13 Construction
+| Feature | Status | Notes |
 |---|---|---|
-| Site inspection with GPS and photo | DONE | |
-| Non-conformance lifecycle | DONE | |
-| Milestones and progress dashboard | DONE | Milestones by phase with planned/actual dates and percent complete, delayed/done-late detection, overall and per-phase progress, open non-conformances; contractors update progress |
-| Contractor role | DONE | Waste, evidence, inspections, milestones; procurement and recycled-content declarations not built |
-| Inspection scheduling | DONE | Scheduled inspections with assignee, overdue flag, linked to the inspection once done. Inspection checklists: four templates (general site, materials, waste, commissioning) where every item needs pass / fail / n/a and a fail needs a note; failures counted. No custom checklist templates yet |
-| Native/offline mobile app | NOT STARTED | UI is mobile-friendly web only |
+| Inspections with GPS and photo, non-conformances | DONE | |
+| Milestones, inspection schedule, four checklist templates | DONE | No custom templates |
+| Native or offline mobile app | NOT STARTED | Mobile-friendly web only |
 
-### 14 Operations and IoT
-Meters, manual/CSV readings and BMS/IoT feeds (per-building ingest keys, interval samples rolled up to daily readings, alert rules for no data, daily maximum and spikes) are done. Monthly operations reports (live, PDF, scheduled immutable snapshots with notifications) are done. Utility bill upload, slab, time-of-use and demand-charge tariffs and cost reporting are done. Still NOT STARTED: protocol adapters (BACnet, MQTT).
-
-### 15 Assessment and certification workflow
-| Feature | Status | Note |
+## 14 Operations and IoT
+| Feature | Status | Notes |
 |---|---|---|
-| Application, pre-submission validation | DONE | |
-| Assessor decisions, observations, closure | DONE | Threaded messages, due dates, reopen |
-| Approval validation, certificate, QR, PDF | DONE | |
-| Public verification, suspend | DONE | |
-| Validity, expiry, reminders, recertification, superseding | DONE | Reminders run daily from the built-in scheduler and are e-mailed |
-| Conflict of interest | DONE | Same-organisation block plus per-application assessor declaration required before decisions/observations/recommend; declaring a conflict returns the file to the authority and bars that assessor |
-| Reject / withdraw application | DONE | Reason required; status history kept |
-| Suspend / reinstate / revoke certificate | DONE | History, notices, revoked is terminal; reasons are not shown publicly |
-| Technical reviewer step (WFL-007) | DONE | Optional per framework version; configurable multi-level approval hierarchy still not built |
-| SLA timers | DONE | Per-status targets (env `SLA_DAYS_JSON` to change), `/sla` list with overdue flag, `/admin/run-sla` cron sweep notifies whoever the application waits on; no escalation chain |
-| Appeals and reassessment (WFL-008) | DONE | One appeal per rejection within 30 days; decided by a different authority user; reassessment resets decisions and excludes the original assessor |
-| PKI digital signature | PARTIAL | Certificate PDFs signed with PAdES (pyHanko) using a supplied key (PEM or PKCS#12), optional RFC 3161 time-stamping, required-mode that blocks unsigned downloads and fails production start-up, public signing certificate and fingerprint on the verification page, public PDF checker (intact / unchanged since signing / trusted / current register status), admin status with expiry warnings and self-test. Missing: HSM/PKCS#11 keys, long-term validation data (revocation info embedded), per-assessor signatures, signing of reports, sign-off on approval |
+| Ingest keys, interval samples, alert rules, monthly reports | DONE | |
+| BMS point mapping and connectivity health | DONE | |
+| MQTT bridge and BACnet gateway scripts | PARTIAL | Not tested on a live broker or real devices; Modbus points have no reader |
+| Live twin | DONE | Schematic, not 3D |
 
-### 16 Reporting and analytics
-| Feature | Status | Note |
+## 15 Assessment and certification
+| Feature | Status | Notes |
 |---|---|---|
-| Authority analytics | DONE | `/reports/authority`: counts by status, days from submission to certificate and time in each status, approval rate, assessor workload and unassigned files, ratings and certificate status, submissions and certificates by month; shown on the Workflow screen for authority/admin. No export of the analytics themselves, no per-framework split |
-| Owner dashboard (RPT-001) | DONE | Portfolio tab: totals, EUI, ratings, expiring certificates, per-building indicators, open obligations
-| Assessment and evidence-gap reports as PDF/Excel (RPT-003/004) | DONE | `/applications/{id}/evidence-gaps`, `/assessment-report` (+ `.pdf`, `.xlsx`): per-credit evidence state, blocking/warning/info gaps, claimed vs awarded score, next-level distance, observations; shown on the application screen |
-| Portfolio dashboard, GIS portfolio, benchmarking | DONE | Portfolio dashboard (org-scoped; authority sees all), portfolio map, and peer benchmarking (Improve tab): latest result vs comparable buildings on the platform (same category and, by default, climate zone) as median, quartiles and share of peers beaten; only aggregates are returned and only for 5 or more peers. No size or age bands, no external benchmark datasets |
+| Submission validation, assessor decisions, observation threads | DONE | |
+| Technical review, conflict-of-interest, separation of duties | DONE | |
+| Approval hierarchy and SLA timers (WFL-007) | PARTIAL | One optional review step and SLA reminders; no multi-level hierarchy or escalation |
+| Appeals, reject, withdraw, suspend, reinstate, revoke | DONE | |
+| Certificate, QR code, public verification, expiry, recertification | DONE | |
+| Digital signature (PAdES) | PARTIAL | Signs with your key; no HSM or long-term validation data |
 
-### 17 Recommendations, optimisation and AI
-Consumption forecasting is **DONE** as a transparent statistical projection (see BUILD_PLAN, gap 7). Recommendations with payback are **DONE** as a rules engine, not machine learning: credits that could still add points ranked by evidence readiness, and measures from an admin-maintained catalogue (each entry must name a source; nothing is shipped) matched to the building's latest results with simple payback (energy price supplied or taken from the electricity tariff). Also DONE: optional assistant (Improve tab) that answers questions about one building from its recorded data using an Anthropic model; off unless `ASSISTANT_ENABLED=1` and `ANTHROPIC_API_KEY` are set, sends only a facts summary (no user identities), audit-logged, tells the user to check the answer; and rule-based credit suggestions for an evidence file (word overlap). Not built: document text extraction / OCR, automatic evidence mapping from file contents, prediction, image inspection, a conversational history.
-
-### 18 Administration, audit and integration
-| Feature | Status | Note |
+## 16 Reporting
+| Feature | Status | Notes |
 |---|---|---|
-| Append-only audit log (DB trigger on PostgreSQL) | DONE | |
-| No silent edits to approved scores/certificates | DONE | |
-| PostgreSQL, Alembic migrations | DONE | |
-| Admin screens (users, orgs, frameworks, templates) | DONE | users, orgs, frameworks, audit, fees and e-mail templates (per notification kind, placeholders, reset). Report layouts are fixed |
-| Fees and billing (ADM-006) | PARTIAL | Admin fee schedules (base + rate per m² + tax, optionally per framework and building category; most specific active schedule wins); an invoice is raised on first submission (numbered, line items, PDF, notification); staff record payment with a reference; admin can void unpaid invoices with a reason; optional `REQUIRE_FEE_BEFORE_REVIEW=1` stops assignment until paid. Not built: online payment gateway, credit notes, recurring/subscription billing, per-organisation discounts, tax registration details on the invoice (needs the client's legal details) |
-| Retention policy, data export | DONE | Organisation export (ZIP of JSON-lines tables + manifest with SHA-256 of every member, optional stored files; admin or the organisation's owner), personal data export (`/me/export`), admin-set retention for read notifications, resolved alerts and raw meter/sensor samples (off by default, minimum periods, dry-run preview, daily `retention` job), legal holds per organisation that suspend purging and erasure, identity erasure for a person (records kept, e-mail/credentials/sessions/notifications removed). Never purged: audit log, certificates, applications, evidence records, score history. The append-only audit log keeps the old address of an erased person. Open: organisation deletion, per-class legal basis text, export of very large datasets as a background job |
-| Integrations (BIM, BMS, ERP, finance, email, weather) | PARTIAL | BMS/IoT HTTP ingest, MQTT bridge (`scripts/mqtt_bridge.py`; BACnet via a BACnet-to-MQTT gateway, not tested against real devices) and SMTP e-mail done; weather-normalised energy (Open-Meteo, opt-in) done; BIM: IFC storey/area/site import done (preview then apply); ERP: not started (no vendor defined; existing CSV imports cover meters, bills and buildings) |
-| Conflict-of-interest declarations, security monitoring | NOT STARTED | |
+| Owner and portfolio dashboards, environmental panel | DONE | |
+| Assessment, evidence-gap and portfolio reports (PDF, Excel) | DONE | Layouts are fixed |
+| Authority analytics, peer benchmarking | DONE | Peer figures need 5 or more comparable buildings |
 
-### Commercial and ecosystem extras (blueprint module 18 A-E and section 9)
-- **Green finance: DONE (readiness).** Admin-defined programmes (lender name + criteria: acceptable certificate ratings, indicator thresholds with a minimum evidence basis, maximum climate hazard level); each building sees which criteria it meets and what is missing. Nothing shipped; no application submission to lenders, no loan tracking.
-- **Consultant and green-materials marketplace: DONE (directory).** Organisations list consultancy, products or services; search by type, text, tag, region; enquiries notify the listing organisation (rate-limited); owners hide/show listings. No payments, ratings, reviews, quotes or ordering; listings are not vetted by the platform.
-- **Occupant engagement: PARTIAL.** Anonymous comfort surveys (see module 11) and public certificate verification. No dedicated tenant login or tenant portal, no gamification.
-- **Digital twin: NOT STARTED.** Needs BIM/3D models and live data models beyond this build.
+## 17 Recommendations and AI
+| Feature | Status | Notes |
+|---|---|---|
+| Recommendations with simple payback | DONE | Rules over an admin-maintained catalogue; nothing shipped |
+| Assistant (optional, off by default) | PARTIAL | See [AI_INTEGRATION.md](AI_INTEGRATION.md) |
+| OCR, model-based document mapping, image inspection | NOT STARTED | |
 
-## Priority order to close the gaps
-1. ~~Evidence file storage, folders, expiry~~ (done).
-2. ~~Reject/withdraw/reinstate/revoke, observation threads, technical reviewer, workflow notifications~~ (done). Remaining here: SLA timers, appeals, email.
-3. Fuller building profile fields, edit, passport summary; project teams; extra roles (contractor, facility manager, reviewer, regulator).
-4. ~~Row-level security~~ (done); ~~MFA; token revocation; rate limiting~~ (done); ~~admin UI~~ (done).
-5. ~~Owner and portfolio dashboards, portfolio PDF/Excel~~ (done) and assessment / evidence-gap reports (done).
-6. ~~Meters/utility data~~ (manual+CSV done); BMS/IoT feeds, alerts, monthly reports remain.
-7. Real framework content once the client names the standard.
+## 18 Administration, audit and integration
+| Feature | Status | Notes |
+|---|---|---|
+| Append-only audit log, no edits to approved results | DONE | |
+| Admin screens for users, organisations, frameworks, templates | DONE | |
+| Fees and invoices | PARTIAL | No payment gateway, credit notes or recurring billing |
+| Retention, legal holds, export, erasure | DONE | No organisation deletion |
+| Integrations | PARTIAL | HTTP ingest, MQTT, SMTP, weather, IFC; no ERP connector |
+| Security monitoring | NOT STARTED | |
 
-- UI redesign (dashboard, workflow board, application screen): done; remaining tabs still on the older card styling.
-
-
-**Rating systems loaded (data/frameworks):** GRIHA 2019; ECBC 2017; IGBC New Buildings v4 (owner/tenant), Homes, Affordable Housing, Residential Societies, Healthcare, Data Centers, Factory, Landscape, Townships, Village, Interiors, Logistics, Fit-outs, Resorts, Net Zero Energy / Waste / Water; LEED v4.1 BD+C (NC, CS, Schools, Retail, Data Centers, Warehouses, Hospitality, Healthcare). See BUILD_PLAN.md for known limits.
+## Ecosystem
+| Feature | Status | Notes |
+|---|---|---|
+| Green finance readiness | DONE | Admin-entered lender criteria; nothing is sent to lenders |
+| Marketplace directory with enquiries | DONE | No payments or reviews; listings are not vetted |
+| Occupant engagement: tenant page, surveys | DONE | No tenant accounts or sub-metering |
+| 3D or BIM digital twin | NOT STARTED | |

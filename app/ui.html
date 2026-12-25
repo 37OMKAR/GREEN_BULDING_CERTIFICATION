@@ -7,11 +7,12 @@
 <div style="font-size:13px;color:#9CC8B1">Certificates are digitally signed and can be checked by anyone with the QR code.</div></section>
 <section class="form"><form data-submit="login();return false"><div><h1>Welcome back</h1><div style="color:var(--mut);margin-top:4px">Sign in to your account</div></div>
 <div class="sso" id="ssoBtns"></div>
+<div id="loginmsg" class="loginmsg" role="alert" hidden></div>
 <label for="u" style="margin:0">E-mail</label><input id="u" type="email" autocomplete="username" placeholder="you@company.com">
-<label for="pw" style="margin:0;display:flex;justify-content:space-between">Password <a href="#" data-click="forgot();return false" style="font-weight:500">Forgot password?</a></label><input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+<div class="pwrow"><label for="pw" style="margin:0">Password</label><a href="#" data-click="forgot();return false">Forgot password?</a></div><input id="pw" type="password" autocomplete="current-password" placeholder="Password">
 <button class="go" type="submit">Sign in</button>
 <div style="background:#E3F3EA;border-radius:12px;padding:12px 14px;font-size:13px;color:#14492F">Assessors, reviewers, authorities and administrators confirm with a six-digit code after this step.</div></form></section></div>
-<div id="app"><aside class="side"><div class="brandrow"><div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12362A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21c0-9 5-15 15-16 0 9-5 15-15 16z"/><path d="M5 21c2-5 5-8 9-10"/></svg></div><div class="brand">GreenBuild</div></div><nav id="nav" aria-label="Main"></nav></aside>
+<div id="app"><aside class="side"><div class="brandrow"><div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#12362A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21c0-9 5-15 15-16 0 9-5 15-15 16z"/><path d="M5 21c2-5 5-8 9-10"/></svg></div><div class="brand">GreenBuild</div><button id="navbtn" data-click="navToggle()" aria-expanded="false" aria-controls="nav">Menu</button></div><nav id="nav" aria-label="Main"></nav></aside>
 <div class="content"><div class="top"><div class="crumb" id="crumb"></div><div class="user"><div class="avatar" id="av"></div><div><b id="uname"></b><small id="urole"></small></div><button class="ghost" data-click="logout()">Sign out</button></div></div>
 <main><div id="out"></div></main></div></div>
-<script src="/static/ui.js"></script></body></html>
+<script src="/static/features.js"></script><script src="/static/ui.js"></script></body></html>

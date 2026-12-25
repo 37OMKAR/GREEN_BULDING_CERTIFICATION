@@ -10,7 +10,7 @@ from .config import env
 from .finite import StrictModel as BaseModel, StrictRoute, SafeJSONResponse, NonFinite, bad_number
 from . import finite
 from .models import *
-from .scoring import score
+from .scoring import score, cap_for
 from .security import *
 import os, re
 
@@ -331,6 +331,7 @@ def create_app(db_url=None):
     def enable_user(uid: int, u=Depends(user), s=Depends(db)):
         need(u, "admin"); x = s.get(User, uid)
         if not x: raise HTTPException(404, "not found")
+        if x.email == f"erased-{x.id}@invalid.example": raise HTTPException(409, "this account was erased and cannot be re-enabled; create a new one")
         x.is_active = True; log(s, u.email, "user.enable", f"user:{x.id}"); s.commit(); return {"ok": True}
     @app.post("/users/{uid}/mfa-reset")
     def mfa_reset(uid: int, u=Depends(user), s=Depends(db)):
@@ -468,13 +469,16 @@ def create_app(db_url=None):
                                  "site_constraints": "not assessed", "water_and_materials_opportunities": "not assessed"}}
     @app.post("/orgs")
     def mk_org(o: OrgIn, u=Depends(user), s=Depends(db)):
-        need(u, "admin"); org = Org(name=o.name, type=o.type); s.add(org); s.flush()
+        need(u, "admin")
+        if s.query(Org).filter_by(name=o.name).first(): raise HTTPException(409, "an organisation with this name already exists")
+        org = Org(name=o.name, type=o.type); s.add(org); s.flush()
         log(s, u.email, "org.create", f"org:{org.id}"); s.commit(); return {"id": org.id}
     @app.post("/users")
     def mk_user(n: UserIn, u=Depends(user), s=Depends(db)):
         need(u, "admin")
         if n.role not in ROLES: raise HTTPException(422, "unknown role")
-        if s.query(User).filter_by(email=n.email).first(): raise HTTPException(409, "email already in use")
+        from sqlalchemy import func
+        if s.query(User).filter(func.lower(User.email) == n.email.lower()).first(): raise HTTPException(409, "email already in use")      # single sign-on matches addresses without regard to case
         d = n.model_dump(); pw = d.pop("password"); x = User(**d, password_hash=hash_pw(pw) if pw else None); s.add(x); s.flush()
         log(s, u.email, "user.create", f"user:{x.id}"); s.commit(); return {"id": x.id}
 
@@ -494,6 +498,7 @@ def create_app(db_url=None):
         if f.lifecycle == "validated" and f.validation and f.validation.get("unresolved"): raise HTTPException(422, "a version with unresolved validation issues cannot be created as validated")
         fw = s.query(Framework).filter_by(code=f.code).first() or Framework(code=f.code, name=f.name)
         s.add(fw); s.flush()
+        if s.query(FrameworkVersion).filter_by(framework_id=fw.id, version=f.version).first(): raise HTTPException(409, "that version label is already used for this framework")
         v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years, requires_technical_review=f.requires_technical_review,
                              lifecycle=f.lifecycle, provenance=f.provenance, validation=f.validation, rules=f.rules)
         s.add(v); s.flush()
@@ -650,8 +655,10 @@ def create_app(db_url=None):
         if not v: raise HTTPException(404, "version not found")
         if not nv: raise HTTPException(422, "version label is required")
         if s.query(FrameworkVersion).filter_by(framework_id=v.framework_id, version=nv).count(): raise HTTPException(409, "that version label is already used")
+        # nobody has reviewed the copy, so it does not carry the original's review; where a source is recorded it must be validated again
+        review = None if v.validation is None else {k: x for k, x in v.validation.items() if k not in ("reviewer", "reviewed_at", "review_note")}
         n = FrameworkVersion(framework_id=v.framework_id, version=nv, building_types=list(v.building_types or []), levels=[dict(l) for l in v.levels or []], validity_years=v.validity_years, requires_technical_review=v.requires_technical_review,
-                             lifecycle=v.lifecycle, provenance=v.provenance, validation=v.validation, rules=v.rules)
+                             lifecycle="under_validation" if v.lifecycle == "validated" and v.provenance else v.lifecycle, provenance=v.provenance, validation=review, rules=v.rules)
         s.add(n); s.flush()
         for c in v.credits: s.add(Credit(version_id=n.id, code=c.code, category=c.category, name=c.name, mandatory=c.mandatory, max_points=c.max_points, condition=c.condition, paths=c.paths, meta=c.meta))
         log(s, u.email, "framework.clone", f"version:{n.id}", {"from": vid}); s.commit(); return {"version_id": n.id}
@@ -838,6 +845,17 @@ def create_app(db_url=None):
         """Assessment for a credit; credits whose condition the building does not meet start as Not applicable."""
         ap, why = FW.applies(c.condition, b)
         return Assessment(application_id=aid, credit_id=c.id, claimed_points=0 if (not ap or c.paths) else claim, decision="Pending" if ap else "Not applicable", comment=None if ap else why)
+    def refresh_applicability(s, a, b):
+        """Bring an application that is not yet submitted into line with the building as it is now."""
+        rows = {x.credit_id: x for x in a.assessments}
+        for c in s.get(FrameworkVersion, a.version_id).credits:
+            x = rows.get(c.id)
+            if x is None: continue
+            ap, why = FW.applies(c.condition, b)
+            if not ap: x.decision, x.comment, x.claimed_points, x.awarded_points, x.path = "Not applicable", why, 0, None, None
+            elif x.decision == "Not applicable": x.decision, x.comment = "Pending", None
+    def refresh_drafts(s, b):
+        for a in s.query(Application).filter_by(building_id=b.id, status="Draft"): refresh_applicability(s, a, b)
     def get_b(s, u, bid):
         b = s.get(Building, bid)
         if not b: raise HTTPException(404)
@@ -846,7 +864,7 @@ def create_app(db_url=None):
     ACTIVE_APP = ("Submitted", "Under review", "Clarification requested", "Technical review", "Ready for approval", "Appealed")
     @app.patch("/buildings/{bid}")
     def edit_b(bid: int, changes: dict, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); b = get_b(s, u, bid)
+        need(u, "owner", "consultant"); b = get_b(s, u, bid); s.refresh(b, with_for_update=ROW_LOCK)      # a submission cannot slip in between the check below and the change
         bad = [k for k in changes if k not in PR.EDITABLE]
         if bad: raise HTTPException(422, f"cannot edit: {sorted(bad)} (stage, ownership and ids have dedicated endpoints)")
         try: PR.validate(changes, b_dict(b))
@@ -857,6 +875,7 @@ def create_app(db_url=None):
             raise HTTPException(409, f"core fields {sorted(LOCKED_FIELDS & set(diff))} are locked while an application is under assessment")
         for k, v in diff.items():
             s.add(BuildingChange(building_id=bid, field=k, old=json.dumps(getattr(b, k)), new=json.dumps(v), by=u.email)); setattr(b, k, v)
+        refresh_drafts(s, b)
         log(s, u.email, "building.edit", b.code, {"fields": sorted(diff)}); s.commit(); return {"changed": sorted(diff)}
     @app.get("/buildings/{bid}/changes")
     def b_changes(bid: int, u=Depends(user), s=Depends(db)):
@@ -872,6 +891,7 @@ def create_app(db_url=None):
         if PR.STAGES.index(i.stage) < PR.STAGES.index(cur) and u.role != "admin": raise HTTPException(403, "moving a building back a lifecycle stage needs an administrator")
         if len(i.reason.strip()) < 5 and PR.STAGES.index(i.stage) < PR.STAGES.index(cur): raise HTTPException(422, "a reason is required to move backwards")
         s.add(BuildingChange(building_id=bid, field="stage", old=json.dumps(b.stage), new=json.dumps(i.stage), by=u.email)); b.stage = i.stage
+        refresh_drafts(s, b)
         log(s, u.email, "building.stage", b.code, {"to": i.stage, "reason": i.reason})
         left = CN.checklist(cur, s.query(ChecklistItem).filter_by(building_id=bid, stage=cur).all())["outstanding"]; s.commit(); return {"stage": b.stage, "outstanding_in_previous_stage": left}
     # ---- construction monitoring: stage checklists, milestones, inspection schedule ----
@@ -1049,6 +1069,7 @@ def create_app(db_url=None):
         if missing: raise HTTPException(422, f"missing columns: {sorted(missing)}")
         ints = {"floors", "basement_levels", "construction_year", "occupancy_capacity"}; floats = {"lat", "lon", "built_up_area", "plot_area", "carpet_area", "basement_area", "height_m", "elevation_m"}
         report, seen, created = [], set(), 0
+        spots = [(o.lat, o.lon, o.code) for o in s.query(Building).filter_by(org_id=u.org_id) if o.lat is not None and o.lon is not None]
         for n, r in enumerate(rows, start=2):
             data, err = {}, None
             try:
@@ -1061,9 +1082,11 @@ def create_app(db_url=None):
                 PR.validate(data)
                 if data["name"].lower() in seen: raise ValueError("duplicate name inside this file")
                 if s.query(Building).filter_by(org_id=u.org_id, name=data["name"]).first() and not i.force: raise ValueError("a building with this name already exists")
+                near = next((what for la, lo, what in spots if PR.metres(la, lo, data["lat"], data["lon"]) < 25), None)      # the rule registration applies
+                if near and not i.force: raise ValueError(f"possible duplicate of {near} (within 25 m)")
             except (ValueError, PR.ProfileError) as e: err = str(e)
             if err: report.append({"row": n, "name": r.get("name"), "ok": False, "error": err}); continue
-            seen.add(data["name"].lower())
+            seen.add(data["name"].lower()); spots.append((data["lat"], data["lon"], f"row {n}"))
             if i.commit:
                 x = Building(**data, org_id=u.org_id, code="PENDING"); s.add(x); s.flush(); x.code = f"GB-{dt.datetime.now().year}-{x.id:05d}"
                 s.add(BuildingOwnership(building_id=x.id, from_org_id=None, to_org_id=u.org_id, reason="bulk import", by=u.email)); created += 1
@@ -1097,7 +1120,7 @@ def create_app(db_url=None):
                 "land_cover": passport_land(s, bid),
                 "open_non_conformances": s.query(NonConformance).filter(NonConformance.building_id == bid, NonConformance.status != "Verified closed").count(),
                 "applications": [{"id": a.id, "status": a.status, "version_id": a.version_id} for a in apps],
-                "certification_history": [{"number": c.number, "rating": c.rating, "status": c.status, "valid_until": c.valid_until} for c in certs]}
+                "certification_history": [{"number": c.number, "rating": c.rating, "status": eff_status(c), "valid_until": c.valid_until} for c in certs]}
 
     @app.get("/buildings/{bid}/passport.pdf")
     def passport_pdf(bid: int, u=Depends(user), s=Depends(db)):
@@ -1121,9 +1144,11 @@ def create_app(db_url=None):
 
     # ---- applications (WFL) ----
     class AppIn(BaseModel): building_id: int; version_id: int
-    def get_app(s, aid, u):
-        """Load an application the caller may see: own org for applicants; only the assigned assessor/reviewer for those roles."""
-        a = s.get(Application, aid)
+    ROW_LOCK = {"key_share": True}      # PostgreSQL FOR NO KEY UPDATE: writers take turns, while rows referring to the locked one can still be added
+    def get_app(s, aid, u, lock=True):
+        """Load an application the caller may see: own org for applicants; only the assigned assessor/reviewer for those roles.
+        A request that writes holds the row until it commits (PostgreSQL), so two requests cannot both act on the status they read."""
+        a = s.get(Application, aid, with_for_update=ROW_LOCK, populate_existing=True) if lock and getattr(u, "_write", False) else s.get(Application, aid)
         if not a: raise HTTPException(404)
         if u.role in APPLICANT_SIDE: own(s, u, s.get(Building, a.building_id))
         elif u.role == "assessor" and a.assessor_id != u.id: raise HTTPException(404)
@@ -1131,13 +1156,14 @@ def create_app(db_url=None):
         return a
     @app.post("/applications")
     def mk_app(i: AppIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant"); b = s.get(Building, i.building_id); v = s.get(FrameworkVersion, i.version_id)
+        need(u, "owner", "consultant"); b = s.get(Building, i.building_id, with_for_update=ROW_LOCK); v = s.get(FrameworkVersion, i.version_id)      # the lock stops two identical applications starting at once
         if not b: raise HTTPException(404, "building")
         own(s, u, b)
         if not v or not v.published: raise HTTPException(422, "framework version must be published")
         if not FW.enabled(v): raise HTTPException(422, f"this framework version is {v.lifecycle.replace('_', ' ')} and is not enabled for certification applications")
         if FW_state(v) != "in_force": raise HTTPException(422, f"this framework version is {FW_state(v).replace('_', ' ')}" + (f" (effective {v.effective_from})" if v.effective_from and FW_state(v) == "scheduled" else "") + "; use a version that is in force (see /framework-versions/available)")
         if b.category not in v.building_types: raise HTTPException(422, "framework not applicable to building category")
+        refuse_second_open(s, b.id, v.id)
         a = Application(building_id=b.id, version_id=v.id, applicant_id=u.id); s.add(a); s.flush()
         for c in v.credits: s.add(new_assessment(a.id, c, b))
         log(s, u.email, "application.create", f"app:{a.id}"); s.commit(); return {"id": a.id, "status": a.status}
@@ -1150,7 +1176,7 @@ def create_app(db_url=None):
         cr = s.get(Credit, c.credit_id)
         if not x: raise HTTPException(404, "credit not in application")
         if x.decision == "Not applicable": raise HTTPException(409, f"credit {cr.code} does not apply to this building: {x.comment or ''}")
-        cap = cr.max_points
+        cap = cr.max_points; before = (x.claimed_points or 0, x.path)
         if cr.paths:
             if c.path is None and x.path is None: raise HTTPException(422, "choose a compliance path: " + ", ".join(p["code"] for p in cr.paths))
             pc = c.path if c.path is not None else x.path; pp = next((p for p in cr.paths if p["code"] == pc), None)
@@ -1158,7 +1184,9 @@ def create_app(db_url=None):
             cap = min(cap, pp.get("max_points", cap)); x.path = pc
         elif c.path: raise HTTPException(422, "this credit has no alternative paths")
         if c.points < 0 or c.points > cap: raise HTTPException(422, f"points outside 0..{cap:g}")
-        x.claimed_points = c.points; x.decision = "Pending" if x.decision in ("Rejected", "Ineligible") else x.decision
+        x.claimed_points = c.points
+        if (c.points, x.path) != before and x.decision != "Pending": x.decision, x.awarded_points, x.comment = "Pending", None, None      # a decision covers the claim it was made on
+        elif x.decision in ("Rejected", "Ineligible"): x.decision = "Pending"
         log(s, u.email, "claim", f"app:{aid}", c.model_dump()); s.commit(); return {"ok": True}
     def stamp(v, r):
         """Every stored score records the methodology it was calculated under, so it can be reproduced."""
@@ -1239,7 +1267,7 @@ def create_app(db_url=None):
         need(u, "owner", "consultant", "assessor", "reviewer", "admin")
         ev = s.get(Evidence, eid)
         if not ev: raise HTTPException(404)
-        a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
+        a = get_app(s, ev.application_id, u, lock=False); own(s, u, s.get(Building, a.building_id))
         vv = next((x for x in ev.versions if x.id == version), None) if version else (ev.versions[-1] if ev.versions else None)
         if not vv or not vv.mime: raise HTTPException(404, "no stored file for this evidence version")
         x = Extraction(evidence_id=eid, version_id=vv.id, sha256=vv.sha256, engine="text-layer", created_by=u.email)
@@ -1274,11 +1302,18 @@ def create_app(db_url=None):
         if i.decision not in ("accept", "reject"): raise HTTPException(422, "decision must be accept or reject")
         x = s.get(Extraction, xid)
         if not x: raise HTTPException(404)
-        ev = s.get(Evidence, x.evidence_id); a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
+        ev = s.get(Evidence, x.evidence_id); a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id)); s.refresh(ev); s.refresh(x)
         sug = [dict(g) for g in x.suggestions or []]; g = next((g for g in sug if g["credit_id"] == cid), None)
         if not g: raise HTTPException(404, "no such suggestion")
+        if i.decision == "accept":      # changing what the file supports follows the same rules as uploading or verifying it
+            if u.role == "assessor": mine(u, a); declared(s, a, u)
+            editable = {"assessor": ("Under review",), "admin": ("Draft", "Clarification requested", "Under review")}.get(u.role, ("Draft", "Clarification requested"))
+            if a.status not in editable: raise HTTPException(409, f"evidence cannot be re-mapped while the application is {a.status}")
+            if cid not in {c.id for c in s.get(FrameworkVersion, a.version_id).credits}: raise HTTPException(409, "that credit is not part of this application's framework version")
+            if cid not in (ev.credit_ids or []):
+                ev.credit_ids = list(ev.credit_ids or []) + [cid]
+                if u.role != "assessor" and ev.status != "Uploaded": ev.status = "Pending verification"
         g["status"] = "accepted" if i.decision == "accept" else "rejected"; g["decided_by"] = u.email; x.suggestions = sug
-        if i.decision == "accept" and cid not in (ev.credit_ids or []): ev.credit_ids = list(ev.credit_ids or []) + [cid]
         log(s, u.email, "evidence.suggestion." + i.decision, f"evidence:{ev.id}", {"credit_id": cid}); s.commit(); return extraction_out(x)
     @app.post("/evidence/{eid}/extract")
     def ev_extract(eid: int, version: int | None = None, u=Depends(user), s=Depends(db)):
@@ -1286,7 +1321,7 @@ def create_app(db_url=None):
         from . import storage as ST, extract as EX
         ev = s.get(Evidence, eid)
         if not ev: raise HTTPException(404)
-        a = get_app(s, ev.application_id, u); own(s, u, s.get(Building, a.building_id))
+        a = get_app(s, ev.application_id, u, lock=False); own(s, u, s.get(Building, a.building_id))
         vv = next((x for x in ev.versions if x.id == version), None) if version else (ev.versions[-1] if ev.versions else None)
         if not vv or not vv.mime: raise HTTPException(404, "no stored file for this evidence version")
         try: data = get_file(s, vv.sha256)
@@ -1359,6 +1394,16 @@ def create_app(db_url=None):
                 if not any(c.id in (e.credit_ids or []) for e in evs): out.append(f"{c.code}: no evidence mapped")
         return out
     TERMINAL_APP = ("Certificate issued", "Rejected", "Withdrawn")
+    def same_scheme(s, building_id, version_id):
+        """Every application for this building under the framework (any version of it) that version_id belongs to."""
+        fw = s.get(FrameworkVersion, version_id).framework_id
+        return s.query(Application).join(FrameworkVersion, FrameworkVersion.id == Application.version_id).filter(Application.building_id == building_id, FrameworkVersion.framework_id == fw).order_by(Application.id).all()
+    def refuse_second_open(s, building_id, version_id):
+        o = next((o for o in same_scheme(s, building_id, version_id) if o.status not in TERMINAL_APP), None)
+        if o: raise HTTPException(409, f"application #{o.id} for this building and framework is still open ({o.status}); finish or withdraw it first")
+    def successor(s, a):
+        """Another application that took this one's place: one still open, or one started later and certified."""
+        return next((o for o in same_scheme(s, a.building_id, a.version_id) if o.id != a.id and (o.status not in TERMINAL_APP or (o.status == "Certificate issued" and o.id > a.id))), None)
     def move_app(s, a, to, reason, u):
         s.add(AppStatusHistory(application_id=a.id, from_status=a.status, to_status=to, reason=reason, by=u.email)); a.status = to
     def audience(s, b):
@@ -1377,11 +1422,19 @@ def create_app(db_url=None):
         return r.reason.strip()
     @app.post("/applications/{aid}/reject")
     def reject(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
-        need(u, "authority"); a = get_app(s, aid, u); reason = need_reason(r)
+        need(u, "authority"); a = get_app(s, aid, u); no_stake(s, u, a); reason = need_reason(r)
         if a.status != "Ready for approval": raise HTTPException(409, f"only applications ready for approval can be rejected (now {a.status})")
         b = s.get(Building, a.building_id); move_app(s, a, "Rejected", reason, u)
         for usr in audience(s, b): notify(s, usr.id, "application_rejected", f"Application #{aid} for {b.name} was rejected: {reason}", f"app:{aid}", f"reject:{aid}:{usr.id}")
         log(s, u.email, "application.reject", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
+    @app.post("/applications/{aid}/return")
+    def return_to_assessment(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
+        """The authority sends an application back to the assessor, for example when evidence lapsed while it waited for approval."""
+        need(u, "authority"); a = get_app(s, aid, u); no_stake(s, u, a); reason = need_reason(r)
+        if a.status != "Ready for approval": raise HTTPException(409, f"only applications ready for approval can be returned (now {a.status})")
+        move_app(s, a, "Under review", f"returned by the authority: {reason}", u)
+        if a.assessor_id: notify(s, a.assessor_id, "approval_returned", f"The authority returned application #{aid} to you: {reason}", f"app:{aid}", f"apret:{aid}:{s.query(AppStatusHistory).filter_by(application_id=aid).count()}")
+        log(s, u.email, "application.return", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/withdraw")
     def withdraw(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); a = get_app(s, aid, u); b = s.get(Building, a.building_id); own(s, u, b); reason = need_reason(r)
@@ -1400,10 +1453,17 @@ def create_app(db_url=None):
         need(u, "owner", "consultant"); a = get_app(s, aid, u)
         if a.status == "Clarification requested": raise HTTPException(409, "answer the open observations and use resubmit, not submit (POST /applications/{id}/resubmit)")
         if a.status != "Draft": raise HTTPException(409, a.status)
+        v = s.get(FrameworkVersion, a.version_id); b = s.get(Building, a.building_id, with_for_update=ROW_LOCK, populate_existing=True)
+        if not usable(v): raise HTTPException(422, f"this framework version is {v.lifecycle.replace('_', ' ')}; applications cannot be submitted under it")
+        if b.category not in v.building_types: raise HTTPException(422, "framework not applicable to building category")
+        refresh_applicability(s, a, b)
         g = gaps(s, a)
-        if g: raise HTTPException(422, {"gaps": g})
+        if g: s.commit(); raise HTTPException(422, {"gaps": g})      # keep the refreshed applicability so the draft shows what is now asked for
         move_app(s, a, "Submitted", "submitted", u); log(s, u.email, "application.submit", f"app:{aid}")
-        inv = raise_invoice(s, a, s.get(Building, a.building_id)); s.commit(); return {"status": a.status, "invoice": inv.number if inv else None}
+        inv = raise_invoice(s, a, b); s.commit(); return {"status": a.status, "invoice": inv.number if inv else None}
+    def usable(v):
+        """Work started under a version may finish after a newer edition supersedes it, but not once it is suspended or no longer validated."""
+        return v.lifecycle in ("validated", "superseded")
     @app.post("/applications/{aid}/assign")
     def assign(aid: int, assessor_email: str, u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority"); a = get_app(s, aid, u)
@@ -1424,6 +1484,15 @@ def create_app(db_url=None):
             team = s.query(User.org_id).join(ProjectMember, ProjectMember.user_id == User.id).filter(ProjectMember.building_id == a.building_id)
             return ({b.org_id, applicant.org_id if applicant else None} | {o for (o,) in team}) - {None}
         return as_system(s, look)
+    def no_stake(s, u, a):
+        """Nobody decides an application or its certificate when their own organisation has a stake in it."""
+        if u.org_id in interested_orgs(s, a): raise HTTPException(409, "conflict of interest: your organisation is the applicant, the building owner or on the project team")
+    def reset_assessment(s, a):
+        """Set aside the credit decisions and evidence verdicts of an assessment that no longer stands. Not-applicable credits stay so."""
+        for x in a.assessments:
+            if x.decision != "Not applicable": x.decision, x.awarded_points, x.comment = "Pending", None, None
+        for e in s.query(Evidence).filter_by(application_id=a.id):
+            if e.status in ("Accepted", "Rejected", "Clarification required"): e.status = "Pending verification"
     def mine(u, a):
         if a.assessor_id != u.id: raise HTTPException(403, "not the assigned assessor")
     def as_system(s, fn):
@@ -1446,8 +1515,8 @@ def create_app(db_url=None):
         d = s.query(CoiDeclaration).filter_by(application_id=aid, user_id=u.id).first()
         if d and not d.conflict and not i.conflict: return {"declared": "no conflict", "already": True}
         d = d or CoiDeclaration(application_id=aid, user_id=u.id); d.conflict, d.note, d.at = i.conflict, i.note.strip() or None, now(); s.add(d)
-        if i.conflict:      # step aside: back to the authority for reassignment
-            a.assessor_id = None
+        if i.conflict:      # step aside: back to the authority for reassignment, and nothing this assessor decided stands
+            a.assessor_id = None; reset_assessment(s, a)
             if a.status != "Submitted": move_app(s, a, "Submitted", f"assessor declared a conflict of interest: {i.note.strip()}", u)
             for x in authorities(s): notify(s, x, "assessor_conflict", f"Assessor {u.email} declared a conflict of interest on application #{aid}; it needs a new assessor.", f"app:{aid}", f"coi:{aid}:{u.id}:{x}")
         log(s, u.email, "coi.declare", f"app:{aid}", {"conflict": i.conflict, "note": i.note}); s.commit()
@@ -1461,7 +1530,7 @@ def create_app(db_url=None):
         x = next((x for x in a.assessments if x.credit_id == d.credit_id), None); cr = s.get(Credit, d.credit_id)
         if not x: raise HTTPException(404)
         if x.decision == "Not applicable": raise HTTPException(409, "this credit does not apply to the building; it cannot be decided or awarded points")
-        if d.awarded_points < 0 or d.awarded_points > cr.max_points: raise HTTPException(422, "awarded points outside range")
+        if d.awarded_points < 0 or d.awarded_points > cap_for(cr, x): raise HTTPException(422, f"awarded points outside 0..{cap_for(cr, x):g}")
         adjusted = d.decision == "Accepted" and not cr.mandatory and d.awarded_points < (x.claimed_points or 0)
         if (d.decision != "Accepted" or adjusted) and not (d.comment or "").strip(): raise HTTPException(422, "a reason is required when rejecting a credit or awarding fewer points than claimed")
         x.decision, x.awarded_points, x.comment = d.decision, d.awarded_points, d.comment
@@ -1470,7 +1539,9 @@ def create_app(db_url=None):
     def obs_ctx(s, u, oid):
         o = s.get(Observation, oid)
         if not o: raise HTTPException(404)
-        a = get_app(s, o.application_id, u); return o, a
+        a = get_app(s, o.application_id, u)
+        s.refresh(o)      # read again under the application lock: another request may have moved it on
+        return o, a
     def obs_parties(s, a):
         b = s.get(Building, a.building_id)
         return [x.id for x in org_users(s, b.org_id)], [i for i in (a.assessor_id, a.reviewer_id) if i]
@@ -1484,6 +1555,7 @@ def create_app(db_url=None):
         if o.due:
             try: dt.date.fromisoformat(o.due)
             except ValueError: raise HTTPException(422, "due must be YYYY-MM-DD")
+        if o.credit_id is not None and o.credit_id not in {x.credit_id for x in a.assessments}: raise HTTPException(422, "credit_id is not a credit of this application")
         x = Observation(application_id=aid, issue=o.issue, credit_id=o.credit_id, due=o.due, opened_by=u.email); s.add(x); s.flush()
         obs_add(s, x, u, o.issue, "opened")
         move_app(s, a, "Clarification requested", "observation raised", u)
@@ -1529,9 +1601,9 @@ def create_app(db_url=None):
     def reopen(oid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
         need(u, "assessor"); o, a = obs_ctx(s, u, oid); mine(u, a); reason = need_reason(r)
         if o.status not in ("Closed", "Responded"): raise HTTPException(409, f"cannot reopen an observation that is {o.status}")
-        if a.status in TERMINAL_APP or a.status == "Ready for approval": raise HTTPException(409, f"application is {a.status}")
+        if a.status not in ("Under review", "Clarification requested", "Technical review"): raise HTTPException(409, f"application is {a.status}")
         o.status = "Reopened"; obs_add(s, o, u, reason, "reopened")
-        if a.status == "Under review": move_app(s, a, "Clarification requested", "observation reopened", u)
+        if a.status != "Clarification requested": move_app(s, a, "Clarification requested", "observation reopened", u)      # also pulls it back out of technical review
         applicants, _ = obs_parties(s, a)
         for uid in applicants: notify(s, uid, "observation_reopened", f"OBS-{o.id:05d} was reopened: {reason}", f"obs:{o.id}", f"obsreopen:{o.id}:{uid}:{len(o_msgs(s, o))}")
         log(s, u.email, "observation.reopen", f"obs:{oid}"); s.commit(); return {"status": o.status}
@@ -1540,7 +1612,7 @@ def create_app(db_url=None):
     @app.post("/applications/{aid}/assign-reviewer")
     def assign_reviewer(aid: int, reviewer_email: str, u=Depends(user), s=Depends(db)):
         need(u, "admin", "authority"); a = get_app(s, aid, u)
-        if a.status in TERMINAL_APP: raise HTTPException(409, f"application is {a.status}")
+        if a.status in TERMINAL_APP + ("Ready for approval", "Appealed"): raise HTTPException(409, f"application is {a.status}")      # the review is over: keep the record of who did it
         rv = s.query(User).filter_by(email=reviewer_email, role="reviewer").first()
         if not rv: raise HTTPException(404, "reviewer")
         if rv.org_id in interested_orgs(s, a): raise HTTPException(409, "conflict of interest: the reviewer belongs to the applicant's, the building owner's or a project team member's organisation")
@@ -1552,6 +1624,7 @@ def create_app(db_url=None):
     @app.post("/applications/{aid}/review/recommend")
     def review_ok(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
         need(u, "reviewer"); a = get_app(s, aid, u); my_review(u, a); note = need_reason(r)
+        if s.query(Observation).filter(Observation.application_id == aid, Observation.status != "Closed").count(): raise HTTPException(409, "there are unresolved observations; return the application to the assessor")
         move_app(s, a, "Ready for approval", f"technical review passed: {note}", u)
         for au_ in s.query(User).filter_by(role="authority"): notify(s, au_.id, "ready_for_approval", f"Application #{aid} passed technical review and awaits approval.", f"app:{aid}", f"ready:{aid}:{au_.id}")
         log(s, u.email, "review.recommend", f"app:{aid}", {"note": note}); s.commit(); return {"status": a.status}
@@ -1568,6 +1641,8 @@ def create_app(db_url=None):
         if a.status != "Clarification requested": raise HTTPException(409, a.status)
         if s.query(Observation).filter(Observation.application_id == aid, Observation.status.in_(("Open", "Reopened"))).count():
             raise HTTPException(409, "respond to all open observations before resubmitting")
+        g = gaps(s, a)                      # credits first claimed during clarification need evidence too
+        if g: raise HTTPException(422, {"gaps": g})
         move_app(s, a, "Under review", "resubmitted", u); log(s, u.email, "application.resubmit", f"app:{aid}"); s.commit(); return {"status": a.status}
     @app.post("/applications/{aid}/recommend")
     def recommend(aid: int, u=Depends(user), s=Depends(db)):
@@ -1578,6 +1653,8 @@ def create_app(db_url=None):
         required = {c.id for c in s.get(FrameworkVersion, a.version_id).credits if c.mandatory}
         undecided = [x for x in a.assessments if x.decision == "Pending" and ((x.claimed_points or 0) > 0 or x.credit_id in required)]
         if undecided: raise HTTPException(409, f"{len(undecided)} claimed or mandatory credit(s) still have no decision")
+        bad = evidence_issues(s, a)      # checked now: once recommended, the assessor can no longer verify anything
+        if bad: raise HTTPException(409, "; ".join(bad))
         if s.get(FrameworkVersion, a.version_id).requires_technical_review:
             if not a.reviewer_id: raise HTTPException(409, "this framework requires technical review: assign a reviewer first")
             move_app(s, a, "Technical review", "recommended to technical review", u)
@@ -1586,21 +1663,30 @@ def create_app(db_url=None):
         log(s, u.email, "application.recommend", f"app:{aid}"); s.commit(); return {"status": a.status}
 
     # ---- approval + certificate (CRT) ----
+    def evidence_issues(s, a):
+        """Why the evidence does not yet support the decisions. A rejected or superseded item supports nothing and blocks nothing."""
+        codes = {c.id: c for c in s.get(FrameworkVersion, a.version_id).credits}; out = []
+        evs = s.query(Evidence).filter_by(application_id=a.id).order_by(Evidence.id).all()
+        unchecked = [e for e in evs if e.status not in ("Rejected", "Superseded") and ev_status_now(e) != "Accepted"]
+        if unchecked: out.append("evidence not all accepted (or expired): " + ", ".join(f"#{e.id} is {ev_status_now(e)}" for e in unchecked[:10]))
+        proven = {i for e in evs if ev_status_now(e) == "Accepted" for i in (e.credit_ids or [])}
+        bare = [codes[x.credit_id].code for x in a.assessments if x.decision == "Accepted" and (codes[x.credit_id].mandatory or (x.awarded_points or 0) > 0) and x.credit_id not in proven]
+        if bare: out.append("no accepted evidence for: " + ", ".join(bare))
+        return out
     def approval_checks(s, a):
         v = s.get(FrameworkVersion, a.version_id); r = score(v.credits, a.assessments, v.levels, final=True, rules=v.rules); issues = []
         if not r["prerequisites_met"]: issues.append("mandatory prerequisites not all accepted")
         if not r["rating"]: issues.append("minimum certification threshold not reached")
-        if v.lifecycle == "suspended": issues.append("the framework version is suspended; certificates cannot be issued under it")
+        if not usable(v): issues.append(f"the framework version is {v.lifecycle.replace('_', ' ')}; certificates cannot be issued under it")
         if s.query(Observation).filter(Observation.application_id == a.id, Observation.status != "Closed").count(): issues.append("unresolved observations")
-        evs = s.query(Evidence).filter_by(application_id=a.id).all()
-        if any(ev_status_now(e) != "Accepted" for e in evs): issues.append("evidence not all accepted (or expired)")
-        return r, issues
+        if a.previous_cert_number and s.query(Certificate).filter_by(number=a.previous_cert_number, status="Revoked").first(): issues.append("the certificate being renewed has been revoked")
+        return r, issues + evidence_issues(s, a)
     @app.get("/applications/{aid}/approval-check")
     def check(aid: int, u=Depends(user), s=Depends(db)):
         need(u, "authority"); r, i = approval_checks(s, get_app(s, aid, u)); return {"issues": i, "score": r}
     @app.post("/applications/{aid}/approve")
     def approve(aid: int, u=Depends(user), s=Depends(db)):
-        need(u, "authority"); a = get_app(s, aid, u)
+        need(u, "authority"); a = get_app(s, aid, u); no_stake(s, u, a)
         if a.status != "Ready for approval": raise HTTPException(409, a.status)
         if u.id in (a.applicant_id, a.assessor_id, a.reviewer_id): raise HTTPException(409, "separation of duties: the approver must not have prepared, assessed or reviewed this application")
         r, issues = approval_checks(s, a)
@@ -1613,17 +1699,14 @@ def create_app(db_url=None):
             except ValueError: until = today.replace(year=today.year + v.validity_years, day=28).isoformat()
         c = Certificate(valid_until=until, application_id=aid, rating=r["rating"], number=f"CERT-{dt.datetime.now().year}-{aid:05d}"); s.add(c)
         if a.previous_cert_number:
-            old = s.query(Certificate).filter_by(number=a.previous_cert_number).first()
+            old = s.query(Certificate).filter_by(number=a.previous_cert_number).with_for_update(**ROW_LOCK).first()
             if old and old.status in ("Active", "Suspended"):      # a suspended certificate is replaced too, so it cannot be reinstated beside the new one
                 s.add(CertStatusHistory(certificate_number=old.number, from_status=old.status, to_status="Superseded", reason=f"replaced by {c.number}", by=u.email))
                 old.status, old.reason = "Superseded", f"replaced by {c.number}"
         move_app(s, a, "Certificate issued", "approved", u); log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
         return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
     from . import certpdf as P, pki as PKI
-    def eff_status(c, today=None):
-        today = today or dt.date.today()
-        if c.status == "Active" and c.valid_until and today.isoformat() > c.valid_until: return "Expired"
-        return c.status
+    def eff_status(c, today=None): return c.status_on(today)
     def cert_ctx(s, c):
         a = s.get(Application, c.application_id); b = s.get(Building, a.building_id); v = s.get(FrameworkVersion, a.version_id)
         fw = s.get(Framework, v.framework_id); org = s.get(Org, b.org_id)
@@ -1699,7 +1782,7 @@ def create_app(db_url=None):
     def recertify(num: str, r: RecertIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); c = s.query(Certificate).filter_by(number=num).first()
         if not c: raise HTTPException(404)
-        old_app = s.get(Application, c.application_id); b = s.get(Building, old_app.building_id); own(s, u, b)
+        old_app = s.get(Application, c.application_id); b = s.get(Building, old_app.building_id, with_for_update=ROW_LOCK); own(s, u, b)
         st = eff_status(c)
         if st not in ("Active", "Expired"): raise HTTPException(409, f"certificate is {st}; recertification not available")
         if st == "Active":
@@ -1717,6 +1800,7 @@ def create_app(db_url=None):
             if not new_v or not new_v.published or new_v.framework_id != old_v.framework_id: raise HTTPException(422, "version must be a published version of the same framework")
             if FW_state(new_v) != "in_force": raise HTTPException(422, f"that version is {FW_state(new_v).replace('_', ' ')}")
             if b.category not in new_v.building_types: raise HTTPException(422, "version not applicable to building category")
+        refuse_second_open(s, b.id, new_v.id)
         a = Application(building_id=b.id, version_id=new_v.id, applicant_id=u.id, previous_cert_number=num); s.add(a); s.flush()
         old_codes = {cr.id: cr.code for cr in old_v.credits}; new_by_code = {cr.code: cr for cr in new_v.credits}
         old_claims = {x.credit_id: x.claimed_points for x in old_app.assessments}
@@ -1762,6 +1846,8 @@ def create_app(db_url=None):
         if a.status != "Rejected": raise HTTPException(409, f"only rejected applications can be appealed (now {a.status})")
         if len(i.reason.strip()) < 20: raise HTTPException(422, "explain the grounds for appeal (at least 20 characters)")
         if s.query(Appeal).filter_by(application_id=aid).count(): raise HTTPException(409, "this application has already been appealed once")
+        other = successor(s, a)
+        if other: raise HTTPException(409, f"application #{other.id} for this building and framework has taken its place, so this one can no longer be appealed")
         rej = s.query(AppStatusHistory).filter_by(application_id=aid, to_status="Rejected").order_by(AppStatusHistory.id.desc()).first()
         if rej and (now() - (rej.at if rej.at.tzinfo else rej.at.replace(tzinfo=dt.timezone.utc))).days > APPEAL_DAYS: raise HTTPException(409, f"the {APPEAL_DAYS}-day appeal window has closed")
         x = Appeal(application_id=aid, filed_by=u.email, reason=i.reason.strip(), original_assessor_id=a.assessor_id); s.add(x); s.flush()
@@ -1778,7 +1864,7 @@ def create_app(db_url=None):
     def decide_appeal(xid: int, i: AppealDecisionIn, u=Depends(user), s=Depends(db)):
         need(u, "authority"); x = s.get(Appeal, xid)
         if not x: raise HTTPException(404, "not found")
-        a = get_app(s, x.application_id, u)
+        a = get_app(s, x.application_id, u); no_stake(s, u, a); s.refresh(x)
         if x.status != "Open" or a.status != "Appealed": raise HTTPException(409, "this appeal has already been decided")
         if i.outcome not in ("uphold", "reassess"): raise HTTPException(422, "outcome must be uphold or reassess")
         if len(i.note.strip()) < 10: raise HTTPException(422, "give the reasons for the decision (at least 10 characters)")
@@ -1788,9 +1874,9 @@ def create_app(db_url=None):
         if i.outcome == "uphold":
             x.status = "Upheld"; move_app(s, a, "Rejected", "appeal upheld: " + i.note.strip(), u); kind, text = "appeal_upheld", f"The appeal on application #{a.id} was not successful: {i.note.strip()}"
         else:
+            if successor(s, a): raise HTTPException(409, "another application for this building and framework has taken its place; uphold the rejection")
             x.status = "Reassessment granted"; a.assessor_id = None; a.reviewer_id = None
-            for asm in a.assessments:      # a fresh assessment; the earlier decisions stay in the audit log. A credit that does not apply to the building stays that way
-                if asm.decision != "Not applicable": asm.decision, asm.awarded_points = "Pending", 0
+            reset_assessment(s, a)      # a fresh assessment; the earlier decisions and evidence verdicts stay in the audit log
             move_app(s, a, "Submitted", "appeal granted, reassessment by a different assessor: " + i.note.strip(), u); kind, text = "appeal_granted", f"The appeal on application #{a.id} was granted. It will be reassessed by a different assessor."
         for usr in audience(s, b): notify(s, usr.id, kind, text, f"app:{a.id}", f"{kind}:{x.id}:{usr.id}")
         log(s, u.email, "appeal.decide", f"app:{a.id}", {"appeal": x.id, "outcome": i.outcome}); s.commit(); return appeal_dict(x)
@@ -1805,7 +1891,7 @@ def create_app(db_url=None):
     def sla_rows(s, u, today=None):
         today = today or dt.datetime.now(dt.timezone.utc); sd = sla_days(); out = []
         for a in s.query(Application).filter(Application.status.in_(list(sd))).order_by(Application.id):
-            try: get_app(s, a.id, u)
+            try: get_app(s, a.id, u, lock=False)
             except HTTPException: continue
             h = s.query(AppStatusHistory).filter_by(application_id=a.id, to_status=a.status).order_by(AppStatusHistory.id.desc()).first()
             since = (h.at if h and h.at.tzinfo else (h.at.replace(tzinfo=dt.timezone.utc) if h else (a.created if a.created.tzinfo else a.created.replace(tzinfo=dt.timezone.utc))))
@@ -1877,8 +1963,9 @@ def create_app(db_url=None):
         n.read = True; s.commit(); return {"read": True}
     CERT_MOVES = {"suspend": ({"Active"}, "Suspended"), "revoke": ({"Active", "Suspended"}, "Revoked"), "reinstate": ({"Suspended"}, "Active")}
     def cert_action(s, u, num, action, reason):
-        need(u, "authority"); c = s.query(Certificate).filter_by(number=num).first()
+        need(u, "authority"); c = s.query(Certificate).filter_by(number=num).with_for_update(**ROW_LOCK).first()
         if not c: raise HTTPException(404)
+        if action == "reinstate": no_stake(s, u, s.get(Application, c.application_id))
         reason = need_reason(ReasonIn(reason=reason or "")); allowed, to = CERT_MOVES[action]
         if c.status not in allowed: raise HTTPException(409, f"cannot {action} a certificate that is {c.status}")
         if action == "reinstate" and c.valid_until and dt.date.today().isoformat() > c.valid_until:
@@ -1922,10 +2009,9 @@ def create_app(db_url=None):
         if PKI.configured():
             ps = PKI.status()
             if ps.get("ok"): out["pdf_signing_certificate_sha256"] = ps["sha256"]
-        nxt = s.query(Application).filter_by(previous_cert_number=num).first()
-        if nxt:
-            nc = s.query(Certificate).filter_by(application_id=nxt.id).first()
-            if nc and c.status == "Superseded": out["superseded_by"] = nc.number
+        if c.status == "Superseded":      # several renewal attempts may exist; name the one that was actually issued
+            nc = s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.previous_cert_number == num).order_by(Certificate.id.desc()).first()
+            if nc: out["superseded_by"] = nc.number
         if sig is not None:
             import hmac as _h
             out["integrity_token_matches"] = _h.compare_digest(sig, P.sign(num, b.code, c.rating, ctx["issued"]))
@@ -2575,7 +2661,8 @@ def create_app(db_url=None):
     @app.get("/t/{token}/info")
     def tenant_info(token: str, s=Depends(db)):
         x = public_portal(s, token); b = s.get(Building, x.building_id)
-        cert = (s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.building_id == b.id, Certificate.status == "Active").order_by(Certificate.id.desc()).first())
+        cert = (s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.building_id == b.id, Certificate.status == "Active",
+                Certificate.valid_until.is_(None) | (Certificate.valid_until >= dt.date.today().isoformat())).order_by(Certificate.id.desc()).first())      # never advertise a lapsed certificate
         out = {"building": b.name, "city": b.city, "welcome": x.welcome, "categories": TENANT_CATEGORIES, "tips": GREEN_TIPS,
                "certificate": {"rating": cert.rating, "valid_until": cert.valid_until} if cert else None, "performance": None, "survey": None}
         if x.show_performance:
@@ -2877,7 +2964,7 @@ def create_app(db_url=None):
     class SuggestIn(BaseModel): title: str = ""; filename: str = ""
     @app.post("/applications/{aid}/evidence-suggestions")
     def evidence_suggestions(aid: int, i: SuggestIn, u=Depends(user), s=Depends(db)):
-        need(u, "owner", "consultant", "contractor"); a = get_app(s, aid, u); v = s.get(FrameworkVersion, a.version_id)
+        need(u, "owner", "consultant", "contractor"); a = get_app(s, aid, u, lock=False); v = s.get(FrameworkVersion, a.version_id)
         na = {x.credit_id for x in a.assessments if x.decision == "Not applicable"}
         return {"suggestions": AI.suggest_credits(i.title, i.filename, [c for c in v.credits if c.id not in na]), "method": "word overlap between the title / file name and credit names; a suggestion, not a decision"}
     # ---- green finance readiness ----
@@ -4472,6 +4559,10 @@ def create_app(db_url=None):
         return Response((STATIC_DIR / name).read_bytes(), media_type="text/javascript" if name.endswith(".js") else "text/css", headers={"Cache-Control": "no-cache"})
     @app.get("/ui", response_class=HTMLResponse)
     def ui(): return (pathlib.Path(__file__).parent / "ui.html").read_text()
+    # credit work plan, target-rating gap view and document checklist
+    from . import features_workplan as WP
+    WP.register(app, db=db, user=user, need=need, get_app=get_app, member=member, sees=sees, log=log, notify=notify, as_system=as_system,
+                capabilities=CAPABILITIES, job_defs=JOB_DEFS, terminal=TERMINAL_APP)
     return app
 
 app = create_app()
