@@ -1039,6 +1039,9 @@ def create_app(db_url=None):
     def get_building(bid: int, u=Depends(user), s=Depends(db)):
         b = get_b(s, u, bid); d = b_dict(b); pct, missing = PR.completeness(d)
         return {"id": b.id, "code": b.code, "org_id": b.org_id, "campus_id": b.campus_id, **d, "profile_completeness": pct, "missing_fields": missing}
+    def passport_land(s, bid):
+        x = s.query(LandCover).filter_by(building_id=bid, status="ok").order_by(LandCover.id.desc()).first()
+        return None if not x else {"theme": x.theme, "radius_m": x.radius_m, "latest": x.summary["latest"], "change": x.summary["change"], "fetched": x.created.isoformat() if x.created else None}
     @app.get("/buildings/{bid}/passport")
     def passport(bid: int, u=Depends(user), s=Depends(db)):
         b = get_b(s, u, bid); d = b_dict(b); pct, missing = PR.completeness(d)
@@ -1054,6 +1057,7 @@ def create_app(db_url=None):
                 "performance": {k: {"value": v.value, "unit": v.unit, "basis": v.basis, "period": v.period} for k, v in latest.items()} or "pending",
                 "climate": {"hazards_assessed": assessed, "hazards_pending": sorted(set(["flood", "heat", "cyclone", "coastal", "landslide", "water_stress", "air_quality", "biodiversity"]) - set(assessed))},
                 "site_area_m2": round(bnd.area_m2, 1) if bnd else None,
+                "land_cover": passport_land(s, bid),
                 "open_non_conformances": s.query(NonConformance).filter(NonConformance.building_id == bid, NonConformance.status != "Verified closed").count(),
                 "applications": [{"id": a.id, "status": a.status, "version_id": a.version_id} for a in apps],
                 "certification_history": [{"number": c.number, "rating": c.rating, "status": c.status, "valid_until": c.valid_until} for c in certs]}
@@ -1897,6 +1901,8 @@ def create_app(db_url=None):
         for r in s.query(ClimateIndicator).filter(ClimateIndicator.building_id.in_(ids)):
             h = haz.setdefault(r.building_id, {})
             if r.hazard not in h or LEVELS.index(r.level) > LEVELS.index(h[r.hazard]): h[r.hazard] = r.level
+        land = {x.building_id: x for x in s.query(LandCover).filter(LandCover.building_id.in_(ids), LandCover.status == "ok").order_by(LandCover.id)}   # newest wins
+        def land_of(x): return None if not x else {"year": x.summary["latest"]["year"], "shares": x.summary["latest"]["shares"], "radius_m": x.radius_m, "scale": BH.THEMES[x.theme]["scale"]}
         rows = []
         for r in d["buildings"]:
             b = objs[r["id"]]; h = haz.get(b.id, {}); ind = r["indicators"]
@@ -1906,14 +1912,14 @@ def create_app(db_url=None):
                    "site_area_m2": round(areas[b.id], 1) if b.id in areas else None, "profile_completeness": PR.completeness(b_dict(b))[0],
                    "climate": {"assessed": len(h), "of": len(HAZARDS), "highest": ({"hazard": top[0], "level": top[1]} if top else None)},
                    "energy": val("eui"), "water": val("water_intensity"), "operational_carbon": val("operational_carbon"), "embodied_carbon": val("embodied_carbon"),
-                   "certificate": r["certificate"]}
+                   "certificate": r["certificate"], "land_cover": land_of(land.get(b.id))}
             row["next_step"] = ("location" if not row["located"] else "boundary" if row["site_area_m2"] is None else "climate" if not h
                                 else "energy" if not row["energy"] else "carbon" if not (row["operational_carbon"] or row["embodied_carbon"])
                                 else "certification" if not r["certificate"] else None)
             rows.append(row)
         have = {"located": sum(x["located"] for x in rows), "boundary": sum(x["site_area_m2"] is not None for x in rows),
                 "climate": sum(x["climate"]["assessed"] > 0 for x in rows), "energy": sum(bool(x["energy"]) for x in rows),
-                "water": sum(bool(x["water"]) for x in rows), "carbon": sum(bool(x["operational_carbon"] or x["embodied_carbon"]) for x in rows)}
+                "water": sum(bool(x["water"]) for x in rows), "land_cover": sum(bool(x["land_cover"]) for x in rows), "carbon": sum(bool(x["operational_carbon"] or x["embodied_carbon"]) for x in rows)}
         return {"scope": d["scope"], "buildings": len(rows), "coverage": have, "rows": rows}
     @app.get("/reports/portfolio.pdf")
     def rep_pf_pdf(org_id: int | None = None, u=Depends(user), s=Depends(db)):
@@ -3615,6 +3621,54 @@ def create_app(db_url=None):
         b = s.get(Building, bid)
         if not b: raise HTTPException(404)
         own(s, u, b); return [cd_out(x, full) for x in s.query(ClimateData).filter_by(building_id=bid).order_by(ClimateData.id.desc()).limit(20)]
+    # ---- land cover around a building (Bhuvan) ----
+    from . import bhuvan as BH
+    def lc_out(x, rows=False):
+        d = {"id": x.id, "theme": x.theme, "scale": BH.THEMES[x.theme]["scale"], "radius_m": x.radius_m, "area": "site boundary" if not x.radius_m else f"{x.radius_m} m around the building",
+             "year": x.year, "status": x.status, "error": x.error, "summary": x.summary, "source_url": x.source_url, "response_sha256": x.response_sha256,
+             "fetched_by": x.fetched_by, "fetched": x.created.isoformat() if x.created else None, "note": BH.TERMS_NOTE}
+        if rows: d["rows"] = x.rows; d["geometry_sent"] = x.geometry_sent
+        return d
+    class LandIn(BaseModel): theme: str = "250k"; radius_m: int = 1000; year: str = "all"; token: str | None = None
+    @app.post("/buildings/{bid}/land-cover")
+    def fetch_land_cover(bid: int, i: LandIn, u=Depends(user), s=Depends(db)):
+        """Ask Bhuvan for land-cover areas around the building (radius_m) or inside its site boundary (radius_m=0). Sends that polygon to NRSC. Off unless BHUVAN_ENABLED=1."""
+        need(u, "owner", "consultant", "assessor"); b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        if os.environ.get("BHUVAN_ENABLED") != "1": raise HTTPException(404, "Bhuvan lookups are switched off (the administrator can set BHUVAN_ENABLED=1; a lookup sends the chosen area's coordinates to NRSC)")
+        if i.theme not in BH.THEMES: raise HTTPException(422, f"theme must be one of {sorted(BH.THEMES)}")
+        year = i.year if i.theme == "250k" else ""
+        if i.theme == "250k" and year != "all" and year not in BH.YEARS: raise HTTPException(422, f"year must be 'all' or one of {BH.YEARS[0]} .. {BH.YEARS[-1]}")
+        if i.radius_m and not BH.MIN_RADIUS_M <= i.radius_m <= BH.MAX_RADIUS_M: raise HTTPException(422, f"radius_m must be 0 (site boundary) or {BH.MIN_RADIUS_M}..{BH.MAX_RADIUS_M}")
+        bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first()
+        if not i.radius_m:
+            if not bnd: raise HTTPException(422, "no site boundary yet: add one on the Map page, or choose a distance around the building")
+            ring = bnd.ring
+        else:
+            if bnd: lat, lon = G.centroid(bnd.ring)
+            elif b.lat is not None and b.lon is not None: lat, lon = b.lat, b.lon
+            else: raise HTTPException(422, "the building needs a latitude and longitude")
+            ring = BH.circle(lat, lon, i.radius_m)
+        token = (i.token or "").strip() or os.environ.get(BH.THEMES[i.theme]["token_env"], "")
+        if not token or len(token) > 200: raise HTTPException(422, f"a Bhuvan access token for this theme is needed: sign in at {BH.DOC_PAGE}, choose Access Token, and paste it here")
+        x = LandCover(building_id=bid, theme=i.theme, radius_m=i.radius_m, geometry_sent=BH.wkt(ring), year=year, source_url=BH.DOC_PAGE, fetched_by=u.email)
+        try:
+            rows, raw = BH.fetch(i.theme, ring, year, token)
+            x.rows, x.summary, x.response_sha256 = rows, BH.summarise(rows), BH.digest(raw)
+            x.status = "ok" if x.summary["latest"] else "no data"
+        except BH.BhuvanError as e: x.status, x.error = "failed", str(e)[:300]
+        s.add(x); log(s, u.email, "landcover.fetch", f"building:{bid}", {"theme": i.theme, "radius_m": i.radius_m, "status": x.status}); s.commit()
+        if x.status == "failed": raise HTTPException(502, x.error)
+        return lc_out(x, True)
+    @app.get("/buildings/{bid}/land-cover")
+    def get_land_cover(bid: int, u=Depends(user), s=Depends(db)):
+        b = s.get(Building, bid)
+        if not b: raise HTTPException(404)
+        own(s, u, b)
+        return {"enabled": os.environ.get("BHUVAN_ENABLED") == "1", "themes": {k: v["name"] for k, v in BH.THEMES.items()}, "token_page": BH.DOC_PAGE,
+                "records": [lc_out(x, True) for x in s.query(LandCover).filter_by(building_id=bid).order_by(LandCover.id.desc()).limit(10)]}
+
     # ---- attachments (photos / PDFs) ----
     from . import storage as ST
     class AttIn(BaseModel): building_id: int; entity: str; filename: str; content_base64: str

@@ -133,3 +133,5 @@
 - Added `GET /dashboard/environment` and the dashboard "Environmental intelligence" panel: coverage meters and a per-building table (site, climate risk, energy, water, operational and embodied carbon, next step). Missing values show as missing.
 - Added site boundary entry (latitude, longitude per line) on the Map page; the API existed, the screen did not.
 - Added `docs/STAGE2_GEOSPATIAL_PLAN.md`. Bhuvan/NRSC services not yet checked (hosts not reachable from the session).
+
+- Added the Bhuvan land-cover connector (`app/bhuvan.py`, table `land_cover`, migration 0048, checked on PostgreSQL: upgrade, `alembic check`, downgrade, upgrade), the Map page card, the dashboard "Surroundings" column and the passport field. No real token has been used.

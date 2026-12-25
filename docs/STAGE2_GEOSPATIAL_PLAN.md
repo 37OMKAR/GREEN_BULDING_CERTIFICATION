@@ -7,19 +7,22 @@ Independent personal learning and technology project. It is not an official empl
 | Aim | In the platform today | Still to do |
 |---|---|---|
 | Climate intelligence (flood, heat, cyclone, water stress) | Manual indicators with source and evidence type, admin-uploaded hazard layers screened against point and boundary, risk scoring | Real hazard layers with verified reuse terms; live weather providers not verified against the real services |
-| Land use and land cover | Nothing | Choose a dataset, check its terms, compute class shares inside a site boundary |
+| Land use and land cover | Bhuvan LULC connector (1:250,000 yearly 2004-05 to 2018-19, and 1:50,000), class shares and change around a building or inside its boundary; off by default | Confirm the answer format with a real token; verify terms of use |
 | Satellite-based assessment | Optional map tile URL (`MAP_TILE_URL`) | Bhuvan/NRSC service integration (access not yet verified) |
 | Geospatial building intelligence | Coordinates, site boundary (entered as corner points on the Map page), area, hazard screening | Drawing on a basemap; GeoJSON file upload for boundaries |
 | Digital building passport | Passport on the building profile; dashboard panel across buildings | Surrounding-environment section |
 | Whole-life carbon | Operational and embodied calculations with a factor registry and material catalogue | A single whole-life view by life-cycle stage over the building's life |
 
-## Bhuvan / NRSC integration: what has to be established first
+## Bhuvan land cover: what was checked (2026-12-25)
 
-This session could not reach the Bhuvan or NRSC hosts, so nothing about their services has been checked. Before writing a connector, confirm from their own documentation:
+- Request formats, parameters and class codes are taken from the Bhuvan API's own documentation pages.
+- Both endpoints were reachable and rejected a dummy token with `invalid_token`.
+- **Not verified:** an answer to a real token. The parsers follow the documented samples.
+- **Not verified:** terms of use (no terms page was found from the API pages).
+- A token is needed per theme and expires after about a day. It is used for one request and not stored.
+- A lookup sends the chosen polygon to NRSC. It is off unless `BHUVAN_ENABLED=1`.
+- These maps are coarse. They describe the surroundings, not the plot, and are never a certification input without a person confirming them.
 
-1. Which services are offered (map tiles/WMS, APIs, downloads), and their layer names.
-2. Whether a token or registration is needed, and how long it lasts.
-3. Terms of use: attribution, storage of derived results, commercial use.
-4. Resolution and data year of each layer, to be shown beside every result.
+## Other services the Bhuvan API page lists
 
-No layer name, endpoint or dataset is assumed in the code. Results from any layer are screening information, never a certification input without a person confirming them.
+Village geocoding and reverse geocoding, postal and hospital proximity (Andhra Pradesh only), routing, and ellipsoid-to-geoid height conversion. None is integrated.

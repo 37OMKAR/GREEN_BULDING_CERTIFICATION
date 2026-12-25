@@ -3369,7 +3369,7 @@ def test_phase8_cross_tenant_read_sweep(c):
     c.post(f"/buildings/{b['id']}/meters", json=dict(name="M1", kind="electricity", unit="kWh"), headers=o)
     mkuser(c, "out@sweep", org="Sweep Other Org"); out = H("out@sweep")
     allowed = {"/framework-versions/1", "/inspection-templates", "/me/notification-preferences", "/sso/callback", "/ui", "/map/config", "/assistant/status", "/frameworks/available-versions",
-               "/water/kinds", "/waste/kinds", "/materials/kinds", "/me", "/me/export", "/dashboard/portfolio", "/portfolio/map", "/reports/portfolio.pdf", "/reports/portfolio.xlsx", "/healthz"}
+               "/water/kinds", "/waste/kinds", "/materials/kinds", "/me", "/me/export", "/dashboard/portfolio", "/portfolio/map", "/reports/portfolio.pdf", "/reports/portfolio.xlsx", "/healthz", "/dashboard/environment"}
     swept = 0; unexpected = []
     for r in c.app.routes:
         if not hasattr(r, "dependant") or "GET" not in r.methods or r.path.startswith(("/admin", "/docs", "/openapi")): continue
@@ -3380,6 +3380,7 @@ def test_phase8_cross_tenant_read_sweep(c):
         if rx.status_code == 200 and rx.content not in (b"[]", b"{}", b"null") and url not in allowed: unexpected.append((url, rx.status_code))
     assert swept > 100, swept
     assert not unexpected, unexpected
+    assert c.get("/dashboard/environment", headers=out).json()["rows"] == []
 
 
 def test_phase8_building_ownership_enforced_on_writes(c):
@@ -3467,3 +3468,52 @@ def test_dashboard_environment_reports_recorded_data_only(c):
     assert d["coverage"]["boundary"] == 1 and d["coverage"]["climate"] == 1 and d["coverage"]["energy"] == 0
     mkuser(c, "envout@x", org="Elsewhere")
     assert all(x["id"] != bid for x in c.get("/dashboard/environment", headers=H("envout@x")).json()["rows"])
+
+
+def test_bhuvan_land_cover(c, monkeypatch):
+    from app import bhuvan as BH
+    setup_app(c); o = H("own@abc")
+    bid = c.get("/buildings", headers=o).json()[0]["id"]; url = f"/buildings/{bid}/land-cover"
+    monkeypatch.delenv("BHUVAN_ENABLED", raising=False); monkeypatch.delenv("BHUVAN_TOKEN_LULC_250K", raising=False); monkeypatch.delenv("BHUVAN_TOKEN_LULC_50K", raising=False)
+    assert c.get(url, headers=o).json()["enabled"] is False
+    assert c.post(url, json={"token": "t"}, headers=o).status_code == 404
+    monkeypatch.setenv("BHUVAN_ENABLED", "1")
+    assert c.post(url, json={}, headers=o).status_code == 422                                   # no token
+    assert c.post(url, json={"token": "t", "radius_m": 0}, headers=o).status_code == 422        # no site boundary yet
+    assert c.post(url, json={"token": "t", "radius_m": 99999}, headers=o).status_code == 422
+    assert c.post(url, json={"token": "t", "year": "1990_91"}, headers=o).status_code == 422
+    sent = []
+    def fake(u, params):
+        sent.append((u, params))
+        if params["token"] == "bad": return {"error": "invalid_token", "error_description": "x"}
+        if "geom" in params: return [{"State": "KA", "'l01'": 1.0, "'l09'": 3.0}, {"State": "MH", "'l01'": 1.0}]
+        return [{"Year": "2004_05", "LULC Description": "Built-up ", "Area in Sq. Km": "1.00"}, {"Year": "2004_05", "LULC Description": "Kharif Crop ", "Area in Sq. Km": "3.00"},
+                {"Year": "2018_19", "LULC Description": "Built-up ", "Area in Sq. Km": "3.00"}, {"Year": "2018_19", "LULC Description": "Waterbodies max ", "Area in Sq. Km": "1.00"}]
+    monkeypatch.setattr(BH, "http_get", fake)
+    r = c.post(url, json={"token": "secret-token-1"}, headers=o); assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["summary"]["latest"] == {"year": "2018_19", "shares": d["summary"]["shares"]["2018_19"]} and d["summary"]["latest"]["shares"]["built_up"] == 75.0
+    assert d["summary"]["change"]["points"]["built_up"] == 50.0 and d["summary"]["change"]["points"]["crops_and_fallow"] == -75.0
+    assert sent[0][1]["polygon"].startswith("POLYGON((") and sent[0][1]["year"] == "all"
+    r = c.post(url, json={"token": "t", "theme": "50k"}, headers=o).json()
+    assert r["summary"]["latest"]["shares"]["built_up"] == 40.0 and r["summary"]["latest"]["shares"]["trees_and_grass"] == 60.0 and r["summary"]["change"] is None
+    bad = c.post(url, json={"token": "bad"}, headers=o); assert bad.status_code == 502 and "rejected the token" in bad.json()["detail"]
+    history = c.get(url, headers=o).json()["records"]
+    assert [x["status"] for x in history] == ["failed", "ok", "ok"] and "secret-token-1" not in str(history)
+    assert "secret-token-1" not in c.get("/audit", headers=H("admin@platform")).text
+    row = next(x for x in c.get("/dashboard/environment", headers=o).json()["rows"] if x["id"] == bid)
+    assert row["land_cover"]["scale"] == "1:50,000" and row["land_cover"]["shares"]["built_up"] == 40.0
+    assert c.get(f"/buildings/{bid}/passport", headers=o).json()["land_cover"]["theme"] == "50k"
+    mkuser(c, "lcout@x", org="Elsewhere")
+    assert c.get(url, headers=H("lcout@x")).status_code in (403, 404) and c.post(url, json={"token": "t"}, headers=H("lcout@x")).status_code in (403, 404)
+
+
+def test_bhuvan_errors_never_carry_the_token():
+    import httpx
+    from app import bhuvan as BH
+    def boom(url, **kw): raise httpx.ConnectError(f"failed for {url}?token={kw['params']['token']}")
+    old = httpx.get; httpx.get = boom
+    try: BH.fetch("50k", BH.circle(12.9, 77.5, 500), "", "secret-token-2")
+    except BH.BhuvanError as e: assert "secret-token-2" not in str(e)
+    else: raise AssertionError("expected BhuvanError")
+    finally: httpx.get = old

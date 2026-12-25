@@ -176,6 +176,13 @@ class ClimateData(Base):
     status = Column(String); error = Column(Text, nullable=True); monthly = Column(JSON, nullable=True); summary = Column(JSON, nullable=True); response_sha256 = Column(String, nullable=True)
     fetched_by = Column(String); created = Column(DateTime, default=now)
 
+class LandCover(Base):
+    """One land-cover lookup for a building: the area that was sent, what came back and the derived shares. No access token is kept."""
+    __tablename__ = "land_cover"
+    id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); theme = Column(String)
+    radius_m = Column(Integer); geometry_sent = Column(Text); year = Column(String); source_url = Column(String); status = Column(String); error = Column(Text, nullable=True)
+    rows = Column(JSON, nullable=True); summary = Column(JSON, nullable=True); response_sha256 = Column(String, nullable=True); fetched_by = Column(String); created = Column(DateTime, default=now)
+
 class Observation(Base):
     __tablename__ = "observations"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
