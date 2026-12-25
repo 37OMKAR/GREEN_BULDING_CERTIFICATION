@@ -96,3 +96,7 @@ h3{background:linear-gradient(90deg,#0e4a3c,#0b7f8f);-webkit-background-clip:tex
 .pagehead h3{color:transparent}
 #nav button{background:none;box-shadow:none}#nav button:hover{background:rgba(255,255,255,.08)}#nav button.on{background:linear-gradient(135deg,rgba(52,224,161,.28),rgba(56,189,248,.18));box-shadow:inset 3px 0 0 #34e0a1}
 .kpi *{color:inherit}.kpi .kl,.kpi .kn{color:rgba(255,255,255,.92)}
+.covgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}.covgrid small{color:#5a6b62}
+.envwrap{overflow-x:auto}.envt{width:100%;border-collapse:collapse;min-width:900px}.envt th{text-align:left;font-size:12px;color:#5a6b62;font-weight:600;padding:6px 10px;border-bottom:1px solid var(--line)}
+.envt td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}.envt tr:last-child td{border-bottom:0}.basis{display:block;color:#5a6b62}.nodata{color:#7a857f;font-size:13px}
+@media(max-width:900px){.covgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}

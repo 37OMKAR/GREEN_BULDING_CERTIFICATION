@@ -1887,6 +1887,34 @@ def create_app(db_url=None):
         sib = [{"id": x.id, "name": x.name, "lat": x.lat, "lon": x.lon} for x in s.query(Building).filter(Building.org_id == b.org_id, Building.id != bid) if x.lat is not None and x.lon is not None] if b.org_id == u.org_id or u.role in OVERSIGHT else []
         return {"building": {"id": b.id, "name": b.name, "code": b.code, "lat": b.lat, "lon": b.lon}, "boundary": (bnd.ring if bnd else None), "site_area_m2": (round(bnd.area_m2, 1) if bnd else None),
                 "hazards": haz, "neighbours": sib}
+    @app.get("/dashboard/environment")
+    def dash_environment(org_id: int | None = None, u=Depends(user), s=Depends(db)):
+        """Per-building environmental picture for the dashboard, same visibility as the portfolio. A value that was never recorded is null: it is never estimated."""
+        sc = portfolio_scope(u, org_id, s); d = PF.build(s, sc[0], extra_building_ids=sc[1]); ids = [r["id"] for r in d["buildings"]] or [-1]
+        objs = {b.id: b for b in s.query(Building).filter(Building.id.in_(ids))}
+        areas = {x.building_id: x.area_m2 for x in s.query(SiteBoundary).filter(SiteBoundary.building_id.in_(ids)).order_by(SiteBoundary.id)}   # newest wins
+        haz = {}
+        for r in s.query(ClimateIndicator).filter(ClimateIndicator.building_id.in_(ids)):
+            h = haz.setdefault(r.building_id, {})
+            if r.hazard not in h or LEVELS.index(r.level) > LEVELS.index(h[r.hazard]): h[r.hazard] = r.level
+        rows = []
+        for r in d["buildings"]:
+            b = objs[r["id"]]; h = haz.get(b.id, {}); ind = r["indicators"]
+            top = max(h.items(), key=lambda kv: (LEVELS.index(kv[1]), kv[0])) if h else None
+            val = lambda k: ({"value": ind[k][0], "unit": ind[k][1], "basis": ind[k][2]} if k in ind else None)
+            row = {"id": b.id, "code": b.code, "name": b.name, "city": b.city, "located": b.lat is not None and b.lon is not None,
+                   "site_area_m2": round(areas[b.id], 1) if b.id in areas else None, "profile_completeness": PR.completeness(b_dict(b))[0],
+                   "climate": {"assessed": len(h), "of": len(HAZARDS), "highest": ({"hazard": top[0], "level": top[1]} if top else None)},
+                   "energy": val("eui"), "water": val("water_intensity"), "operational_carbon": val("operational_carbon"), "embodied_carbon": val("embodied_carbon"),
+                   "certificate": r["certificate"]}
+            row["next_step"] = ("location" if not row["located"] else "boundary" if row["site_area_m2"] is None else "climate" if not h
+                                else "energy" if not row["energy"] else "carbon" if not (row["operational_carbon"] or row["embodied_carbon"])
+                                else "certification" if not r["certificate"] else None)
+            rows.append(row)
+        have = {"located": sum(x["located"] for x in rows), "boundary": sum(x["site_area_m2"] is not None for x in rows),
+                "climate": sum(x["climate"]["assessed"] > 0 for x in rows), "energy": sum(bool(x["energy"]) for x in rows),
+                "water": sum(bool(x["water"]) for x in rows), "carbon": sum(bool(x["operational_carbon"] or x["embodied_carbon"]) for x in rows)}
+        return {"scope": d["scope"], "buildings": len(rows), "coverage": have, "rows": rows}
     @app.get("/reports/portfolio.pdf")
     def rep_pf_pdf(org_id: int | None = None, u=Depends(user), s=Depends(db)):
         sc = portfolio_scope(u, org_id, s); d = PF.build(s, sc[0], extra_building_ids=sc[1]); log(s, u.email, "report.portfolio.pdf", f"org:{org_id or u.org_id or 'all'}"); s.commit()

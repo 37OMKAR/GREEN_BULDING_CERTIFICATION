@@ -3448,3 +3448,22 @@ def test_phase8_strict_csp_and_no_inline_code(c):
     # the public pages still carry the token for their script, escaped to a safe alphabet
     r = c.get("/s/abc-DEF_123"); assert r.status_code == 200 and 'name="page-token" content="abc-DEF_123"' in r.text and "<script>" not in r.text
     r = c.get("/t/abc%22%3E%3Cscript%3E"); assert r.status_code == 200 and "<script>" not in r.text and "abc" in r.text
+
+
+def test_dashboard_environment_reports_recorded_data_only(c):
+    setup_app(c); o = H("own@abc")
+    r = c.get("/dashboard/environment", headers=o); assert r.status_code == 200, r.text
+    d = r.json(); row = d["rows"][0]
+    assert d["buildings"] == len(d["rows"]) >= 1 and row["site_area_m2"] is None and row["energy"] is None and row["operational_carbon"] is None
+    assert row["climate"] == {"assessed": 0, "of": 8, "highest": None} and row["next_step"] in ("location", "boundary")
+    bid = row["id"]
+    c.patch(f"/buildings/{bid}", json={"lat": 12.9716, "lon": 77.5946}, headers=o)
+    ring = [[77.5945, 12.9715], [77.5950, 12.9715], [77.5950, 12.9720], [77.5945, 12.9720]]
+    assert c.post(f"/buildings/{bid}/boundary", json={"ring": ring}, headers=o).status_code == 200
+    for level in ("low", "high"):
+        assert c.post(f"/buildings/{bid}/climate", json={"hazard": "flood", "level": level, "evidence_type": "observed", "source": "s", "source_date": "2026-01-01"}, headers=o).status_code == 200
+    d = c.get("/dashboard/environment", headers=o).json(); row = next(x for x in d["rows"] if x["id"] == bid)
+    assert row["site_area_m2"] > 0 and row["climate"]["highest"] == {"hazard": "flood", "level": "high"} and row["next_step"] == "energy"
+    assert d["coverage"]["boundary"] == 1 and d["coverage"]["climate"] == 1 and d["coverage"]["energy"] == 0
+    mkuser(c, "envout@x", org="Elsewhere")
+    assert all(x["id"] != bid for x in c.get("/dashboard/environment", headers=H("envout@x")).json()["rows"])

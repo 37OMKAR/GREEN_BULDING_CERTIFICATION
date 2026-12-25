@@ -127,3 +127,9 @@
 
 - IGBC accounting re-checked against the live ratings page: every linked rating page maps to a coverage row (36 page links, 28 loaded, 8 without a public guide); all 42 IGBC framework files trace to a page.
 - Wrote `docs/FINAL_REPORT.md`, refreshed `docs/REMAINING_GAPS.md`, README status badge changed from "in development" to "release candidate" (not production-ready; see the report).
+
+## 2026-12-25 — Stage 2 start: dashboard
+
+- Added `GET /dashboard/environment` and the dashboard "Environmental intelligence" panel: coverage meters and a per-building table (site, climate risk, energy, water, operational and embodied carbon, next step). Missing values show as missing.
+- Added site boundary entry (latitude, longitude per line) on the Map page; the API existed, the screen did not.
+- Added `docs/STAGE2_GEOSPATIAL_PLAN.md`. Bhuvan/NRSC services not yet checked (hosts not reachable from the session).
