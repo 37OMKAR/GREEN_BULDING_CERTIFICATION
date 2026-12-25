@@ -9,7 +9,12 @@ signature trusted by Adobe Reader and similar; a self-signed one is for testing 
   SIGNING_TSA_URL      RFC 3161 time-stamp server; adds a trusted signing time that outlives the certificate
   SIGNING_REQUIRED=1   refuse to hand out certificate PDFs that cannot be signed
 """
-import base64, datetime as dt, functools, hashlib, io, os, re
+import datetime as dt
+import functools
+import hashlib
+import io
+import os
+import re
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 

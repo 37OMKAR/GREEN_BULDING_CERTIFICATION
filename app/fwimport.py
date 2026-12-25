@@ -1,6 +1,8 @@
 """Framework import from CSV, Excel or JSON. Parsing only: nothing in an uploaded file is ever evaluated; the result is a plain framework
 document that goes through the same checks as one typed into the editor. Returns (framework dict | None, report)."""
-import base64, csv, io, json
+import base64
+import csv
+import io
 from . import finite
 
 COLS = ["code", "category", "name", "mandatory", "max_points", "objective", "evidence_requirements", "accepted_evidence", "references", "effective_date", "depends_on", "condition", "paths"]

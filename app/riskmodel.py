@@ -1,6 +1,6 @@
 """Climate risk matrix. Likelihood comes from recorded indicators (highest level per hazard); consequence is entered by a person with a reason.
 Controls reduce likelihood only by steps the user declares on a DONE adaptation action. Nothing here is a hazard measurement; it is a transparent 4x4 screening."""
-from .resilience import LEVELS, POINTS, HAZARDS
+from .resilience import POINTS, HAZARDS
 
 class RiskError(ValueError): pass
 

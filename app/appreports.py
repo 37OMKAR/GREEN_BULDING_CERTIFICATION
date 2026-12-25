@@ -8,7 +8,7 @@ Evidence state per credit (worst problem wins for the gap list, best state shown
   accepted    at least one current, accepted file
 """
 import datetime as dt, io
-from .models import Assessment, Credit, Evidence, FrameworkVersion, Framework, Building, Application, Observation, User, Org, Certificate
+from .models import Evidence, FrameworkVersion, Framework, Building, Observation, User, Org, Certificate
 from .scoring import score
 
 OPEN_OBS = ("Open", "Reopened", "Responded")

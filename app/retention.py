@@ -6,7 +6,6 @@ bound (raw interval samples, read notifications, resolved alerts). Legal holds s
 Never purged: audit log, certificates, applications, evidence records, score history (append-only by design).
 """
 import datetime as dt, hashlib, io, json, zipfile
-from sqlalchemy import delete, select
 from . import models as M
 
 # key -> (label, default days, minimum days)

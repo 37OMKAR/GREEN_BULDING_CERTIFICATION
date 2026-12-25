@@ -5,7 +5,10 @@ monthly climatology, annual series and a simple linear trend. Nothing here assig
 climate profile. Network access is isolated in `http_get` so tests can substitute a fake service. The response parsers follow the providers' published
 formats; they have NOT been verified against the live services from this build environment (outbound access to them is not available here)."""
 from __future__ import annotations
-import datetime as dt, hashlib, json, os, httpx
+import datetime as dt
+import hashlib
+import json
+import httpx
 from .config import env
 
 PROVIDERS = {

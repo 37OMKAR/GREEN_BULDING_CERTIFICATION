@@ -121,7 +121,8 @@ def indicators(summary, area_m2, min_cov=0.9):
 
 
 # ---------------- BMS / IoT feeds ----------------
-import hashlib, secrets, os
+import hashlib
+import secrets
 
 MAX_BATCH = 5000
 

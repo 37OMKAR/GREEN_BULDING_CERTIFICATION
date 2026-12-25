@@ -1,4 +1,6 @@
-import hashlib, hmac, io, os
+import hashlib
+import hmac
+import io
 from .config import env
 import qrcode
 from reportlab.lib.pagesizes import A4, landscape

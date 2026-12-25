@@ -1335,7 +1335,6 @@ def create_app(db_url=None):
     @app.get("/applications/{aid}/evidence-checks")
     def ev_checks(aid: int, u=Depends(user), s=Depends(db)):
         """Consistency checks over every evidence item: unreadable or corrupt files, another building's code in the text, expired or inconsistent dates, missing metadata, credits with no evidence. Findings are advisory; a person decides."""
-        import re
         from . import storage as ST, extract as EX
         a = get_app(s, aid, u); b = s.get(Building, a.building_id); own(s, u, b); today = dt.date.today().isoformat()
         codes = {x.code for x in s.query(Building).filter(Building.id != b.id) if x.code}

@@ -19,6 +19,23 @@ The platform is a Python (FastAPI) application with a PostgreSQL database. **Hos
 4. `docker compose -f docker-compose.prod.yml up -d --build`
 5. Create the first administrator (once): `curl -X POST https://YOUR_DOMAIN/bootstrap -H 'content-type: application/json' -H 'X-Bootstrap-Token: <BOOTSTRAP_TOKEN from .env>' -d '{"name":"Your organisation","type":"platform","admin_password":"<strong password>"}'`, sign in as `admin@platform`, enable two-factor authentication under Security, then create users from the Admin tab.
 
+## Go-live checklist
+Do these on the real server, in order.
+
+1. Server has Docker, ports 80 and 443 open, and memory for ClamAV (about 1.5 GB) on top of the app and database. The domain's `A` record points at it.
+2. `.env` filled in with fresh secrets and your `DOMAIN`; `chmod 600 .env`. Keep `SCAN_REQUIRED=1`.
+3. `docker compose -f docker-compose.prod.yml up -d --build`, then `docker compose -f docker-compose.prod.yml ps`: db, app and clamav healthy.
+4. On the new, empty install only, from any machine: `BOOTSTRAP_TOKEN=... python scripts/smoke_test.py https://YOUR_DOMAIN --full --expect-scanner`. It leaves test users and records behind, so afterwards run `docker compose -f docker-compose.prod.yml down -v` (this deletes all data) and `up -d` again. On a system with real data, run it without `--full`.
+5. Create the first administrator (step 5 above), turn on two-factor sign-in, then remove `BOOTSTRAP_TOKEN` from `.env` and run `up -d`.
+6. Set up e-mail and send a test (Admin, E-mail). Add the document-signing certificate if certificates must be signed.
+7. Schedule a nightly database dump and a copy of the uploaded files, both kept off the server:
+   `docker compose -f docker-compose.prod.yml exec -T db pg_dump -U gb -Fc gb > gb-$(date +%F).dump`
+   `docker compose -f docker-compose.prod.yml exec -T app tar -czf - -C /data uploads > uploads-$(date +%F).tar.gz`
+8. Rehearse a restore before real users: `docker compose -f docker-compose.prod.yml cp scripts/backup_restore_check.sh db:/tmp/check.sh`, then `docker compose -f docker-compose.prod.yml exec -T -e PGUSER=gb db bash /tmp/check.sh gb`.
+9. Watch `https://YOUR_DOMAIN/healthz` with an uptime monitor.
+
+Not covered by the software and still open: independent security testing, legal review of privacy and terms, framework validation by the rating bodies, and Bhuvan approval if land cover is switched on.
+
 ## Updating
 `git pull && docker compose -f docker-compose.prod.yml up -d --build`. Migrations run automatically at start (`alembic upgrade head`).
 

@@ -419,7 +419,6 @@ def normalise_url(url):
     return url
 
 def database_url():
-    import os
     return normalise_url(env("DATABASE_URL", "sqlite:///./app.db"))
 
 def _apply_ctx(session, connection):

@@ -1,5 +1,9 @@
 """OpenID Connect sign-in (authorisation code flow with PKCE). Works with any standards-based provider (Microsoft Entra ID, Google, Okta, Keycloak...)."""
-import base64, hashlib, json, os, secrets, urllib.parse
+import base64
+import hashlib
+import os
+import secrets
+import urllib.parse
 import httpx, jwt
 
 TIMEOUT = 10

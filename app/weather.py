@@ -3,7 +3,8 @@
 Heating/cooling degree days are summed per month; monthly consumption is regressed on them (kWh = a + b*CDD + c*HDD) and the model is used to say
 what a typical year would have used, so a hot summer does not look like an efficiency failure. Network access is isolated in `http_get` for tests."""
 from __future__ import annotations
-import datetime as dt, os, httpx
+import datetime as dt
+import httpx
 from .config import env
 
 BASE = env("WEATHER_BASE", "https://archive-api.open-meteo.com/v1/archive")

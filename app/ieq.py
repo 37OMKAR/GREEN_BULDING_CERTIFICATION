@@ -1,6 +1,6 @@
 """Indoor environmental quality (IEQ) sensor data: validation, limits, compliance and exceedance events."""
-import datetime as dt, statistics
-from .metering import MeterError, parse_ts
+import statistics
+from .metering import MeterError
 
 # kind -> (unit, plausible range, default (min, max) band, basis). Defaults are common guideline values, not a rating scheme's
 # thresholds: set the limits your framework or standard requires per building with /buildings/{id}/ieq-limits.

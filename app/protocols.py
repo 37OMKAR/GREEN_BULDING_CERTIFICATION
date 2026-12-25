@@ -5,7 +5,9 @@ which uses `parse_message` / `Batcher` from here (pure functions, tested without
 (e.g. bacnet2mqtt, Node-RED, a vendor gateway): publish each point's present-value as an MQTT message and this adapter takes it from there.
 """
 from __future__ import annotations
-import datetime as dt, json, re, time
+import datetime as dt
+import json
+import time
 
 
 class ProtocolError(ValueError): pass
