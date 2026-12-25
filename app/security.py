@@ -1,5 +1,6 @@
 import base64, hashlib, hmac, json, os, secrets, struct, time
-SECRET = os.environ.get("APP_SECRET", "dev-only-change-me").encode()
+from .config import env
+SECRET = env("APP_SECRET", "dev-only-change-me").encode()
 
 def hash_pw(pw, salt=None):
     salt = salt or os.urandom(16)

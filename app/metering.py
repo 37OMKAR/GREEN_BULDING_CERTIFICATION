@@ -1,5 +1,6 @@
 """Utility meter data: validation, calendar-month allocation, coverage, anomalies and annual indicators."""
 import csv, datetime as dt, io, statistics
+from . import finite
 
 KINDS = {"electricity": "kWh", "solar": "kWh", "gas": "kWh", "water": "kL", "recycled_water": "kL"}
 QUALITY = ("actual", "estimated")
@@ -20,7 +21,7 @@ def check_reading(r):
     if e > dt.date.today() + dt.timedelta(days=1): raise MeterError("period_end is in the future")
     try: v = float(r.get("value"))
     except Exception: raise MeterError("value must be a number")
-    if v < 0 or v != v or v == float("inf"): raise MeterError("value must be zero or more")
+    if not finite.ok(v) or v < 0: raise MeterError("value must be zero or more (and a finite number)")
     q = r.get("quality") or "actual"
     if q not in QUALITY: raise MeterError("quality must be actual or estimated")
     return dict(period_start=s.isoformat(), period_end=e.isoformat(), value=v, quality=q, note=(r.get("note") or None))

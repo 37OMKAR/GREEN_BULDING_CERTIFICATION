@@ -1,10 +1,11 @@
 import base64, binascii, functools, hashlib, os, pathlib, re
-MAX_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
+from .config import env
+MAX_BYTES = int(env("MAX_UPLOAD_BYTES", 10 * 1024 * 1024))
 MAGIC = [(b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/png"), (b"%PDF-", "application/pdf"), (b"RIFF", "image/webp")]
 class StorageError(ValueError): pass
 
 def root():
-    p = pathlib.Path(os.environ.get("UPLOAD_DIR", "uploads")); p.mkdir(parents=True, exist_ok=True); return p
+    p = pathlib.Path(env("UPLOAD_DIR", "uploads")); p.mkdir(parents=True, exist_ok=True); return p
 
 
 class Local:
@@ -36,7 +37,7 @@ class S3:
         self.bucket = os.environ["S3_BUCKET"]; self.prefix = os.environ.get("S3_PREFIX", "files/")
         self.sse = os.environ.get("S3_SSE", "AES256"); self.kms = os.environ.get("S3_KMS_KEY_ID")
         self.c = boto3.client("s3", endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None, region_name=os.environ.get("S3_REGION") or None,
-                              config=Config(retries={"max_attempts": 4, "mode": "standard"}, connect_timeout=5, read_timeout=30, s3={"addressing_style": os.environ.get("S3_ADDRESSING", "auto")}))
+                              config=Config(retries={"max_attempts": 4, "mode": "standard"}, connect_timeout=5, read_timeout=30, s3={"addressing_style": env("S3_ADDRESSING", "auto")}))
     def key(self, h): return self.prefix + h
     def put(self, h, data):
         if self.exists(h): return
@@ -70,7 +71,7 @@ def _backend(key):
 
 
 def backend():
-    return _backend((os.environ.get("STORAGE_BACKEND", "local").lower(), os.environ.get("S3_BUCKET"), os.environ.get("S3_PREFIX"), os.environ.get("S3_ENDPOINT_URL"), os.environ.get("UPLOAD_DIR")))
+    return _backend((env("STORAGE_BACKEND", "local").lower(), os.environ.get("S3_BUCKET"), os.environ.get("S3_PREFIX"), os.environ.get("S3_ENDPOINT_URL"), os.environ.get("UPLOAD_DIR")))
 
 def sniff(data):
     for sig, mime in MAGIC:

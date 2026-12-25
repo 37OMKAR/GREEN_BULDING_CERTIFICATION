@@ -1,17 +1,20 @@
 """Land use / land cover statistics from the Bhuvan API (NRSC, ISRO).
 
-For an area of interest the service returns the area of each land-cover class: a yearly series at 1:250,000 (2004-05 to 2018-19) or one set of figures at
-1:50,000. Access needs a per-theme token that a registered user generates on the Bhuvan API page; it expires after about a day. The token is used for the
-one request and never stored. Request formats follow the API's own documentation pages. The answer to a REAL token has not been seen from this build
-environment (only the rejection of a dummy token), so the parsers follow the documented samples and need confirming with a real token.
+For an area of interest the service returns the area of each land-cover class, for one year of the 1:250,000 series (2004-05 to 2018-19) or from the
+1:50,000 map. Two statistics services give the class at a single point (1:250,000) and the figures for a whole district (1:50,000). Access needs a token that
+a registered user generates on the Bhuvan API page; it expires after about a day. It is used for the request and never stored.
+
+Checked against the live service on 2026-12-25: single-year area, 1:50,000 area, point and district requests answered. Requests naming several years, or
+'all', ended with an empty reply, so years are asked for one at a time. The yearly area answer writes the year as 2018-19, not 2018_19.
 
 The maps are coarse: they describe the surroundings of a building, not the building's own plot. Terms of use have not been verified."""
 from __future__ import annotations
-import hashlib, json, logging, math, os, httpx
+import hashlib, html, json, logging, math, re, httpx
+from .config import env
 
 logging.getLogger("httpx").setLevel(logging.WARNING)     # httpx logs full request URLs at INFO level, and the token is part of Bhuvan's URL
 
-BASE = os.environ.get("BHUVAN_BASE", "https://bhuvan-app1.nrsc.gov.in/api")
+BASE = env("BHUVAN_BASE", "https://bhuvan-app1.nrsc.gov.in/api")
 DOC_PAGE = "https://bhuvan-app1.nrsc.gov.in/api/"
 TERMS_NOTE = "Source: Bhuvan, NRSC/ISRO. Terms of use not yet verified by this platform; check them before reuse or publication."
 YEARS = [f"{y}_{(y + 1) % 100:02d}" for y in range(2004, 2019)]
@@ -19,6 +22,11 @@ THEMES = {
     "250k": {"name": "Land use / land cover, 1:250,000 (yearly, 2004-05 to 2018-19)", "path": "lulc250k/curl_lulc250k.php", "scale": "1:250,000", "token_env": "BHUVAN_TOKEN_LULC_250K"},
     "50k": {"name": "Land use / land cover, 1:50,000", "path": "lulc/curl_aoi.php", "scale": "1:50,000", "token_env": "BHUVAN_TOKEN_LULC_50K"},
 }
+THEMES["point"] = {"name": "Land-cover class at the building, 1:250,000", "scale": "1:250,000", "token_env": "BHUVAN_TOKEN_LULC_STATS"}
+THEMES["district"] = {"name": "Figures for a whole district, 1:50,000", "scale": "1:50,000", "token_env": "BHUVAN_TOKEN_LULC_STATS"}
+AREA_THEMES = ("250k", "50k")     # the only ones that describe a building's surroundings
+POINT_PATH, DISTRICT_PATH = "lulc250k/curl_lulc250k_point.php", "lulc/curljson.php"
+DISTRICT_YEARS = {"1112": "2011-12", "0506": "2005-06"}
 MIN_RADIUS_M, MAX_RADIUS_M = 250, 5000
 CLASS_50K = {   # from the API's own class table
     "l01": "Built-up, urban", "l02": "Built-up, rural", "l03": "Built-up, mining", "l04": "Agriculture, crop land", "l05": "Agriculture, plantation", "l06": "Agriculture, fallow",
@@ -76,7 +84,7 @@ def parse_250k(j):
     if not isinstance(j, list): raise BhuvanError("unexpected answer from Bhuvan")
     out = []
     for r in j:
-        try: out.append({"year": str(r["Year"]).strip(), "class": str(r["LULC Description"]).strip()[:80], "area": _num(r["Area in Sq. Km"])})
+        try: out.append({"year": str(r["Year"]).strip().replace("-", "_"), "class": str(r["LULC Description"]).strip()[:80], "area": _num(r["Area in Sq. Km"])})
         except (KeyError, TypeError): raise BhuvanError("unexpected answer from Bhuvan")
     return out
 
@@ -107,15 +115,65 @@ def summarise(rows):
     return {"years": ys, "shares": out, "latest": {"year": ys[-1] or None, "shares": out[ys[-1]]}, "change": change}
 
 
-def fetch(theme: str, ring, year: str, token: str, get=None):
-    """Returns (rows, raw answer). `year` applies to the 250k theme only ('all' or one of YEARS)."""
-    t = THEMES[theme]; url = f"{BASE}/{t['path']}"
-    params = {"polygon": wkt(ring), "year": year, "option": "json", "token": token} if theme == "250k" else {"geom": wkt(ring), "token": token}
-    j = (get or http_get)(url, params)
+def _ask(path, params, get):
+    j = (get or http_get)(f"{BASE}/{path}", params)
     if isinstance(j, dict) and j.get("error"):
-        raise BhuvanError("Bhuvan rejected the token (tokens are per theme and expire after about a day)" if j["error"] == "invalid_token" else f"Bhuvan returned an error: {str(j['error'])[:60]}")
-    rows = parse_250k(j) if theme == "250k" else parse_50k(j)
-    return rows, j
+        if j["error"] == "invalid_token": raise BhuvanError("Bhuvan rejected the token (tokens expire after about a day)")
+        if j["error"] == "insufficient_scope": raise BhuvanError("this token is for a different Bhuvan service: generate one for the service you chose")
+        raise BhuvanError(f"Bhuvan returned an error: {str(j['error'])[:60]}")
+    return j
+
+
+def fetch(theme: str, ring, year: str, token: str, get=None):
+    """Area of each class inside `ring`. Returns (rows, raw answers). For the 250k series `year` is one of YEARS, or 'all' / 'compare' for the first and last year."""
+    t = THEMES[theme]
+    if theme == "50k":
+        j = _ask(t["path"], {"geom": wkt(ring), "token": token}, get); return parse_50k(j), j
+    years = [YEARS[0], YEARS[-1]] if year in ("all", "compare") else [year]
+    rows, raw = [], []
+    for y in years:
+        j = _ask(t["path"], {"polygon": wkt(ring), "year": y, "option": "json", "token": token}, get); raw.append(j); rows += parse_250k(j)
+    return rows, raw
+
+
+def fetch_point(lat: float, lon: float, year: str, token: str, get=None):
+    """The 1:250,000 land-cover class at one point for one year. Returns (description or None, raw answer)."""
+    j = _ask(POINT_PATH, {"lon": round(lon, 5), "lat": round(lat, 5), "year": year, "token": token}, get)
+    if j in (None, []): return None, j
+    try: return str(j[0]["Description"]).strip()[:80] or None, j
+    except (KeyError, IndexError, TypeError): raise BhuvanError("unexpected answer from Bhuvan")
+
+
+def fetch_district(distcode: str, year: str, token: str, get=None):
+    """1:50,000 class areas for a whole district (4-digit Bhuvan district code). Returns (district name, rows, raw answer)."""
+    if not (distcode.isdigit() and len(distcode) == 4): raise BhuvanError("the district code is four digits")
+    if year not in DISTRICT_YEARS: raise BhuvanError(f"district figures exist for {', '.join(DISTRICT_YEARS)}")
+    j = _ask(DISTRICT_PATH, {"distcode": distcode, "year": year, "token": token}, get)
+    if not isinstance(j, dict) or "name" not in j: raise BhuvanError("Bhuvan has no figures for that district code")
+    rows = [{"year": year, "class": CLASS_50K[c], "code": c, "area": _num(j[c])} for c in CLASS_50K if c in j]
+    return str(j["name"]).strip()[:80], [r for r in rows if r["area"] > 0], j
+
+
+def parse_districts(page: str):
+    """The API's public district-code table: name and four-digit code. The first two digits are the state, so names that repeat stay distinct by code."""
+    found = re.findall(r"<tr>\s*<td>([^<]+)</td>\s*<td>\s*(\d{4})\s*</td>\s*</tr>", page)
+    return sorted(({"code": c, "name": html.unescape(n).strip()[:80]} for n, c in found), key=lambda d: (d["name"].lower(), d["code"]))
+
+
+def http_text(url):
+    try:
+        r = httpx.get(url, timeout=60.0); r.raise_for_status(); return r.text
+    except httpx.HTTPError as e: raise BhuvanError(f"could not read the district list from Bhuvan ({type(e).__name__})")
+
+
+_districts: list = []
+def districts(get_text=None):
+    """Fetched once per process; needs no token and sends nothing about any building."""
+    if not _districts:
+        found = parse_districts((get_text or http_text)(f"{BASE}/get/getdistcode.php"))
+        if not found: raise BhuvanError("Bhuvan's district list could not be read")
+        _districts.extend(found)
+    return _districts
 
 
 def digest(obj): return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()

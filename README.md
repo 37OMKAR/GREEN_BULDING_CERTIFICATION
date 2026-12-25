@@ -8,7 +8,7 @@
 *Applications · Evidence · Assessment · Signed certificates · Real building performance*
 
 ![Python](https://img.shields.io/badge/Python-3.13-0f9d74?logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-0b7f8f?logo=fastapi&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20RLS-2563eb?logo=postgresql&logoColor=white) ![SQLite](https://img.shields.io/badge/SQLite-dev-475569?logo=sqlite&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-ready-0ea5e9?logo=docker&logoColor=white)
-![Frameworks](https://img.shields.io/badge/frameworks-52-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-40-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-47-7c3aed) ![Status](https://img.shields.io/badge/status-release%20candidate-0b7f8f)
+![Frameworks](https://img.shields.io/badge/frameworks-52-e08e0b) ![Validated](https://img.shields.io/badge/validated-10-0f9d74) ![Under validation](https://img.shields.io/badge/under%20validation-40-f59e0b) ![Migrations](https://img.shields.io/badge/migrations-48-7c3aed) ![Status](https://img.shields.io/badge/status-release%20candidate-0b7f8f)
 
 [Quick start](#-quick-start) · [Features](#-features) · [Screens](#%EF%B8%8F-screens-one-by-one) · [Frameworks](#-frameworks) · [Architecture](#%EF%B8%8F-architecture) · [Security](#-security) · [Docs](#-documentation) · [Roadmap](#%EF%B8%8F-roadmap)
 
@@ -32,7 +32,7 @@ Green building certification (GRIHA, IGBC, LEED, ECBC) is slow and paper-heavy: 
 
 ## 📊 At a glance
 
-| 52 | 25 | ~350 | 47 | 6 | 29 |
+| 52 | 25 | ~350 | 48 | 10 | 29 |
 |:--:|:--:|:--:|:--:|:--:|:--:|
 | framework definitions | UI modules | API routes | DB migrations | user roles | screens captured |
 
@@ -72,6 +72,13 @@ Green building certification (GRIHA, IGBC, LEED, ECBC) is slow and paper-heavy: 
 - **Climate data connectors** (Open-Meteo, NASA POWER), off by default, storing what was sent and a response hash. Parsers are **not yet verified against the live services**
 - **Climate risk matrix (4×4):** likelihood from recorded indicators × human-entered consequence (with rationale); only *done* actions with a declared reduction lower likelihood; overall band = worst hazard, never an average
 
+### 🛰️ Geospatial view and building passport
+- **Environmental dashboard:** location, site area, climate, energy, water, carbon, certificate and next step for each building, with "not recorded" where there is nothing
+- **Site boundary:** type the corner points or load a GeoJSON or KML polygon
+- **Land cover from ISRO/NRSC Bhuvan:** around a building, inside its boundary, at its point or for its district. Off by default; needs your own Bhuvan token, which is not stored. Bhuvan approval and terms of use are still pending for this project
+- **Digital Building Passport:** a printable PDF of what is recorded about a building
+- **Whole-life carbon:** recorded material stages plus operation over a lifetime you choose; unrecorded stages are listed, not estimated
+
 ### 🏦 Ecosystem
 - Portfolio and peer benchmarking, green-finance eligibility screen, marketplace, calculators, construction and inspection tools, map and live twin
 
@@ -85,7 +92,7 @@ Every image below is a real screenshot of the running portal with seeded demo da
 
 <p align="center"><img src="docs/screenshots/new_login.png" alt="Sign in" width="900"></p>
 
-The entry point. Email and password; assessors, reviewers, authorities and administrators confirm with a six-digit code (MFA) after this step. SSO and password reset are linked from here.
+The entry point. Email and password; accounts with two-factor authentication (MFA) switched on then confirm a six-digit code. In production, administrators, authorities and assessors must switch it on by default (`REQUIRE_MFA_ROLES`); reviewers are not in the default list. SSO and password reset are linked from here.
 
 #### Dashboard
 
@@ -284,9 +291,9 @@ Loaded as 52 JSON definitions in `data/frameworks/`:
 | **LEED v4.1 BD+C** | New Construction, Core and Shell, Schools, Retail, Hospitality, Data Centers, Warehouses, Healthcare |
 | **ECBC** | 2017 |
 
-> **IGBC coverage is still partial.** The IGBC website lists 34 rating systems; 23 of the 32 I could name are now loaded (NEST as imported only, because its public deck has no per-parameter points) and 9 are not (Hotels, Cities, Existing Cities, Hill Habitat, the transit and rail ratings, Schools) because no public guide is linked. See [`docs/IGBC_COVERAGE.md`](docs/IGBC_COVERAGE.md).
+> **IGBC coverage is still partial.** The IGBC website lists 34 rating systems; 24 of the 32 I could name are now loaded (NEST as imported only, because its public deck has no per-parameter points) and 8 are not (Cities, Existing Cities, Hill Habitat, the transit and rail ratings, Schools) because no public guide is linked. See [`docs/IGBC_COVERAGE.md`](docs/IGBC_COVERAGE.md).
 
-Lifecycle: `imported → under_validation → validated → suspended → superseded`. Today **10 are validated, 37 are under validation and 2 are imported only**; the counts are asserted against the data by a test.
+Lifecycle: `imported → under_validation → validated → suspended → superseded`. Today **10 are validated, 40 are under validation and 2 are imported only**; the counts are asserted against the data by a test.
 
 ## 🏗️ Architecture
 
@@ -300,10 +307,10 @@ FastAPI app (app/main.py)  ── role checks ── audit log
         │
 SQLAlchemy 2  ──►  PostgreSQL 16 (row-level security, restricted role)  /  SQLite (dev)
         │
-Alembic (47 migrations)         Object storage · SMTP · scheduler
+Alembic (48 migrations)         Object storage · SMTP · scheduler
 ```
 
-**Roles:** owner, consultant, assessor, reviewer, authority, admin.
+**Roles:** owner, consultant, contractor, facility_manager, investor (applicant side); assessor, reviewer, authority (certifier side); regulator, admin.
 
 ## 🔒 Security
 - **Row-level security** in PostgreSQL, enforced for a non-superuser `gb_app` role, on top of app-level checks
@@ -330,7 +337,7 @@ Open `/ui` for the portal and `/docs` for the interactive API reference. Hosting
 | Full suite, SQLite (strict CSP) | **141 passed**, 2 skipped |
 | CI (3 jobs: sqlite, postgres, docker) | green on `b6c4dce` (run 69) |
 | Browser tests (Playwright) | carbon factors, performance page, hazard layers |
-| Migrations | upgrade / downgrade / upgrade and `alembic check` clean through 0047 |
+| Migrations | upgrade / downgrade / upgrade and `alembic check` clean through 0048 |
 
 Both suites include the climate connector and risk matrix tests. Details in [`docs/EXECUTION_LOG.md`](docs/EXECUTION_LOG.md).
 
@@ -367,7 +374,7 @@ pip install -r requirements.txt
 pytest -q
 uvicorn app.main:app --reload   # UI at /ui, API docs at /docs
 ```
-First call `POST /bootstrap` to create `admin@platform`; sample framework: `data/sample_framework.json` (invented, not real rating content).
+First call `POST /bootstrap` to create `admin@platform` (in production this is refused unless `BOOTSTRAP_TOKEN` is set and sent in the `X-Bootstrap-Token` header); sample framework: `data/sample_framework.json` (invented, not real rating content).
 
 ## PostgreSQL
 ```bash

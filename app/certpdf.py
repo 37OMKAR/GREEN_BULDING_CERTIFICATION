@@ -1,4 +1,5 @@
 import hashlib, hmac, io, os
+from .config import env
 import qrcode
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
@@ -6,7 +7,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from .security import SECRET
 
-def base_url(): return os.environ.get("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+def base_url(): return env("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
 def sign(number, building_code, rating, issued):
     return hmac.new(SECRET, f"{number}|{building_code}|{rating}|{issued}".encode(), hashlib.sha256).hexdigest()[:32]

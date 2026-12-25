@@ -135,3 +135,9 @@
 - Added `docs/STAGE2_GEOSPATIAL_PLAN.md`. Bhuvan/NRSC services not yet checked (hosts not reachable from the session).
 
 - Added the Bhuvan land-cover connector (`app/bhuvan.py`, table `land_cover`, migration 0048, checked on PostgreSQL: upgrade, `alembic check`, downgrade, upgrade), the Map page card, the dashboard "Surroundings" column and the passport field. No real token has been used.
+
+- Bhuvan point and district lookups added (API, `GET /bhuvan/districts`, Map page). Point and district results are kept out of the "surroundings" figures on the dashboard and passport. Checked from the browser against the live service with a demo building; tokens not stored or logged.
+
+- Added the Digital Building Passport PDF (`GET /buildings/{id}/passport.pdf`, button on the building profile; "not recorded" and "not assessed" are printed as such) and GeoJSON/KML loading for site boundaries (read in the browser).
+
+- Added whole-life carbon on the Carbon page (`GET /buildings/{id}/whole-life`): recorded embodied stages plus a user-confirmed one-year operational figure times a user-entered lifetime; unrecorded stages are listed as missing. New calculator results now store their stage split.

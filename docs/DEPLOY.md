@@ -15,9 +15,9 @@ The platform is a Python (FastAPI) application with a PostgreSQL database. **Hos
 ## One-time setup on a VPS
 1. Create a VPS (Ubuntu 24.04 with Docker). Point a DNS `A` record for your domain at its IP.
 2. `git clone https://github.com/37OMKAR/GREEN_BULDING_CERTIFICATION && cd GREEN_BULDING_CERTIFICATION`
-3. `cp .env.production.example .env` and fill it in. Generate each secret with `openssl rand -base64 36`.
+3. `cp .env.production.example .env` and fill it in. Generate each secret with `openssl rand -base64 36`, including `BOOTSTRAP_TOKEN`: in production the first administrator cannot be created without it.
 4. `docker compose -f docker-compose.prod.yml up -d --build`
-5. Create the first administrator (once): `curl -X POST https://YOUR_DOMAIN/bootstrap -H 'content-type: application/json' -d '{"name":"Your organisation","type":"platform","admin_password":"<strong password>"}'`, sign in as `admin@platform`, enable two-factor authentication under Security, then create users from the Admin tab.
+5. Create the first administrator (once): `curl -X POST https://YOUR_DOMAIN/bootstrap -H 'content-type: application/json' -H 'X-Bootstrap-Token: <BOOTSTRAP_TOKEN from .env>' -d '{"name":"Your organisation","type":"platform","admin_password":"<strong password>"}'`, sign in as `admin@platform`, enable two-factor authentication under Security, then create users from the Admin tab.
 
 ## Updating
 `git pull && docker compose -f docker-compose.prod.yml up -d --build`. Migrations run automatically at start (`alembic upgrade head`).

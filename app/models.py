@@ -2,9 +2,24 @@ import datetime as dt
 from sqlalchemy import (event, create_engine, Column, Integer, String, Float, Boolean, DateTime,
                         ForeignKey, Text, JSON, UniqueConstraint)
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
+from sqlalchemy.types import TypeDecorator
+from .config import env
+from . import finite
 
 Base = declarative_base()
 def now(): return dt.datetime.now(dt.timezone.utc)
+
+class Num(TypeDecorator):
+    """A Float column that never stores NaN or Infinity, and reads an unusable stored value (left by an earlier version) as `fallback`."""
+    impl = Float
+    cache_ok = True
+    def __init__(self, fallback=None):
+        super().__init__(); self.fallback = fallback
+    def process_bind_param(self, v, dialect):
+        if isinstance(v, float) and v - v != 0: raise finite.NonFinite(str(v))
+        return v
+    def process_result_value(self, v, dialect):
+        return v if v is not None and finite.ok(v) else self.fallback
 
 class Org(Base):
     __tablename__ = "orgs"
@@ -49,16 +64,16 @@ class LoginAttempt(Base):
 class Building(Base):
     __tablename__ = "buildings"
     id = Column(Integer, primary_key=True); code = Column(String, unique=True)
-    name = Column(String); category = Column(String); lat = Column(Float); lon = Column(Float)
-    built_up_area = Column(Float); floors = Column(Integer); stage = Column(String, default="design")
+    name = Column(String); category = Column(String); lat = Column(Num()); lon = Column(Num())
+    built_up_area = Column(Num()); floors = Column(Integer); stage = Column(String, default="design")
     org_id = Column(Integer, ForeignKey("orgs.id")); created = Column(DateTime, default=now)
     # --- extended profile (all optional so older records stay valid) ---
     ownership_type = Column(String, nullable=True); developer_name = Column(String, nullable=True); use_type = Column(String, nullable=True)
     address = Column(String, nullable=True); city = Column(String, nullable=True); district = Column(String, nullable=True)
     state = Column(String, nullable=True); pin_code = Column(String, nullable=True); country = Column(String, default="IN")
-    climate_zone = Column(String, nullable=True); elevation_m = Column(Float, nullable=True)
-    plot_area = Column(Float, nullable=True); carpet_area = Column(Float, nullable=True); basement_area = Column(Float, nullable=True)
-    basement_levels = Column(Integer, nullable=True); height_m = Column(Float, nullable=True)
+    climate_zone = Column(String, nullable=True); elevation_m = Column(Num(), nullable=True)
+    plot_area = Column(Num(), nullable=True); carpet_area = Column(Num(), nullable=True); basement_area = Column(Num(), nullable=True)
+    basement_levels = Column(Integer, nullable=True); height_m = Column(Num(), nullable=True)
     construction_year = Column(Integer, nullable=True); occupancy_capacity = Column(Integer, nullable=True)
     systems = Column(JSON, nullable=True)  # hvac, lighting, water_supply, stp, rainwater_harvesting, solar_kwp, lifts, bms ...
     campus_id = Column(Integer, ForeignKey("campuses.id"), nullable=True)
@@ -70,7 +85,7 @@ class Campus(Base):
 class BuildingFloor(Base):
     __tablename__ = "building_floors"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
-    label = Column(String); level = Column(Integer); area = Column(Float); use = Column(String, nullable=True)
+    label = Column(String); level = Column(Integer); area = Column(Num(0.0)); use = Column(String, nullable=True)
 
 class BuildingChange(Base):  # append-only field-level history
     __tablename__ = "building_changes"
@@ -104,7 +119,7 @@ class Credit(Base):
     __tablename__ = "credits"
     id = Column(Integer, primary_key=True); version_id = Column(Integer, ForeignKey("framework_versions.id"))
     code = Column(String); category = Column(String); name = Column(String)
-    mandatory = Column(Boolean); max_points = Column(Float)
+    mandatory = Column(Boolean); max_points = Column(Num(0.0))
     condition = Column(JSON, nullable=True)   # when the credit applies: {categories, min_area, max_area, min_floors, max_floors, stages}
     paths = Column(JSON, nullable=True)       # alternative compliance paths: [{code, name, max_points}]
     meta = Column(JSON, nullable=True)        # objective, evidence_requirements, accepted_evidence, references, effective_date, depends_on (descriptive; never evaluated)
@@ -122,8 +137,8 @@ class Application(Base):
 class Assessment(Base):  # per-credit claim + assessor decision
     __tablename__ = "assessments"
     id = Column(Integer, primary_key=True); application_id = Column(Integer, ForeignKey("applications.id"))
-    credit_id = Column(Integer, ForeignKey("credits.id")); claimed_points = Column(Float, default=0)
-    awarded_points = Column(Float, nullable=True); decision = Column(String, default="Pending")
+    credit_id = Column(Integer, ForeignKey("credits.id")); claimed_points = Column(Num(0.0), default=0)
+    awarded_points = Column(Num(), nullable=True); decision = Column(String, default="Pending")
     comment = Column(Text); path = Column(String, nullable=True)
 
 class Evidence(Base):
@@ -156,7 +171,7 @@ class Baseline(Base):
     """A building's reference level for energy or water, kept as history (the latest row is current)."""
     __tablename__ = "baselines"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
-    kind = Column(String); value = Column(Float); unit = Column(String); period = Column(String, nullable=True)   # period e.g. "2023" or "2023-04..2024-03"
+    kind = Column(String); value = Column(Num()); unit = Column(String); period = Column(String, nullable=True)   # period e.g. "2023" or "2023-04..2024-03"
     basis = Column(String, default="measured"); note = Column(Text, nullable=True); set_by = Column(String); created = Column(DateTime, default=now)
 
 class GeoLayer(Base):
@@ -172,7 +187,7 @@ class ClimateData(Base):
     """One fetch of climate data for a building from a named provider, with what was sent, a hash of what came back and the derived summary."""
     __tablename__ = "climate_data"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); provider = Column(String)
-    year_from = Column(Integer); year_to = Column(Integer); lat_sent = Column(Float); lon_sent = Column(Float); source_url = Column(String); licence = Column(String)
+    year_from = Column(Integer); year_to = Column(Integer); lat_sent = Column(Num()); lon_sent = Column(Num()); source_url = Column(String); licence = Column(String)
     status = Column(String); error = Column(Text, nullable=True); monthly = Column(JSON, nullable=True); summary = Column(JSON, nullable=True); response_sha256 = Column(String, nullable=True)
     fetched_by = Column(String); created = Column(DateTime, default=now)
 
@@ -216,7 +231,7 @@ class Audit(Base):  # append-only
 class EmissionFactor(Base):
     __tablename__ = "emission_factors"
     id = Column(Integer, primary_key=True); activity = Column(String); unit = Column(String)  # e.g. grid_electricity, kWh
-    kg_co2e_per_unit = Column(Float); source = Column(String); version = Column(String)
+    kg_co2e_per_unit = Column(Num()); source = Column(String); version = Column(String)
     year = Column(Integer); region = Column(String); gwp_basis = Column(String, default="AR5")
     status = Column(String, default="draft", server_default="legacy")  # legacy (pre-governance, unverified) | draft | approved | retired; only approved, in-validity factors may be used in NEW calculations
     source_url = Column(String, nullable=True); valid_from = Column(String, nullable=True); valid_to = Column(String, nullable=True)
@@ -227,7 +242,7 @@ class EmissionFactor(Base):
 class CalcResult(Base):  # append-only
     __tablename__ = "calc_results"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
-    indicator = Column(String); value = Column(Float); unit = Column(String)
+    indicator = Column(String); value = Column(Num()); unit = Column(String)
     basis = Column(String)  # design_estimate | measured | calculated
     inputs = Column(JSON); method = Column(String); period = Column(String); created = Column(DateTime, default=now)
 
@@ -243,7 +258,7 @@ class MeterReading(Base):
     __tablename__ = "meter_readings"
     id = Column(Integer, primary_key=True); meter_id = Column(Integer, ForeignKey("meters.id"), index=True)
     period_start = Column(String); period_end = Column(String)   # ISO dates, both inclusive
-    value = Column(Float); quality = Column(String, default="actual")  # actual | estimated
+    value = Column(Num(0.0)); quality = Column(String, default="actual")  # actual | estimated
     note = Column(String, nullable=True); entered_by = Column(String); created = Column(DateTime, default=now)
     origin = Column(String, default="manual", server_default="manual")   # manual | feed (rolled up from BMS/IoT samples)
 
@@ -251,7 +266,7 @@ class UtilityBill(Base):
     __tablename__ = "utility_bills"
     id = Column(Integer, primary_key=True); meter_id = Column(Integer, ForeignKey("meters.id"), index=True)
     bill_number = Column(String); period_start = Column(String); period_end = Column(String)
-    units = Column(Float); amount = Column(Float); currency = Column(String, default="INR")
+    units = Column(Num(0.0)); amount = Column(Num(0.0)); currency = Column(String, default="INR")
     filename = Column(String); mime = Column(String); sha256 = Column(String); reading_id = Column(Integer, nullable=True)
     uploaded_by = Column(String); created = Column(DateTime, default=now)
     __table_args__ = (UniqueConstraint("meter_id", "bill_number", name="uq_utility_bills_meter_number"),)
@@ -261,9 +276,9 @@ class Tariff(Base):
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
     kind = Column(String); name = Column(String); effective_from = Column(String); effective_to = Column(String, nullable=True)
     slabs = Column(JSON)            # [{"up_to": 100, "rate": 5.0}, ..., {"up_to": null, "rate": 8.0}]; one slab = flat rate
-    fixed_monthly = Column(Float, default=0); currency = Column(String, default="INR")
+    fixed_monthly = Column(Num(0.0), default=0); currency = Column(String, default="INR")
     tou_periods = Column(JSON, nullable=True)           # [{"name","start_hour","end_hour","days":"all|weekdays|weekends","rate"}]; uncovered hours use the single open slab
-    demand_rate = Column(Float, nullable=True)          # currency per kW of the month's peak demand
+    demand_rate = Column(Num(), nullable=True)          # currency per kW of the month's peak demand
     demand_interval_minutes = Column(Integer, nullable=True)
     utc_offset_minutes = Column(Integer, default=0, server_default="0")   # local time for time-of-use hours and demand blocks
     active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
@@ -277,13 +292,13 @@ class Sensor(Base):   # indoor environmental quality sensor
 class SensorSample(Base):
     __tablename__ = "sensor_samples"
     id = Column(Integer, primary_key=True); sensor_id = Column(Integer, ForeignKey("sensors.id"), index=True)
-    ts = Column(String); value = Column(Float)   # ts: UTC "YYYY-MM-DDTHH:MM:SS"
+    ts = Column(String); value = Column(Num(0.0))   # ts: UTC "YYYY-MM-DDTHH:MM:SS"
     __table_args__ = (UniqueConstraint("sensor_id", "ts", name="uq_sensor_samples_sensor_ts"),)
 
 class IeqLimit(Base):   # per-building override of the default comfort/health band for a sensor kind
     __tablename__ = "ieq_limits"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
-    kind = Column(String); min_value = Column(Float, nullable=True); max_value = Column(Float, nullable=True); basis = Column(String, nullable=True)
+    kind = Column(String); min_value = Column(Num(), nullable=True); max_value = Column(Num(), nullable=True); basis = Column(String, nullable=True)
     __table_args__ = (UniqueConstraint("building_id", "kind", name="uq_ieq_limits_building_kind"),)
 
 class IngestKey(Base):
@@ -296,7 +311,7 @@ class IngestKey(Base):
 class MeterSample(Base):   # raw interval samples from a BMS / IoT gateway; value = consumption in the interval ending at ts
     __tablename__ = "meter_samples"
     id = Column(Integer, primary_key=True); meter_id = Column(Integer, ForeignKey("meters.id"), index=True)
-    ts = Column(String); value = Column(Float)   # ts: UTC "YYYY-MM-DDTHH:MM:SS"
+    ts = Column(String); value = Column(Num(0.0))   # ts: UTC "YYYY-MM-DDTHH:MM:SS"
     __table_args__ = (UniqueConstraint("meter_id", "ts", name="uq_meter_samples_meter_ts"),)
 
 class AlertRule(Base):
@@ -304,7 +319,7 @@ class AlertRule(Base):
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
     meter_id = Column(Integer, ForeignKey("meters.id"), nullable=True)   # null = every active meter of the building
     kind = Column(String)       # no_data (threshold = hours) | daily_max (threshold = units/day) | daily_spike (threshold = multiple of 14-day median)
-    threshold = Column(Float); active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
+    threshold = Column(Num(0.0)); active = Column(Boolean, default=True, nullable=False, server_default="1"); created = Column(DateTime, default=now)
 
 class OpsReport(Base):   # immutable monthly snapshot
     __tablename__ = "ops_reports"
@@ -322,7 +337,7 @@ class Alert(Base):
 class Inspection(Base):
     __tablename__ = "inspections"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
-    inspector = Column(String); notes = Column(Text); lat = Column(Float); lon = Column(Float)
+    inspector = Column(String); notes = Column(Text); lat = Column(Num()); lon = Column(Num())
     photo_sha256 = Column(String, nullable=True); created = Column(DateTime, default=now)
     kind = Column(String, nullable=True); checklist = Column(JSON, nullable=True)
 
@@ -337,7 +352,7 @@ class NonConformance(Base):
 class SiteBoundary(Base):  # append-only versions
     __tablename__ = "site_boundaries"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"))
-    ring = Column(JSON); area_m2 = Column(Float); created = Column(DateTime, default=now); by = Column(String)
+    ring = Column(JSON); area_m2 = Column(Num(0.0)); created = Column(DateTime, default=now); by = Column(String)
 
 class ClimateIndicator(Base):
     __tablename__ = "climate_indicators"
@@ -401,7 +416,7 @@ def normalise_url(url):
 
 def database_url():
     import os
-    return normalise_url(os.environ.get("DATABASE_URL", "sqlite:///./app.db"))
+    return normalise_url(env("DATABASE_URL", "sqlite:///./app.db"))
 
 def _apply_ctx(session, connection):
     if connection.dialect.name != "postgresql": return
@@ -441,14 +456,14 @@ class WaterEntry(Base):
     __tablename__ = "water_entries"
     __table_args__ = (UniqueConstraint("building_id", "month", "kind", name="uq_water_entries_building_month_kind"),)
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
-    month = Column(String); kind = Column(String); kl = Column(Float); note = Column(String, nullable=True)
+    month = Column(String); kind = Column(String); kl = Column(Num(0.0)); note = Column(String, nullable=True)
     entered_by = Column(String); updated = Column(DateTime, default=now)
 
 class WasteEntry(Base):
     """Waste register line: one consignment, with where it went and who took it. Voided, never deleted."""
     __tablename__ = "waste_entries"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
-    date = Column(String, index=True); phase = Column(String); stream = Column(String); destination = Column(String); kg = Column(Float)
+    date = Column(String, index=True); phase = Column(String); stream = Column(String); destination = Column(String); kg = Column(Num(0.0))
     hauler = Column(String, nullable=True); facility = Column(String, nullable=True); ticket_ref = Column(String, nullable=True); note = Column(String, nullable=True)
     voided = Column(Boolean, default=False, nullable=False, server_default="0"); void_reason = Column(String, nullable=True); voided_by = Column(String, nullable=True)
     entered_by = Column(String); created = Column(DateTime, default=now)
@@ -458,20 +473,20 @@ class Material(Base):
     __tablename__ = "materials"
     id = Column(Integer, primary_key=True); org_id = Column(Integer, ForeignKey("orgs.id"), nullable=True, index=True)
     name = Column(String); category = Column(String); unit = Column(String)
-    gwp_a1_a3 = Column(Float); gwp_a4 = Column(Float, nullable=True); gwp_a5 = Column(Float, nullable=True); gwp_c1_c4 = Column(Float, nullable=True)   # kgCO2e per unit
+    gwp_a1_a3 = Column(Num(0.0)); gwp_a4 = Column(Num(), nullable=True); gwp_a5 = Column(Num(), nullable=True); gwp_c1_c4 = Column(Num(), nullable=True)   # kgCO2e per unit
     supplier = Column(String, nullable=True); source = Column(String, default="generic")      # generic | epd | manufacturer_declaration
     epd_number = Column(String, nullable=True); epd_programme = Column(String, nullable=True); epd_valid_until = Column(String, nullable=True)
     epd_verified = Column(Boolean, default=False, nullable=False, server_default="0")
-    recycled_content_pct = Column(Float, nullable=True); density_kg_m3 = Column(Float, nullable=True); region = Column(String, nullable=True)
+    recycled_content_pct = Column(Num(), nullable=True); density_kg_m3 = Column(Num(), nullable=True); region = Column(String, nullable=True)
     status = Column(String, default="active"); created_by = Column(String); created = Column(DateTime, default=now)
 
 class BuildingMaterial(Base):
     """Bill of quantities line: how much of a catalogue material a building uses."""
     __tablename__ = "building_materials"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
-    material_id = Column(Integer, ForeignKey("materials.id")); quantity = Column(Float)
+    material_id = Column(Integer, ForeignKey("materials.id")); quantity = Column(Num(0.0))
     element = Column(String, nullable=True); supplier = Column(String, nullable=True); invoice_ref = Column(String, nullable=True)
-    recycled_content_pct = Column(Float, nullable=True)       # declared for this delivery; overrides the catalogue value
+    recycled_content_pct = Column(Num(), nullable=True)       # declared for this delivery; overrides the catalogue value
     note = Column(String, nullable=True); entered_by = Column(String); created = Column(DateTime, default=now)
 
 class NetZeroEval(Base):  # append-only snapshots
@@ -521,7 +536,7 @@ def set_ctx(session, role, org_id=None, uid=None):
 def make_session(url=None):
     import os
     url = normalise_url(url) if url else database_url()
-    kw = {}
+    kw = {"json_serializer": finite.dumps}
     if url.startswith("sqlite"):
         kw["connect_args"] = {"check_same_thread": False}
         if url.endswith(":memory:"):
@@ -558,7 +573,7 @@ class Milestone(Base):
     __tablename__ = "milestones"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
     name = Column(String); phase = Column(String); planned_date = Column(String); actual_date = Column(String, nullable=True)
-    percent = Column(Float, default=0); note = Column(String, nullable=True); created_by = Column(String); updated = Column(DateTime, default=now)
+    percent = Column(Num(0.0), default=0); note = Column(String, nullable=True); created_by = Column(String); updated = Column(DateTime, default=now)
 
 class ChecklistItem(Base):
     """Stored state of a stage checklist line (template lines appear once toggled; custom lines are always stored)."""
@@ -592,20 +607,20 @@ class SurveyResponse(Base):
 class Measure(Base):
     """Catalogue of improvement measures (admin-managed; every entry names its source). Drives recommendations."""
     __tablename__ = "measures"
-    id = Column(Integer, primary_key=True); name = Column(String); indicator = Column(String); saving_pct = Column(Float); capex_per_m2 = Column(Float, nullable=True)
+    id = Column(Integer, primary_key=True); name = Column(String); indicator = Column(String); saving_pct = Column(Num(0.0)); capex_per_m2 = Column(Num(), nullable=True)
     applies_categories = Column(JSON, nullable=True); source = Column(String); active = Column(Boolean, default=True, nullable=False, server_default="1"); created_by = Column(String); created = Column(DateTime, default=now)
 
 
 class FeeSchedule(Base):
     __tablename__ = "fee_schedules"
     id = Column(Integer, primary_key=True); name = Column(String); framework_id = Column(Integer, ForeignKey("frameworks.id"), nullable=True); building_category = Column(String, nullable=True)
-    currency = Column(String, default="INR"); base_amount = Column(Float, default=0); per_m2 = Column(Float, default=0); tax_pct = Column(Float, default=0)
+    currency = Column(String, default="INR"); base_amount = Column(Num(0.0), default=0); per_m2 = Column(Num(0.0), default=0); tax_pct = Column(Num(0.0), default=0)
     active = Column(Boolean, default=True, nullable=False, server_default="1"); created_by = Column(String); created = Column(DateTime, default=now)
 
 class Invoice(Base):
     __tablename__ = "invoices"
     id = Column(Integer, primary_key=True); number = Column(String, unique=True); application_id = Column(Integer, ForeignKey("applications.id"), index=True)
-    schedule_id = Column(Integer, ForeignKey("fee_schedules.id"), nullable=True); lines = Column(JSON); subtotal = Column(Float); tax = Column(Float); total = Column(Float); currency = Column(String)
+    schedule_id = Column(Integer, ForeignKey("fee_schedules.id"), nullable=True); lines = Column(JSON); subtotal = Column(Num(0.0)); tax = Column(Num(0.0)); total = Column(Num(0.0)); currency = Column(String)
     status = Column(String, default="issued")   # issued | paid | void
     issued = Column(DateTime, default=now); paid_at = Column(DateTime, nullable=True); payment_ref = Column(String, nullable=True); recorded_by = Column(String, nullable=True); void_reason = Column(String, nullable=True)
 
@@ -613,7 +628,7 @@ class Invoice(Base):
 class AdaptationAction(Base):
     __tablename__ = "adaptation_actions"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True)
-    hazard = Column(String); action = Column(String); owner = Column(String, nullable=True); due = Column(String, nullable=True); cost = Column(Float, nullable=True)
+    hazard = Column(String); action = Column(String); owner = Column(String, nullable=True); due = Column(String, nullable=True); cost = Column(Num(), nullable=True)
     status = Column(String, default="planned"); note = Column(String, nullable=True); created_by = Column(String); created = Column(DateTime, default=now)
     reduction_steps = Column(Integer, nullable=True)
 
@@ -632,7 +647,7 @@ class BmsPoint(Base):
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), index=True); name = Column(String)
     protocol = Column(String); device_id = Column(Integer, nullable=True); object_type = Column(String, nullable=True); object_instance = Column(Integer, nullable=True)
     address = Column(String, nullable=True); target_kind = Column(String); target_id = Column(Integer); source_unit = Column(String); poll_seconds = Column(Integer, default=300)
-    min_valid = Column(Float, nullable=True); max_valid = Column(Float, nullable=True); active = Column(Boolean, default=True, nullable=False, server_default="1")
+    min_valid = Column(Num(), nullable=True); max_valid = Column(Num(), nullable=True); active = Column(Boolean, default=True, nullable=False, server_default="1")
     created_by = Column(String); created = Column(DateTime, default=now)
 
 
@@ -647,7 +662,7 @@ class AiUsage(Base):
 class CarbonTarget(Base):
     __tablename__ = "carbon_targets"
     id = Column(Integer, primary_key=True); building_id = Column(Integer, ForeignKey("buildings.id"), unique=True)
-    baseline_year = Column(Integer); baseline_tco2e = Column(Float, nullable=True); target_year = Column(Integer); target_pct_reduction = Column(Float, nullable=True); target_tco2e = Column(Float, nullable=True)
+    baseline_year = Column(Integer); baseline_tco2e = Column(Num(), nullable=True); target_year = Column(Integer); target_pct_reduction = Column(Num(), nullable=True); target_tco2e = Column(Num(), nullable=True)
     set_by = Column(String); updated = Column(DateTime, default=now)
 
 class CarbonScenario(Base):

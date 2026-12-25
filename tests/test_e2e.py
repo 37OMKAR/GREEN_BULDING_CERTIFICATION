@@ -491,7 +491,7 @@ def test_ui_evidence_upload_wired(c):
     assert "evup(" in h and "/evidence/" in h and "FOLDERS" in h and "Expiry date" in h
 
 
-def to_ready(c, name_suffix="r"):
+def to_ready(c, name_suffix="r", recommend=True):
     """Drive a fresh application to 'Ready for approval' and return (building, aid, credit map)."""
     o = H("own@abc"); asr = H("asr@cb"); au = H("auth@cb")
     b = c.post("/buildings", json=dict(name="Flow %s" % name_suffix, category="commercial", **LL(), built_up_area=1, floors=1), headers=o).json()
@@ -504,7 +504,7 @@ def to_ready(c, name_suffix="r"):
     c.post(f"/evidence/{ev['evidence_id']}/status", params={"status": "Accepted"}, headers=asr)
     for k, p in (("SITE-P1", 0), ("EN-P1", 0), ("EN-001", 20), ("WA-001", 12)):
         c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr[k]["id"], decision="Accepted", awarded_points=p), headers=asr)
-    c.post(f"/applications/{aid}/recommend", headers=asr)
+    if recommend: c.post(f"/applications/{aid}/recommend", headers=asr)
     return b, aid, cr
 
 def test_reject_and_withdraw(c):
@@ -1709,7 +1709,11 @@ def test_report_reflects_review_state(c):
     b, aid, cr = to_ready(c, "rp")
     r = c.get(f"/applications/{aid}/assessment-report", headers=asr).json()
     assert r["application"]["status"] == "Ready for approval" and r["score"]["awarded"]["total_points"] > 0 and r["summary"]["ready_to_submit"]
-    ev = next(e for x in r["credits"] for e in x["evidence"]); c.post(f"/evidence/{ev['id']}/status", params={"status": "Rejected"}, headers=asr)
+    ev = next(e for x in r["credits"] for e in x["evidence"])
+    assert c.post(f"/evidence/{ev['id']}/status", params={"status": "Rejected"}, headers=asr).status_code == 409      # verification is over once recommended
+    _, aid, _ = to_ready(c, "rp-open", recommend=False)                                                              # still under review
+    ev = c.get(f"/applications/{aid}/evidence", headers=asr).json()[0]
+    assert c.post(f"/evidence/{ev['id']}/status", params={"status": "Rejected"}, headers=asr).status_code == 200
     r2 = c.get(f"/applications/{aid}/evidence-gaps", headers=asr).json()
     assert any(x["type"] == "evidence_rejected" for x in r2["gaps"]) and not r2["ready_to_submit"]
 
@@ -3487,14 +3491,16 @@ def test_bhuvan_land_cover(c, monkeypatch):
         sent.append((u, params))
         if params["token"] == "bad": return {"error": "invalid_token", "error_description": "x"}
         if "geom" in params: return [{"State": "KA", "'l01'": 1.0, "'l09'": 3.0}, {"State": "MH", "'l01'": 1.0}]
-        return [{"Year": "2004_05", "LULC Description": "Built-up ", "Area in Sq. Km": "1.00"}, {"Year": "2004_05", "LULC Description": "Kharif Crop ", "Area in Sq. Km": "3.00"},
-                {"Year": "2018_19", "LULC Description": "Built-up ", "Area in Sq. Km": "3.00"}, {"Year": "2018_19", "LULC Description": "Waterbodies max ", "Area in Sq. Km": "1.00"}]
+        if "distcode" in params: return {"name": "Bengaluru", "l01": "3", "l04": "1"}
+        if "lon" in params: return [{"Year": params["year"], "Description": "Built-up  "}]
+        cells = {"2004_05": [("Built-up ", "1.00"), ("Kharif Crop ", "3.00")], "2018_19": [("Built-up ", "3.00"), ("Waterbodies max ", "1.00")]}
+        return [{"Year": params["year"].replace("_", "-"), "LULC Description": n, "Area in Sq. Km": a} for n, a in cells[params["year"]]]
     monkeypatch.setattr(BH, "http_get", fake)
     r = c.post(url, json={"token": "secret-token-1"}, headers=o); assert r.status_code == 200, r.text
     d = r.json()
     assert d["summary"]["latest"] == {"year": "2018_19", "shares": d["summary"]["shares"]["2018_19"]} and d["summary"]["latest"]["shares"]["built_up"] == 75.0
     assert d["summary"]["change"]["points"]["built_up"] == 50.0 and d["summary"]["change"]["points"]["crops_and_fallow"] == -75.0
-    assert sent[0][1]["polygon"].startswith("POLYGON((") and sent[0][1]["year"] == "all"
+    assert sent[0][1]["polygon"].startswith("POLYGON((") and [p["year"] for _, p in sent[:2]] == ["2004_05", "2018_19"]
     r = c.post(url, json={"token": "t", "theme": "50k"}, headers=o).json()
     assert r["summary"]["latest"]["shares"]["built_up"] == 40.0 and r["summary"]["latest"]["shares"]["trees_and_grass"] == 60.0 and r["summary"]["change"] is None
     bad = c.post(url, json={"token": "bad"}, headers=o); assert bad.status_code == 502 and "rejected the token" in bad.json()["detail"]
@@ -3504,6 +3510,18 @@ def test_bhuvan_land_cover(c, monkeypatch):
     row = next(x for x in c.get("/dashboard/environment", headers=o).json()["rows"] if x["id"] == bid)
     assert row["land_cover"]["scale"] == "1:50,000" and row["land_cover"]["shares"]["built_up"] == 40.0
     assert c.get(f"/buildings/{bid}/passport", headers=o).json()["land_cover"]["theme"] == "50k"
+    r = c.post(url, json={"token": "t", "theme": "point"}, headers=o); assert r.status_code == 200, r.text
+    assert r.json()["summary"]["point"] == [{"year": "2004_05", "class": "Built-up"}, {"year": "2018_19", "class": "Built-up"}] and r.json()["area"] == "the building's point"
+    assert c.post(url, json={"token": "t", "theme": "district"}, headers=o).status_code == 422
+    assert c.post(url, json={"token": "t", "theme": "district", "distcode": "2920", "year": "1819"}, headers=o).status_code == 422
+    r = c.post(url, json={"token": "t", "theme": "district", "distcode": "2920"}, headers=o); assert r.status_code == 200, r.text
+    assert r.json()["area"] == "Bengaluru district" and r.json()["summary"]["latest"]["shares"]["built_up"] == 75.0
+    again = next(x for x in c.get("/dashboard/environment", headers=o).json()["rows"] if x["id"] == bid)
+    assert again["land_cover"] == row["land_cover"]                                             # point and district results do not describe the surroundings
+    assert c.get(f"/buildings/{bid}/passport", headers=o).json()["land_cover"]["theme"] == "50k"
+    monkeypatch.setattr(BH, "_districts", [])
+    monkeypatch.setattr(BH, "http_text", lambda u: "<table><tr><th>District Name</th><th>District Code</th></tr><tr><td>Patna</td><td>1028</td></tr><tr><td>Bengaluru</td><td>2920</td></tr></table>")
+    assert c.get("/bhuvan/districts", headers=o).json() == [{"code": "2920", "name": "Bengaluru"}, {"code": "1028", "name": "Patna"}]
     mkuser(c, "lcout@x", org="Elsewhere")
     assert c.get(url, headers=H("lcout@x")).status_code in (403, 404) and c.post(url, json={"token": "t"}, headers=H("lcout@x")).status_code in (403, 404)
 
@@ -3517,3 +3535,380 @@ def test_bhuvan_errors_never_carry_the_token():
     except BH.BhuvanError as e: assert "secret-token-2" not in str(e)
     else: raise AssertionError("expected BhuvanError")
     finally: httpx.get = old
+
+
+# ---- audit regressions (server side) ----
+import re as _re, subprocess as _sp, sys as _sys
+
+_ROOT = pathlib.Path(__file__).parent.parent
+A_, O_, ASR_, AU_ = H("admin@platform"), H("own@abc"), H("asr@cb"), H("auth@cb")
+
+def _post_raw(c, url, body, headers=O_, method="POST"):
+    """Send JSON text as written: NaN, Infinity and 1e400 cannot be expressed through json=."""
+    return c.request(method, url, content=body, headers={**headers, "content-type": "application/json"})
+
+def _building(c, name, who=O_, **kw):
+    r = c.post("/buildings", json={**dict(name=name, category="commercial", **LL(), built_up_area=20000, floors=10), **kw}, headers=who)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+def _credits(c, vid=None):
+    return {x["code"]: x for x in c.get(f"/framework-versions/{vid or c.vid}", headers=O_).json()["credits"]}
+
+def _under_review(c, name, claims=(("EN-001", 20), ("WA-001", 12)), vid=None):
+    """An application that has evidence on every credit, is submitted and is assigned to asr@cb."""
+    bid = _building(c, name)
+    aid = c.post("/applications", json={"building_id": bid, "version_id": vid or c.vid}, headers=O_).json()["id"]
+    cr = _credits(c, vid)
+    for k, p in claims: assert c.post(f"/applications/{aid}/claims", json={"credit_id": cr[k]["id"], "points": p}, headers=O_).status_code == 200
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="Pack", filename="a.pdf", content_base64=PDF(name), credit_ids=[x["id"] for x in cr.values()]), headers=O_).json()
+    assert c.post(f"/applications/{aid}/submit", headers=O_).status_code == 200
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=AU_).status_code == 200
+    return bid, aid, cr, ev["evidence_id"]
+
+def _decide_all(c, aid, cr, eid, codes, who=ASR_):
+    assert c.post(f"/evidence/{eid}/status", params={"status": "Accepted"}, headers=who).status_code == 200
+    for k in codes:
+        pts = 0 if cr[k]["mandatory"] else cr[k]["max_points"]
+        r = c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr[k]["id"], decision="Accepted", awarded_points=pts), headers=who); assert r.status_code == 200, r.text
+
+ALL4 = ("SITE-P1", "EN-P1", "EN-001", "WA-001")
+
+def _framework(c, code, extra_credits=(), **kw):
+    r = c.post("/frameworks", json={**FW, "code": code, "credits": FW["credits"] + list(extra_credits), **kw}, headers=A_); assert r.status_code == 200, r.text
+    vid = r.json()["version_id"]; assert c.post(f"/framework-versions/{vid}/publish", headers=A_).status_code == 200
+    return vid
+
+def _db(c, sql, **params):
+    """Write straight to the database, past every API check (rows left behind by an earlier version)."""
+    from sqlalchemy import text
+    from app.models import set_ctx
+    s = c.app.state.session_factory()
+    try: set_ctx(s, "system"); s.execute(text(sql), params); s.commit()
+    finally: s.close()
+
+
+def _compose_app_env():
+    text = (_ROOT / "docker-compose.prod.yml").read_text()
+    block = text.split("\n  app:\n")[1].split("\n    environment:\n")[1].split("\n    volumes:")[0]
+    return {m.group(1): m.group(2).strip() for m in _re.finditer(r"^      ([A-Z][A-Z0-9_]*):(.*)$", block, _re.M)}
+
+def test_prod_compose_passes_every_setting_the_app_reads():
+    read = set()
+    for f in (_ROOT / "app").glob("*.py"):
+        src = f.read_text()
+        read |= set(_re.findall(r'(?:environ\.get\(|environ\[|\benv\()\s*"([A-Z][A-Z0-9_]+)"', src))
+        read |= set(_re.findall(r'"((?:SIGNING|BHUVAN_TOKEN)_[A-Z0-9_]+)"', src))
+    deliberately_not_passed = {"ALLOW_DEV_HEADER", "AUTO_CREATE_SCHEMA", "SSO_ALLOW_HTTP"}      # development and local testing only
+    passed = _compose_app_env()
+    assert not read - set(passed) - deliberately_not_passed, sorted(read - set(passed) - deliberately_not_passed)
+    assert not deliberately_not_passed & set(passed)
+    for k in ("ASSISTANT_ENABLED", "WEATHER_ENABLED", "CLIMATE_DATA_ENABLED", "BHUVAN_ENABLED"): assert passed[k].endswith(':-0}"'), k
+
+def test_empty_settings_count_as_unset(tmp_path):
+    """docker-compose passes an optional setting through as '' when it is not in .env."""
+    empty = {k for k, v in _compose_app_env().items() if v == f'"${{{k}:-}}"'} | {"MAX_BODY_BYTES", "MAX_UPLOAD_BYTES", "TOKEN_TTL_SECONDS", "HDD_BASE_C", "WEATHER_BASE",
+                                                                                  "AI_BASE_URL", "SMTP_FROM", "APP_SECRET", "DATABASE_URL"}
+    env = {**os.environ, **{k: "" for k in empty}, "PYTHONPATH": str(_ROOT), "PYTHONDONTWRITEBYTECODE": "1", "ALLOW_DEV_HEADER": "1"}
+    code = """
+from fastapi.testclient import TestClient
+from app.main import app
+from app import weather, climatedata, storage, assistant, mailer, security
+c = TestClient(app)
+assert c.post("/bootstrap", json={"name": "P", "type": "platform"}).status_code == 200
+assert c.post("/orgs", json={"name": "X"}, headers={"X-User": "admin@platform"}).status_code == 200
+assert weather.BASE.startswith("https://") and weather.HDD_BASE == 18 and storage.MAX_BYTES > 0 and security.SECRET
+assert all(p["url"].startswith("https://") for p in climatedata.PROVIDERS.values())
+assert assistant.base_url().startswith("https://") and "@" in mailer.sender()
+"""
+    r = _sp.run([_sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-2000:]
+
+def test_production_bootstrap_needs_a_token(monkeypatch):
+    cl = TestClient(create_app("sqlite:///:memory:")); body = {"name": "P", "type": "platform"}
+    monkeypatch.setenv("APP_ENV", "production")
+    for unset in (None, ""):
+        monkeypatch.delenv("BOOTSTRAP_TOKEN", raising=False) if unset is None else monkeypatch.setenv("BOOTSTRAP_TOKEN", unset)
+        r = cl.post("/bootstrap", json=body); assert r.status_code == 403 and "BOOTSTRAP_TOKEN" in r.text
+    monkeypatch.setenv("BOOTSTRAP_TOKEN", "tok-123")
+    assert cl.post("/bootstrap", json=body).status_code == 403
+    assert cl.post("/bootstrap", json=body, headers={"X-Bootstrap-Token": "tok-123"}).status_code == 200
+    monkeypatch.delenv("BOOTSTRAP_TOKEN"); assert cl.post("/bootstrap", json=body).status_code == 409
+
+
+def test_non_finite_numbers_are_refused(c):
+    bid = _building(c, "Numbers"); aid = c.post("/applications", json={"building_id": bid, "version_id": c.vid}, headers=O_).json()["id"]; cr = _credits(c)
+    calc = lambda inputs: _post_raw(c, "/calculations", '{"building_id":%d,"indicator":"eui","inputs":%s}' % (bid, inputs))
+    new = '{"name":"N%s","category":"commercial","lat":1,"lon":1,"built_up_area":%s,"floors":1}'
+    for bad in ("NaN", "Infinity", "-Infinity", "1e400", "1e300", '"nan"', '"inf"', '"1e300"'):
+        assert _post_raw(c, "/buildings", new % (len(bad), bad)).status_code == 422, bad
+        assert _post_raw(c, f"/applications/{aid}/claims", '{"credit_id":%d,"points":%s}' % (cr["EN-001"]["id"], bad)).status_code == 422, bad
+        assert _post_raw(c, f"/buildings/{bid}/waste", '{"date":"2026-01-01","phase":"operation","stream":"mixed","destination":"landfill","kg":%s}' % bad).status_code == 422, bad
+    for bad in ("NaN", "1e400", "1e300"):
+        assert _post_raw(c, f"/buildings/{bid}", '{"built_up_area":%s}' % bad, method="PATCH").status_code == 422, bad
+        assert calc('{"annual_kwh":%s,"area_m2":10}' % bad).status_code == 422, bad
+    assert calc('{"annual_kwh":1e15,"area_m2":1e-10}').status_code == 422                  # finite inputs, result out of range
+    assert calc('{"annual_kwh":1e15,"area_m2":1e-320}').status_code == 422                 # finite inputs, result overflows to infinity
+    csv_ = "name,category,lat,lon,built_up_area,floors\nX,commercial,1,1,inf,1\n"
+    assert c.post("/buildings/import", json={"csv_text": csv_}, headers=O_).json()["invalid"] == 1
+    m = c.post(f"/buildings/{bid}/meters", json={"name": "m", "kind": "electricity"}, headers=O_).json()["id"]
+    r = c.post(f"/meters/{m}/readings/csv", json={"csv": "period_start,period_end,value\n2026-01-01,2026-01-31,1e300\n"}, headers=O_)
+    assert r.status_code == 422, r.text
+    assert c.get(f"/buildings/{bid}/recommendations?rate=nan", headers=O_).status_code == 422
+    assert c.get(f"/buildings/{bid}/waste-summary?target_pct=inf", headers=O_).status_code == 422
+    assert calc('{"annual_kwh":2000000,"area_m2":20000}').json()["value"] == 100
+    for who in (O_, A_, AU_):
+        for url in ("/dashboard/portfolio", "/dashboard/environment", "/portfolio/map", "/reports/portfolio.pdf", f"/buildings/{bid}/passport", f"/buildings/{bid}/calculations", f"/applications/{aid}/score"):
+            assert c.get(url, headers=who).status_code == 200, url
+
+def test_bad_numbers_already_stored_do_not_break_pages(c):
+    bid, aid, cr, eid = _under_review(c, "Old Rows"); other = _building(c, "Old Rows 2")
+    assert c.post("/calculations", json={"building_id": bid, "indicator": "eui", "inputs": {"annual_kwh": 1000, "area_m2": 10}}, headers=O_).status_code == 200
+    assert c.post(f"/buildings/{bid}/waste", json=dict(date="2026-01-01", phase="operation", stream="mixed", destination="landfill", kg=5), headers=O_).status_code == 200
+    assert c.post(f"/buildings/{bid}/floors", json=dict(label="G", level=0, area=10), headers=O_).status_code == 200
+    m = c.post(f"/buildings/{bid}/meters", json={"name": "m", "kind": "electricity"}, headers=O_).json()["id"]
+    assert c.post(f"/meters/{m}/readings", json={"readings": [dict(period_start="2026-01-01", period_end="2026-01-31", value=10)]}, headers=O_).status_code == 200
+    inf = float("inf")
+    _db(c, "update buildings set lat = NULL, lon = NULL, built_up_area = NULL, floors = NULL where id = :b", b=bid)
+    _db(c, "update buildings set built_up_area = :v where id = :b", v=inf, b=other)
+    for sql in ("update calc_results set value = :v", "update waste_entries set kg = :v", "update building_floors set area = :v", "update meter_readings set value = :v",
+                "update assessments set claimed_points = :v, awarded_points = :v"): _db(c, sql, v=inf)
+    ids = {"bid": bid, "aid": aid, "eid": eid, "mid": m, "oid": 2, "vid": c.vid, "month": "2026-01"}
+    swept = 0
+    for r in c.app.routes:
+        if "GET" not in (getattr(r, "methods", None) or ()) or r.path.startswith(("/sso", "/bhuvan", "/admin/storage")): continue
+        url = _re.sub(r"\{(\w+)[^}]*\}", lambda mm: str(ids.get(mm.group(1), 1)), r.path)
+        for who in (O_, A_, AU_, ASR_):
+            got = c.get(url, headers=who); swept += 1          # an unhandled error raises here
+            assert got.status_code != 500, url
+    assert swept > 300
+    assert c.post(f"/buildings/{bid}/boundary", json={"ring": [[77, 12], [77.001, 12], [77.001, 12.001]]}, headers=O_).status_code == 200
+    assert c.post("/buildings", json=dict(name="Another", category="commercial", **LL(), built_up_area=5, floors=1), headers=O_).status_code == 200
+    assert c.post(f"/buildings/{bid}/floors", json=dict(label="1", level=1, area=10), headers=O_).status_code == 200
+
+
+def test_evidence_verification_needs_the_assigned_assessor(c, monkeypatch):
+    mkuser(c, "asr2@cb", role="assessor", org="Cert Body")
+    bid, aid, cr, eid = _under_review(c, "Verify")
+    put = lambda st, who: c.post(f"/evidence/{eid}/status", params={"status": st}, headers=who).status_code
+    assert put("Rejected", H("asr2@cb")) == 404                                  # not the assigned assessor: hidden, as for decisions
+    monkeypatch.setenv("REQUIRE_COI_DECLARATION", "1")
+    assert put("Accepted", ASR_) == 409                                          # no conflict-of-interest declaration yet
+    monkeypatch.setenv("REQUIRE_COI_DECLARATION", "0")
+    _decide_all(c, aid, cr, eid, ALL4)
+    assert c.post(f"/applications/{aid}/recommend", headers=ASR_).status_code == 200
+    assert put("Rejected", ASR_) == 409                                          # ready for approval
+    assert c.post(f"/applications/{aid}/approve", headers=AU_).status_code == 200
+    assert put("Rejected", ASR_) == 409                                          # certificate issued
+    assert c.get(f"/applications/{aid}/evidence", headers=O_).json()[0]["status"] == "Accepted"
+
+def test_campus_is_private_to_its_organisation(c):
+    bid = _building(c, "Campus One"); cid = c.post("/campuses", json={"name": "Secret Campus"}, headers=O_).json()["id"]
+    assert c.post(f"/buildings/{bid}/campus", params={"campus_id": cid}, headers=O_).status_code == 200
+    for role in ("owner", "consultant", "contractor", "facility_manager", "investor"):
+        mkuser(c, f"{role}@out", role=role, org="Outsiders"); assert c.get(f"/campuses/{cid}", headers=H(f"{role}@out")).status_code == 404, role
+    mkuser(c, "fm@abc", role="facility_manager", org="ABC Developers")
+    assert c.get(f"/campuses/{cid}", headers=H("fm@abc")).status_code == 200 and c.get(f"/campuses/{cid}", headers=AU_).status_code == 200
+
+def test_patch_cannot_empty_required_fields(c):
+    bid = _building(c, "Keep Fields")
+    for field in ("name", "category", "lat", "lon", "built_up_area", "floors"):
+        r = c.patch(f"/buildings/{bid}", json={field: None}, headers=O_); assert r.status_code == 422, field
+    assert c.patch(f"/buildings/{bid}", json={"plot_area": None, "city": None}, headers=O_).status_code == 200      # optional fields can still be cleared
+
+def test_reassessment_keeps_not_applicable_credits(c):
+    vid = _framework(c, "COND", [{"code": "IND-P", "category": "Site", "name": "Residential only prerequisite", "mandatory": True, "max_points": 0, "condition": {"categories": ["residential"]}}])
+    mkuser(c, "asr2@cb", role="assessor", org="Cert Body"); mkuser(c, "auth2@cb", role="authority", org="Cert Body")
+    bid, aid, cr, eid = _under_review(c, "Appeal NA", vid=vid)
+    _decide_all(c, aid, cr, eid, ALL4)
+    assert c.post(f"/applications/{aid}/recommend", headers=ASR_).status_code == 200
+    assert c.post(f"/applications/{aid}/reject", json={"reason": "not convinced"}, headers=AU_).status_code == 200
+    assert c.post(f"/applications/{aid}/appeal", json={"reason": "we disagree with this decision entirely"}, headers=O_).status_code == 200
+    x = c.get("/appeals", headers=AU_).json()[0]["id"]
+    assert c.post(f"/appeals/{x}/decide", json={"outcome": "reassess", "note": "reassess it please"}, headers=H("auth2@cb")).status_code == 200
+    got = {r["code"]: r["decision"] for r in c.get(f"/applications/{aid}", headers=AU_).json()["credits"]}
+    assert got["IND-P"] == "Not applicable" and got["EN-001"] == "Pending"
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr2@cb"}, headers=AU_).status_code == 200
+    _decide_all(c, aid, cr, eid, ALL4, who=H("asr2@cb"))
+    assert c.post(f"/applications/{aid}/recommend", headers=H("asr2@cb")).status_code == 200
+    r = c.post(f"/applications/{aid}/approve", headers=AU_); assert r.status_code == 200, r.text
+
+def test_no_decision_on_a_not_applicable_credit(c):
+    vid = _framework(c, "NAC", [{"code": "RES-1", "category": "Site", "name": "Residential bonus", "mandatory": False, "max_points": 30, "condition": {"categories": ["residential"]}}])
+    bid, aid, cr, eid = _under_review(c, "NA award", vid=vid)
+    for d in ("Accepted", "Rejected", "Ineligible"):
+        r = c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr["RES-1"]["id"], decision=d, awarded_points=30 if d == "Accepted" else 0, comment="x"), headers=ASR_)
+        assert r.status_code == 409, d
+    row = next(x for x in c.get(f"/applications/{aid}", headers=ASR_).json()["credits"] if x["code"] == "RES-1")
+    assert row["decision"] == "Not applicable" and not row["awarded"]
+
+def test_recommend_needs_decisions_on_prerequisites(c):
+    bid, aid, cr, eid = _under_review(c, "Prereq")
+    _decide_all(c, aid, cr, eid, ("EN-001", "WA-001"))
+    r = c.post(f"/applications/{aid}/recommend", headers=ASR_); assert r.status_code == 409 and "mandatory" in r.text
+    for k in ("SITE-P1", "EN-P1"): assert c.post(f"/applications/{aid}/decisions", json=dict(credit_id=cr[k]["id"], decision="Accepted"), headers=ASR_).status_code == 200
+    assert c.post(f"/applications/{aid}/recommend", headers=ASR_).status_code == 200
+
+def test_replaced_certificate_cannot_come_back(c):
+    import datetime as dt
+    vid = _framework(c, "VALID", validity_years=1)
+    bid, aid, cr, eid = _under_review(c, "Two Certs", vid=vid)
+    def issue(app_id, ev):
+        _decide_all(c, app_id, cr, ev, ALL4)
+        assert c.post(f"/applications/{app_id}/recommend", headers=ASR_).status_code == 200
+        r = c.post(f"/applications/{app_id}/approve", headers=AU_); assert r.status_code == 200, r.text
+        return r.json()["certificate"]
+    old = issue(aid, eid)
+    _db(c, "update certificates set valid_until = :d where number = :n", d=(dt.date.today() + dt.timedelta(days=30)).isoformat(), n=old)
+    a2 = c.post(f"/certificates/{old}/recertify", json={}, headers=O_).json()["application_id"]
+    assert c.post(f"/certificates/{old}/suspend", params={"reason": "under investigation"}, headers=AU_).status_code == 200
+    assert c.post(f"/applications/{a2}/submit", headers=O_).status_code == 200
+    assert c.post(f"/applications/{a2}/assign", params={"assessor_email": "asr@cb"}, headers=AU_).status_code == 200
+    new = issue(a2, c.get(f"/applications/{a2}/evidence", headers=O_).json()[0]["id"])
+    state = lambda: {x["number"]: x["status"] for x in c.get("/certificates", headers=AU_).json()}
+    assert c.post(f"/certificates/{old}/reinstate", params={"reason": "investigation closed"}, headers=AU_).status_code == 409
+    assert state() == {old: "Superseded", new: "Active"}
+    assert c.get(f"/certificates/{old}/history", headers=AU_).json()[-1]["to"] == "Superseded"
+    _db(c, "update certificates set status = 'Suspended' where number = :n", n=old)          # as an earlier version left it
+    r = c.post(f"/certificates/{old}/reinstate", params={"reason": "investigation closed"}, headers=AU_); assert r.status_code == 409 and new in r.text
+
+def test_contractor_cannot_replace_files_in_other_folders(c):
+    bid = _building(c, "Folders"); aid = c.post("/applications", json={"building_id": bid, "version_id": c.vid}, headers=O_).json()["id"]
+    mkuser(c, "builder@con", role="contractor", org="Builders"); con = H("builder@con")
+    assert c.post(f"/buildings/{bid}/team", json={"email": "builder@con", "access": "contribute"}, headers=O_).status_code == 200
+    ids = [_credits(c)["EN-001"]["id"]]
+    up = lambda who, tag, **kw: c.post(f"/applications/{aid}/evidence", json=dict(title="T", filename="a.pdf", content_base64=PDF(tag), credit_ids=ids, **kw), headers=who)
+    energy = up(O_, "f1", folder="Energy").json()["evidence_id"]; site = up(O_, "f2", folder="Site").json()["evidence_id"]
+    assert up(con, "f3", folder="Site", evidence_id=energy).status_code == 403
+    assert c.get(f"/applications/{aid}/evidence", headers=O_).json()[0]["versions"] == 1
+    assert up(con, "f4", folder="Site", evidence_id=site).status_code == 200
+
+def test_custom_role_denials_cover_every_route(c):
+    bid = _building(c, "Profiles"); org = next(o["id"] for o in c.get("/orgs", headers=A_).json() if o["name"] == "ABC Developers")
+    m = c.post(f"/buildings/{bid}/meters", json={"name": "m", "kind": "electricity"}, headers=O_).json()["id"]
+    uid = mkuser(c, "limited@abc", role="owner", org="ABC Developers"); who = H("limited@abc")
+    def deny(*caps):
+        rid = c.post("/admin/custom-roles", json={"name": "no " + " ".join(caps), "base_role": "owner", "denied": list(caps)}, headers=A_).json()["id"]
+        assert c.put(f"/users/{uid}", json={"custom_role_id": rid}, headers=A_).status_code == 200
+    def refused(method, url): r = c.request(method, url, headers=who, json={} if method != "GET" else None); return r.status_code == 403 and "role profile" in r.text
+    ids = {"bid": bid, "mid": m, "oid": org, "month": "2026-10"}
+    routes = [(meth, _re.sub(r"\{(\w+)[^}]*\}", lambda x: str(ids.get(x.group(1), 1)), r.path), r.path) for r in c.app.routes for meth in (getattr(r, "methods", None) or ()) if meth != "HEAD"]
+    deny("exports")
+    exports = [u for meth, u, p in routes if meth == "GET" and (p.endswith((".pdf", ".xlsx", ".csv", "/pdf", "/export")))]
+    assert {f"/orgs/{org}/export", f"/buildings/{bid}/waste.csv", f"/buildings/{bid}/ops-report.pdf", "/ops-reports/1.pdf"} <= set(exports)
+    for u in exports: assert refused("GET", u), u
+    deny("buildings", "data_feeds", "team")
+    not_covered = ("/assistant", "/net-zero")                                   # a question and an evaluation: neither edits the building or its feeds
+    under_building = [(meth, u) for meth, u, p in routes if meth != "GET" and p.startswith("/buildings/{bid}") and not p.endswith(not_covered)]
+    assert len(under_building) > 30
+    for meth, u in under_building: assert refused(meth, u), (meth, u)
+    deny("buildings")
+    for meth, u in (("POST", f"/buildings/{bid}/stage"), ("POST", f"/buildings/{bid}/floors"), ("POST", f"/buildings/{bid}/boundary"), ("PUT", "/milestones/1")): assert refused(meth, u), u
+    assert not refused("POST", f"/buildings/{bid}/meters")
+    deny("data_feeds")
+    for meth, u in (("PUT", f"/buildings/{bid}/water/2026-10"), ("POST", f"/buildings/{bid}/waste"), ("POST", f"/buildings/{bid}/ingest-keys"), ("POST", f"/buildings/{bid}/sensors"),
+                    ("POST", f"/buildings/{bid}/tariffs"), ("POST", "/sensors/1/samples"), ("POST", "/waste/1/void")): assert refused(meth, u), u
+    assert not refused("POST", f"/buildings/{bid}/floors")
+    deny("read_only")
+    assert not refused("POST", "/token/refresh")                               # staying signed in is not a change to any record
+
+def test_assessor_conflict_includes_owner_and_team_organisations(c):
+    mkuser(c, "cons@firm", role="consultant", org="Consulting Firm"); mkuser(c, "tm@studio", role="consultant", org="Studio")
+    mkuser(c, "asr@abc", role="assessor", org="ABC Developers"); mkuser(c, "asr@studio", role="assessor", org="Studio"); mkuser(c, "rev@abc", role="reviewer", org="ABC Developers")
+    bid = _building(c, "Interests")
+    for e in ("cons@firm", "tm@studio"): assert c.post(f"/buildings/{bid}/team", json={"email": e, "access": "contribute"}, headers=O_).status_code == 200
+    h = H("cons@firm"); aid = c.post("/applications", json={"building_id": bid, "version_id": c.vid}, headers=h).json()["id"]
+    ev = c.post(f"/applications/{aid}/evidence", json=dict(title="P", filename="a.pdf", content_base64=PDF("coi"), credit_ids=[x["id"] for x in _credits(c).values()]), headers=h)
+    assert ev.status_code == 200 and c.post(f"/applications/{aid}/submit", headers=h).status_code == 200
+    for who in ("asr@abc", "asr@studio"):
+        r = c.post(f"/applications/{aid}/assign", params={"assessor_email": who}, headers=AU_); assert r.status_code == 409 and "conflict" in r.text, who
+    assert c.post(f"/applications/{aid}/assign-reviewer", params={"reviewer_email": "rev@abc"}, headers=AU_).status_code == 409
+    assert c.post(f"/applications/{aid}/assign", params={"assessor_email": "asr@cb"}, headers=AU_).status_code == 200
+
+def test_repeated_timestamps_in_one_batch(c):
+    bid = _building(c, "Dup Samples")
+    sid = c.post(f"/buildings/{bid}/sensors", json={"name": "s", "kind": "co2"}, headers=O_).json()["id"]
+    two = [{"ts": "2026-01-01T10:00:00Z", "value": 500}, {"ts": "2026-01-01T15:30:00+05:30", "value": 700}]      # one instant, written two ways
+    assert c.post(f"/sensors/{sid}/samples", json={"samples": two}, headers=O_).status_code == 200
+    assert [x["value"] for x in c.get(f"/sensors/{sid}/samples", headers=O_).json()] == [700]
+    csv_ = "ts,value\n2026-01-02T10:00:00Z,500\n2026-01-02T10:00:00Z,600\n"
+    assert c.post(f"/sensors/{sid}/samples/csv", json={"csv": csv_}, headers=O_).status_code == 200
+    key = c.post(f"/buildings/{bid}/ingest-keys", json={"name": "k"}, headers=O_).json()["key"]
+    r = c.post("/ingest/ieq", json={"samples": [{"sensor": "s", "ts": "2026-01-03T10:00:00Z", "value": v} for v in (500, 800)]}, headers={"X-Ingest-Key": key})
+    assert r.status_code == 200, r.text
+    assert [x["value"] for x in c.get(f"/sensors/{sid}/samples", headers=O_).json()] == [800, 600, 700]
+
+def test_submit_only_from_draft(c):
+    bid, aid, cr, eid = _under_review(c, "Submit Once")
+    oid = c.post(f"/applications/{aid}/observations", json={"issue": "figures do not match"}, headers=ASR_).json()["id"]
+    r = c.post(f"/applications/{aid}/submit", headers=O_); assert r.status_code == 409 and "resubmit" in r.text
+    assert c.get(f"/applications/{aid}", headers=O_).json()["status"] == "Clarification requested"
+    assert c.post(f"/applications/{aid}/resubmit", headers=O_).status_code == 409                       # observation still open
+    assert c.post(f"/observations/{oid}/respond", params={"response": "corrected"}, headers=O_).status_code == 200
+    assert c.post(f"/applications/{aid}/resubmit", headers=O_).json()["status"] == "Under review"
+
+def test_made_up_tokens_share_the_address_rate_limit(c, monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "3")
+    got = [c.get("/healthz", headers={"Authorization": f"Bearer junk-{i}"}).status_code for i in range(8)]
+    assert got == [200] * 3 + [429] * 5
+    assert c.get("/healthz").status_code == 429                                                            # the same bucket as no token at all
+
+def test_next_step_for_a_revoked_certificate(c):
+    bid, aid, cr, eid = _under_review(c, "Revoked")
+    _decide_all(c, aid, cr, eid, ALL4); c.post(f"/applications/{aid}/recommend", headers=ASR_)
+    num = c.post(f"/applications/{aid}/approve", headers=AU_).json()["certificate"]
+    assert c.post(f"/buildings/{bid}/boundary", json={"ring": [[77, 12], [77.001, 12], [77.001, 12.001]]}, headers=O_).status_code == 200
+    assert c.post(f"/buildings/{bid}/climate", json=dict(hazard="flood", level="low", evidence_type="observed", source="survey", source_date="2026-01-01"), headers=O_).status_code == 200
+    for ind, inputs in (("eui", {"annual_kwh": 1000, "area_m2": 10}), ("water_intensity", {"annual_litres": 1000, "area_m2": 10})):
+        assert c.post("/calculations", json={"building_id": bid, "indicator": ind, "inputs": inputs}, headers=O_).status_code == 200
+    assert c.post("/carbon/embodied", json={"building_id": bid, "materials": [{"name": "x", "quantity": 1, "factor_kg_per_unit": 1}]}, headers=O_).status_code == 200
+    row = lambda: next(r for r in c.get("/dashboard/environment", headers=O_).json()["rows"] if r["id"] == bid)
+    assert row()["next_step"] is None
+    _db(c, "update certificates set valid_until = '2000-01-01' where number = :n", n=num); assert row()["next_step"] == "certification"       # expired
+    _db(c, "update certificates set valid_until = NULL where number = :n", n=num)
+    assert c.post(f"/certificates/{num}/revoke", params={"reason": "false evidence"}, headers=AU_).status_code == 200
+    assert row()["next_step"] == "certification"
+
+def test_site_boundary_vertex_limit(c):
+    import math
+    bid = _building(c, "Round")
+    circle = lambda n: [[77 + 0.01 * math.cos(2 * math.pi * i / n), 12 + 0.01 * math.sin(2 * math.pi * i / n)] for i in range(n)]
+    r = c.post(f"/buildings/{bid}/boundary", json={"ring": circle(2500)}, headers=O_); assert r.status_code == 422 and "2000" in r.text
+    assert c.post(f"/buildings/{bid}/boundary", json={"ring": circle(500)}, headers=O_).status_code == 200
+
+def test_site_centroid_is_the_centre_of_the_area():
+    ring = [[72.0, 19.0], [72.01, 19.0], [72.01, 19.01], [72.0, 19.01]] + [[72.0, 19.009 - i * 0.001] for i in range(9)]      # many corners on one side
+    lat, lon = GE.centroid(GE.parse_ring(ring))
+    assert lat == pytest.approx(19.005, abs=1e-7) and lon == pytest.approx(72.005, abs=1e-7)
+
+def test_withdrawing_an_appealed_application_closes_the_appeal(c):
+    bid, aid, cr, eid = _under_review(c, "Give Up")
+    _decide_all(c, aid, cr, eid, ALL4); c.post(f"/applications/{aid}/recommend", headers=ASR_)
+    c.post(f"/applications/{aid}/reject", json={"reason": "not convinced"}, headers=AU_)
+    assert c.post(f"/applications/{aid}/appeal", json={"reason": "we disagree with this decision entirely"}, headers=O_).status_code == 200
+    assert c.post(f"/applications/{aid}/withdraw", json={"reason": "not pursuing it"}, headers=O_).status_code == 200
+    assert c.get("/appeals", headers=AU_).json() == []
+    assert c.get(f"/applications/{aid}/appeals", headers=O_).json()[0]["status"] == "Withdrawn"
+
+def test_evidence_checks_leave_out_not_applicable_credits(c):
+    vid = _framework(c, "NAE", [{"code": "IND-P", "category": "Site", "name": "Residential only prerequisite", "mandatory": True, "max_points": 0, "condition": {"categories": ["residential"]}}])
+    bid = _building(c, "No Evidence"); aid = c.post("/applications", json={"building_id": bid, "version_id": vid}, headers=O_).json()["id"]
+    missing = c.get(f"/applications/{aid}/evidence-checks", headers=O_).json()["credits_claimed_without_evidence"]
+    assert "SITE-P1" in missing and "IND-P" not in missing
+
+def test_framework_credit_missing_fields_is_rejected(c):
+    good = {"code": "X-1", "category": "Site", "name": "n", "mandatory": False, "max_points": 5}
+    send = lambda credit, v: c.post("/frameworks", json={**FW, "code": "BADF", "version": v, "credits": [credit]}, headers=A_)
+    for k in good:
+        r = send({x: y for x, y in good.items() if x != k}, "m" + k); assert r.status_code == 422 and k in r.text, k
+    for k, v in (("max_points", "five"), ("max_points", -1), ("code", 7), ("mandatory", "yes")):
+        assert send({**good, k: v}, f"t{k}{v}").status_code == 422, (k, v)
+    assert send(good, "ok").status_code == 200
+
+def test_reviewer_lists_only_assigned_applications(c):
+    mkuser(c, "rev@cb", role="reviewer", org="Cert Body"); mkuser(c, "rev2@cb", role="reviewer", org="Cert Body")
+    bid, aid, cr, eid = _under_review(c, "Reviewed")
+    ids = lambda who: [x["id"] for x in c.get("/applications", headers=H(who)).json()]
+    assert ids("rev@cb") == [] == ids("rev2@cb")
+    assert c.post(f"/applications/{aid}/assign-reviewer", params={"reviewer_email": "rev@cb"}, headers=AU_).status_code == 200
+    assert ids("rev@cb") == [aid] and ids("rev2@cb") == []

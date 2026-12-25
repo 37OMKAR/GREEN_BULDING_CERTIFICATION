@@ -4,9 +4,10 @@ Heating/cooling degree days are summed per month; monthly consumption is regress
 what a typical year would have used, so a hot summer does not look like an efficiency failure. Network access is isolated in `http_get` for tests."""
 from __future__ import annotations
 import datetime as dt, os, httpx
+from .config import env
 
-BASE = os.environ.get("WEATHER_BASE", "https://archive-api.open-meteo.com/v1/archive")
-HDD_BASE, CDD_BASE = float(os.environ.get("HDD_BASE_C", "18")), float(os.environ.get("CDD_BASE_C", "24"))
+BASE = env("WEATHER_BASE", "https://archive-api.open-meteo.com/v1/archive")
+HDD_BASE, CDD_BASE = float(env("HDD_BASE_C", "18")), float(env("CDD_BASE_C", "24"))
 
 
 class WeatherError(Exception): pass

@@ -29,7 +29,8 @@ def build(s, org_id=None, today=None, extra_building_ids=None):
     for c in certs: cert_by_app.setdefault(c.application_id, []).append(c)
     calc = {}
     if ids:
-        for r in s.query(CalcResult).filter(CalcResult.building_id.in_(ids)).order_by(CalcResult.id): calc[(r.building_id, r.indicator)] = r   # latest wins
+        for r in s.query(CalcResult).filter(CalcResult.building_id.in_(ids)).order_by(CalcResult.id): 
+            if r.value is not None: calc[(r.building_id, r.indicator)] = r   # latest wins
     open_obs = {}
     if app_ids:
         for o in s.query(Observation).filter(Observation.application_id.in_(app_ids), Observation.status.in_(["Open", "Reopened", "Responded"])): open_obs[o.application_id] = open_obs.get(o.application_id, 0) + 1

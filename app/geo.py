@@ -2,6 +2,7 @@
 import math
 R = 6371008.8
 class GeoError(ValueError): pass
+MAX_SITE_POINTS = 2000      # the crossing-edge check grows with the square of this
 
 def parse_ring(coords):
     """coords: [[lon, lat], ...] closed or open. Returns closed ring."""
@@ -10,6 +11,7 @@ def parse_ring(coords):
         if not isinstance(p, (list, tuple)) or len(p) != 2 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v for v in p): raise GeoError(f"invalid coordinate {p} (expected [lon, lat] numbers)")
         if not (-180 <= p[0] <= 180) or not (-90 <= p[1] <= 90): raise GeoError(f"invalid coordinate {p} (expected [lon, lat])")
     ring = [list(map(float, p)) for p in coords]
+    if max(p[0] for p in ring) - min(p[0] for p in ring) > 180: raise GeoError("a polygon that crosses the 180 degree line is not supported")
     if ring[0] != ring[-1]: ring.append(ring[0])
     if len(ring) < 4: raise GeoError("polygon needs at least 3 distinct points")
     return ring
@@ -21,8 +23,14 @@ def area_m2(ring):
     return abs(a)
 
 def centroid(ring):
-    pts = ring[:-1]
-    return sum(p[1] for p in pts) / len(pts), sum(p[0] for p in pts) / len(pts)  # lat, lon
+    """Centre of the enclosed area (not the average of the corners, which leans towards whichever side has more of them)."""
+    ox, oy = ring[0]; a = cx = cy = 0.0
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]):
+        x1, y1, x2, y2 = x1 - ox, y1 - oy, x2 - ox, y2 - oy      # work near zero so that small sites keep their precision
+        cross = x1 * y2 - x2 * y1; a += cross; cx += (x1 + x2) * cross; cy += (y1 + y2) * cross
+    if abs(a) < 1e-14:                                            # no area to weigh: fall back to the average corner
+        pts = ring[:-1]; return sum(p[1] for p in pts) / len(pts), sum(p[0] for p in pts) / len(pts)
+    return oy + cy / (3 * a), ox + cx / (3 * a)                   # lat, lon
 
 def point_in_ring(lon, lat, ring):
     inside = False
@@ -74,7 +82,7 @@ def screen_site(site_ring, lon, lat, features, levels, grid=24):
     def at(x, y):
         hits = [f["level"] for f in features if point_in_ring(x, y, f["ring"])]
         return max(hits, key=rank.get) if hits else None
-    res = {"point_level": at(lon, lat), "share_by_level": None, "covered_share": None, "highest_level": None, "method": "point-in-polygon at the registered coordinates"}
+    res = {"point_level": at(lon, lat) if lon is not None and lat is not None else None, "share_by_level": None, "covered_share": None, "highest_level": None, "method": "point-in-polygon at the registered coordinates"}
     hits = []
     if site_ring:
         x0, y0, x1, y1 = bbox(site_ring); n = 0; cnt = {}

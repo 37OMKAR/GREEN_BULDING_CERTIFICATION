@@ -1,6 +1,7 @@
 """Framework import from CSV, Excel or JSON. Parsing only: nothing in an uploaded file is ever evaluated; the result is a plain framework
 document that goes through the same checks as one typed into the editor. Returns (framework dict | None, report)."""
 import base64, csv, io, json
+from . import finite
 
 COLS = ["code", "category", "name", "mandatory", "max_points", "objective", "evidence_requirements", "accepted_evidence", "references", "effective_date", "depends_on", "condition", "paths"]
 LISTCOLS = ("evidence_requirements", "accepted_evidence", "references", "depends_on")
@@ -28,7 +29,7 @@ def parse(fmt, content, header):
     err = lambda row, m, code=None: rep["errors"].append({"row": row, "credit": code, "message": m})
     warn = lambda row, m, code=None: rep["warnings"].append({"row": row, "credit": code, "message": m})
     if fmt == "json":
-        try: doc = json.loads(content) if isinstance(content, str) else content
+        try: doc = finite.loads(content) if isinstance(content, str) else content
         except ValueError as e: err(None, f"not valid JSON: {e}"); return None, rep
         if not isinstance(doc, dict) or not isinstance(doc.get("credits"), list): err(None, "the JSON document needs a credits list"); return None, rep
         fw = {k: v for k, v in doc.items() if not k.startswith("_")}; rep["rows"] = len(fw["credits"])
@@ -53,6 +54,7 @@ def parse(fmt, content, header):
         if m not in TRUE | FALSE: err(n, f"mandatory must be yes/no, got '{m}'", code); continue
         try: pts = float(r.get("max_points") if r.get("max_points") not in (None, "") else 0)
         except (TypeError, ValueError): err(n, f"max_points is not a number: '{r.get('max_points')}'", code); continue
+        if not finite.ok(pts): err(n, f"max_points is not a finite number: '{r.get('max_points')}'", code); continue
         c = {"code": code, "category": str(r.get("category") or "").strip(), "name": str(r.get("name") or "").strip(), "mandatory": m in TRUE, "max_points": pts}
         if not c["category"]: err(n, "category is empty", code)
         if not c["name"]: err(n, "name is empty", code)
@@ -65,7 +67,7 @@ def parse(fmt, content, header):
         for k in ("condition", "paths"):
             v = str(r.get(k) or "").strip()
             if v:
-                try: c[k] = json.loads(v)
+                try: c[k] = finite.loads(v)
                 except ValueError: err(n, f"{k} is not valid JSON", code)
         if meta: c["meta"] = meta
         else: warn(n, "no credit metadata (objective / evidence requirements) supplied", code)

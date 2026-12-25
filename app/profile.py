@@ -1,5 +1,6 @@
 """Building profile validation and completeness (pure functions)."""
 import datetime as dt, re
+from . import finite
 
 CLIMATE_ZONES = ("Composite", "Hot and Dry", "Warm and Humid", "Moderate", "Cold")   # climate classes used in Indian building codes
 OWNERSHIP = ("private", "government", "public_private", "cooperative", "trust", "other")
@@ -13,13 +14,18 @@ EDITABLE = set(PROFILE_FIELDS) | {"use_type", "district", "country", "elevation_
 
 class ProfileError(ValueError): pass
 
+REQUIRED = ("name", "category", "lat", "lon", "built_up_area", "floors")   # set at registration; maps, scoring and reports rely on them
+
 def validate(d, current=None):
     """Validate a dict of fields (partial allowed). `current` supplies existing values for cross-field checks."""
     cur = dict(current or {}); cur.update(d)
+    for k in REQUIRED:
+        if k in d and d[k] is None: raise ProfileError(f"{k} cannot be empty")
     def num(k, lo=None, hi=None, strict=False):
         v = d.get(k)
         if v is None: return
         if isinstance(v, bool) or not isinstance(v, (int, float)): raise ProfileError(f"{k} must be a number")
+        if not finite.ok(v): raise ProfileError(f"{k} must be a finite number")
         if lo is not None and (v <= lo if strict else v < lo): raise ProfileError(f"{k} must be {'>' if strict else '>='} {lo}")
         if hi is not None and v > hi: raise ProfileError(f"{k} must be <= {hi}")
     num("lat", -90, 90); num("lon", -180, 180); num("built_up_area", 0, strict=True); num("plot_area", 0, strict=True)

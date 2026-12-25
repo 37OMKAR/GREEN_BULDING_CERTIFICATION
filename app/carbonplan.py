@@ -40,7 +40,7 @@ def actuals(rows):
     out = {}
     for r in sorted(rows, key=lambda r: r.id):
         y = year_of(r.period)
-        if y: out[y] = r.value
+        if y and r.value is not None: out[y] = r.value
     return out
 
 

@@ -6,11 +6,12 @@ climate profile. Network access is isolated in `http_get` so tests can substitut
 formats; they have NOT been verified against the live services from this build environment (outbound access to them is not available here)."""
 from __future__ import annotations
 import datetime as dt, hashlib, json, os, httpx
+from .config import env
 
 PROVIDERS = {
-    "open_meteo": {"name": "Open-Meteo historical weather API", "url": os.environ.get("OPEN_METEO_BASE", "https://archive-api.open-meteo.com/v1/archive"), "licence": "CC BY 4.0 (check current terms at https://open-meteo.com/en/terms)",
+    "open_meteo": {"name": "Open-Meteo historical weather API", "url": env("OPEN_METEO_BASE", "https://archive-api.open-meteo.com/v1/archive"), "licence": "CC BY 4.0 (check current terms at https://open-meteo.com/en/terms)",
                    "source_page": "https://open-meteo.com/en/docs/historical-weather-api"},
-    "nasa_power": {"name": "NASA POWER monthly point API", "url": os.environ.get("NASA_POWER_BASE", "https://power.larc.nasa.gov/api/temporal/monthly/point"), "licence": "NASA open data (check current terms at https://power.larc.nasa.gov/docs/)",
+    "nasa_power": {"name": "NASA POWER monthly point API", "url": env("NASA_POWER_BASE", "https://power.larc.nasa.gov/api/temporal/monthly/point"), "licence": "NASA open data (check current terms at https://power.larc.nasa.gov/docs/)",
                    "source_page": "https://power.larc.nasa.gov/docs/services/api/"},
 }
 MIN_YEARS, MAX_YEARS = 5, 30

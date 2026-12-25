@@ -1,8 +1,14 @@
 import hashlib, json, logging, pathlib
+from typing import Annotated
+from pydantic import StringConstraints
 from fastapi.responses import HTMLResponse, Response
-from fastapi import FastAPI, Depends, Header, HTTPException, Request
+from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request
 import datetime as dt
-from pydantic import BaseModel
+from sqlalchemy.exc import StatementError
+from fastapi.responses import JSONResponse
+from .config import env
+from .finite import StrictModel as BaseModel, StrictRoute, SafeJSONResponse, NonFinite, bad_number
+from . import finite
 from .models import *
 from .scoring import score
 from .security import *
@@ -17,7 +23,7 @@ def production_checks():
     if not os.environ.get("PUBLIC_BASE_URL", "").startswith("https://"): bad.append("PUBLIC_BASE_URL must be an https:// address")
     if os.environ.get("DATABASE_URL", "").startswith("sqlite") or not os.environ.get("DATABASE_URL"): bad.append("DATABASE_URL must point to PostgreSQL (restricted role, so row-level security applies)")
     if os.environ.get("SCAN_REQUIRED") == "1" and not (os.environ.get("CLAMD_HOST") or os.environ.get("CLAMD_SOCKET")): bad.append("SCAN_REQUIRED=1 but ClamAV is not configured (CLAMD_HOST or CLAMD_SOCKET)")
-    if os.environ.get("STORAGE_BACKEND", "local").lower() == "s3" and not os.environ.get("S3_BUCKET"): bad.append("STORAGE_BACKEND=s3 needs S3_BUCKET")
+    if env("STORAGE_BACKEND", "local").lower() == "s3" and not os.environ.get("S3_BUCKET"): bad.append("STORAGE_BACKEND=s3 needs S3_BUCKET")
     if os.environ.get("SIGNING_REQUIRED") == "1":
         from . import pki
         st = pki.status()
@@ -33,22 +39,35 @@ def mfa_roles():
 
 def create_app(db_url=None):
     production_checks()
-    app = FastAPI(title="Green Building Certification Platform", docs_url=None if os.environ.get("APP_ENV") == "production" else "/docs", redoc_url=None, openapi_url=None if os.environ.get("APP_ENV") == "production" else "/openapi.json")
+    app = FastAPI(title="Green Building Certification Platform", docs_url=None if os.environ.get("APP_ENV") == "production" else "/docs", redoc_url=None, openapi_url=None if os.environ.get("APP_ENV") == "production" else "/openapi.json", default_response_class=SafeJSONResponse)
+    app.router.route_class = StrictRoute      # must be set before any route is declared: request JSON with NaN, Infinity or 1e400 is refused
+    @app.exception_handler(StatementError)
+    def non_finite_write(request: Request, exc: StatementError):
+        if isinstance(exc.orig, NonFinite): return JSONResponse({"detail": "a number in this request, or a result calculated from it, is not finite"}, status_code=422)
+        raise exc
+    def finite_result(r):
+        """A calculation that overflows (for example a huge figure divided by a tiny one) is refused, not stored or returned."""
+        if bad_number(r): raise HTTPException(422, "these inputs give a result that is not a finite number; check the figures and their units")
+        return r
     S = make_session(db_url); app.state.session_factory = S
 
+    def tile_origin():
+        """The map tile server, so the content security policy lets its images load. Only a plain http(s) host is accepted."""
+        m = re.match(r"(https?://[A-Za-z0-9.-]+(?::\d+)?)/", os.environ.get("MAP_TILE_URL", ""))
+        return " " + m.group(1) if m else ""
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         r = await call_next(request)
         r.headers.setdefault("X-Content-Type-Options", "nosniff"); r.headers.setdefault("X-Frame-Options", "DENY"); r.headers.setdefault("Referrer-Policy", "same-origin")
-        r.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"); r.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        r.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(self), payment=()"); r.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
         if not request.url.path.startswith("/docs"):
             # No inline script is allowed anywhere: page code is served from /static, and event handlers are data-attributes parsed by that code. Inline style *attributes* stay allowed
             # (they cannot run code); web fonts come from Google Fonts.
-            r.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+            r.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:" + tile_origin() + "; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
         if (r.headers.get("content-type") or "").startswith("application/json"): r.headers.setdefault("Cache-Control", "no-store")
         if os.environ.get("APP_ENV") == "production" or os.environ.get("PUBLIC_BASE_URL", "").startswith("https://"): r.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         return r
-    MAX_BODY = int(os.environ.get("MAX_BODY_BYTES", str(20 * 1024 * 1024)))
+    MAX_BODY = int(env("MAX_BODY_BYTES", str(20 * 1024 * 1024)))
     @app.middleware("http")
     async def body_limit(request: Request, call_next):
         """Refuse oversize bodies early. Uploads are base64 inside JSON, so this sits above MAX_UPLOAD_BYTES; a request without Content-Length is not measured here (the reverse proxy must cap it too)."""
@@ -68,9 +87,12 @@ def create_app(db_url=None):
     hits = collections.defaultdict(collections.deque)
     @app.middleware("http")
     async def rate_limit(request: Request, call_next):
-        lim = int(os.environ.get("RATE_LIMIT_PER_MIN", "600" if os.environ.get("APP_ENV") == "production" else "0"))
+        lim = int(env("RATE_LIMIT_PER_MIN", "600" if os.environ.get("APP_ENV") == "production" else "0"))
         if lim:
-            key = request.headers.get("authorization", "")[-24:] or client_ip(request); q = hits[key]; t0 = _time.time()
+            # a bearer token is its own bucket only when it verifies: made-up tokens share the caller's address bucket
+            auth = request.headers.get("authorization", "")
+            key = auth[-24:] if auth.startswith("Bearer ") and read_claims(auth[7:]) else "ip:" + client_ip(request)
+            q = hits[key]; t0 = _time.time()
             while q and q[0] < t0 - 60: q.popleft()
             if len(q) >= lim: return Response("rate limit exceeded", status_code=429, headers={"Retry-After": "60"})
             q.append(t0)
@@ -83,7 +105,7 @@ def create_app(db_url=None):
         try: yield s
         finally: s.close()
 
-    TOKEN_TTL = int(os.environ.get("TOKEN_TTL_SECONDS", "3600")); SESSION_MAX = int(os.environ.get("SESSION_MAX_SECONDS", str(12 * 3600)))
+    TOKEN_TTL = int(env("TOKEN_TTL_SECONDS", "3600")); SESSION_MAX = int(env("SESSION_MAX_SECONDS", str(12 * 3600)))
     def utc(d): return d if d is None or d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
     def client_ip(req):
         if os.environ.get("TRUST_PROXY") == "1" and req.headers.get("x-forwarded-for"): return req.headers["x-forwarded-for"].split(",")[0].strip()
@@ -121,13 +143,18 @@ def create_app(db_url=None):
         "read_only": ("Any change at all", None, None),
         "submit": ("Submit, resubmit or withdraw applications", ("POST",), r"^/applications/\d+/(submit|withdraw|resubmit)$"),
         "claims": ("Claim or change credits", ("POST", "PUT", "DELETE", "PATCH"), r"^/applications/\d+/claims"),
-        "evidence": ("Upload or remove evidence", ("POST", "PUT", "DELETE", "PATCH"), r"^/(applications/\d+/evidence|evidence/)"),
-        "buildings": ("Register or edit buildings", ("POST", "PUT", "PATCH", "DELETE"), r"^/(buildings$|buildings/\d+$|buildings/import|campuses)"),
+        "evidence": ("Upload or remove evidence", ("POST", "PUT", "DELETE", "PATCH"), r"^/(applications/\d+/evidence|evidence/|extractions/)"),
+        "buildings": ("Register or edit buildings", ("POST", "PUT", "PATCH", "DELETE"),
+                      r"^/(buildings(/import)?$|buildings/\d+$|campuses|(milestones|inspection-schedule|adaptation-actions|carbon-scenarios|surveys)/"
+                      r"|buildings/\d+/(stage|floors|bim|campus|transfer|boundary|climate|climate-data|land-cover|milestones|checklist|inspection-schedule|materials|materials-summary"
+                      r"|risk-inputs|adaptation-actions|carbon-target|carbon-scenarios|tenant-portal|surveys)(/|$))"),
         "team": ("Manage project teams", ("POST", "PUT", "DELETE"), r"^/buildings/\d+/team"),
-        "data_feeds": ("Meters, readings, bills and feeds", ("POST", "PUT", "DELETE", "PATCH"), r"^/(buildings/\d+/(meters|readings|utility|bills|feeds)|meters|readings|utility)"),
+        "data_feeds": ("Meters, readings, bills and feeds", ("POST", "PUT", "DELETE", "PATCH"),
+                       r"^/(buildings/\d+/(meters|readings|utility|bills|feeds|consumption|ingest-keys|alert-rules|sensors|bms-points|ieq|ieq-limits|tariffs|water|water-balance|waste|waste-summary|baselines)(/|$)"
+                       r"|(meters|readings|utility|ingest-keys|alert-rules|alerts|sensors|bms-points|tariffs|waste)(/|$))"),
         "finance": ("Invoices, listings and enquiries", ("POST", "PUT", "DELETE"), r"^/(invoices|listings)"),
         "appeals": ("File appeals", ("POST",), r"^/applications/\d+/appeal"),
-        "exports": ("Download exports", ("GET",), r"^/(me/export|admin/export|buildings/\d+/export|reports/.*\.(pdf|xlsx|csv)$)"),
+        "exports": ("Download exports", ("GET",), r"(\.(pdf|xlsx|csv|zip)$|/pdf$|/export$)"),      # by the shape of the path, so a new export route is covered too
     }
     def enforce_custom_role(s, u, request):
         import re as _re
@@ -137,7 +164,7 @@ def create_app(db_url=None):
         for cap in r:
             label, methods, pat = CAPABILITIES.get(cap, (None, None, None))
             if not label: continue
-            if cap == "read_only": hit = method not in ("GET", "HEAD", "OPTIONS") and not path.startswith(("/logout", "/me/", "/mfa", "/password", "/notifications"))
+            if cap == "read_only": hit = method not in ("GET", "HEAD", "OPTIONS") and not path.startswith(("/logout", "/me/", "/mfa", "/password", "/notifications", "/sessions/", "/token/refresh"))
             else: hit = method in methods and bool(_re.search(pat, path))
             if hit: raise HTTPException(403, f"your role profile does not allow: {label}")
     def user(request: Request, authorization: str | None = Header(None), x_user: str | None = Header(None), s=Depends(db)):
@@ -166,19 +193,22 @@ def create_app(db_url=None):
         if not m: raise HTTPException(404, "not found")
         if getattr(u, "_write", False) and m.access == "view": raise HTTPException(403, "you have view-only access to this project")
 
-    class OrgIn(BaseModel): name: str; type: str = "developer"; admin_password: str | None = None
-    class UserIn(BaseModel): email: str; role: str; org_id: int; password: str | None = None
+    Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    Email = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^@\s]+@[^@\s]+$", max_length=200)]
+    class OrgIn(BaseModel): name: Name; type: str = "developer"; admin_password: str | None = None
+    class UserIn(BaseModel): email: Email; role: str; org_id: int; password: str | None = None
     class LoginIn(BaseModel): email: str; password: str
     @app.post("/bootstrap")  # prototype: create first admin
     def bootstrap(o: OrgIn, request: Request, s=Depends(db)):
-        want = os.environ.get("BOOTSTRAP_TOKEN")      # optional: when set, first-run set-up needs this value in X-Bootstrap-Token
-        if want and not hmac.compare_digest(request.headers.get("x-bootstrap-token", ""), want): raise HTTPException(403, "bootstrap token required")
+        want = env("BOOTSTRAP_TOKEN")      # when set, first-run set-up needs this value in X-Bootstrap-Token; production refuses to run it without one
+        if want and not hmac.compare_digest(request.headers.get("x-bootstrap-token", "").encode(), want.encode()): raise HTTPException(403, "bootstrap token required")
         set_ctx(s, "system")
         if s.query(User).count(): raise HTTPException(409, "already bootstrapped")
+        if not want and os.environ.get("APP_ENV") == "production": raise HTTPException(403, "set BOOTSTRAP_TOKEN on the server, restart, and send it in the X-Bootstrap-Token header")
         org = Org(name=o.name, type=o.type); s.add(org); s.flush()
         s.add(User(email="admin@platform", role="admin", org_id=org.id, password_hash=hash_pw(o.admin_password) if o.admin_password else None)); s.commit(); return {"org_id": org.id}
     # ---- sign-in: rate limiting, MFA, server-side sessions ----
-    LOCK_N = int(os.environ.get("LOGIN_MAX_FAILURES", "5")); LOCK_MIN = int(os.environ.get("LOGIN_LOCK_MINUTES", "15"))
+    LOCK_N = int(env("LOGIN_MAX_FAILURES", "5")); LOCK_MIN = int(env("LOGIN_LOCK_MINUTES", "15"))
     def throttle(s, email, ip):
         """DB-backed so it holds across workers. Raises 429 when this email+IP, this IP or this email failed too often recently."""
         since = now() - dt.timedelta(minutes=LOCK_MIN); email = (email or "").lower()
@@ -256,7 +286,7 @@ def create_app(db_url=None):
     class PwIn(BaseModel): current: str; new: str
     @app.post("/password")
     def change_pw(i: PwIn, u=Depends(user), s=Depends(db)):
-        minlen = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
+        minlen = int(env("MIN_PASSWORD_LENGTH", "10"))
         if not check_pw(i.current, u.password_hash): raise HTTPException(403, "current password is wrong")
         if len(i.new) < minlen: raise HTTPException(422, f"password must be at least {minlen} characters")
         if i.new == i.current: raise HTTPException(422, "new password must differ")
@@ -370,7 +400,7 @@ def create_app(db_url=None):
             if not s.get(Org, e.org_id): raise HTTPException(422, "unknown organisation")
             x.org_id = e.org_id; ch["org_id"] = e.org_id
         if e.password:
-            if len(e.password) < int(os.environ.get("MIN_PASSWORD_LENGTH", "10")): raise HTTPException(422, "password too short")
+            if len(e.password) < int(env("MIN_PASSWORD_LENGTH", "10")): raise HTTPException(422, "password too short")
             x.password_hash = hash_pw(e.password); x.password_changed_at = now(); ch["password"] = "reset"
         if ch: s.query(AuthSession).filter_by(user_id=x.id, revoked=False).update({"revoked": True})   # privileges changed: sign in again
         log(s, u.email, "user.edit", f"user:{x.id}", ch); s.commit(); return {"ok": True}
@@ -467,7 +497,13 @@ def create_app(db_url=None):
         v = FrameworkVersion(framework_id=fw.id, version=f.version, building_types=f.building_types, levels=f.levels, validity_years=f.validity_years, requires_technical_review=f.requires_technical_review,
                              lifecycle=f.lifecycle, provenance=f.provenance, validation=f.validation, rules=f.rules)
         s.add(v); s.flush()
-        for c in f.credits:
+        for n, c in enumerate(f.credits, start=1):
+            who = c.get("code") or f"number {n}"
+            missing = [k for k in ("code", "category", "name", "mandatory", "max_points") if c.get(k) is None]
+            if missing: raise HTTPException(422, f"credit {who}: missing {', '.join(missing)}")
+            if not all(isinstance(c[k], str) and c[k].strip() for k in ("code", "category", "name")): raise HTTPException(422, f"credit {who}: code, category and name must be non-empty text")
+            if c["mandatory"] not in (True, False): raise HTTPException(422, f"credit {who}: mandatory must be true or false")
+            if isinstance(c["max_points"], bool) or not isinstance(c["max_points"], (int, float)) or c["max_points"] < 0: raise HTTPException(422, f"credit {who}: max_points must be a number of 0 or more")
             bad = FW.check_rules(c.get("condition"), c.get("paths"), c["max_points"])
             bad = bad + FW.check_meta(c.get("meta"))
             if bad: raise HTTPException(422, f"credit {c['code']}: {bad[0]}")
@@ -789,7 +825,7 @@ def create_app(db_url=None):
         dup = s.query(Building).filter_by(org_id=u.org_id, name=data["name"]).first()
         if not dup:
             for o in s.query(Building).filter_by(org_id=u.org_id):
-                if o.lat is not None and PR.metres(o.lat, o.lon, data["lat"], data["lon"]) < 25: dup = o; break
+                if o.lat is not None and o.lon is not None and PR.metres(o.lat, o.lon, data["lat"], data["lon"]) < 25: dup = o; break
         if dup and not force: raise HTTPException(409, f"possible duplicate of {dup.code} (same name or within 25 m); resubmit with force=true")
         x = Building(**data, org_id=u.org_id, code="PENDING"); s.add(x); s.flush(); x.code = f"GB-{dt.datetime.now().year}-{x.id:05d}"
         s.add(BuildingOwnership(building_id=x.id, from_org_id=None, to_org_id=u.org_id, reason="registered", by=u.email))
@@ -944,7 +980,7 @@ def create_app(db_url=None):
     def bim_apply(bid: int, i: BimIn, u=Depends(user), s=Depends(db)):
         """Create floors from the model's storeys (only those with an area; existing levels are skipped, never overwritten)."""
         need(u, "owner", "consultant"); b = get_b(s, u, bid); r = read_ifc(i)
-        have = {f.level for f in s.query(BuildingFloor).filter_by(building_id=bid)}; cur = sum(f.area for f in s.query(BuildingFloor).filter_by(building_id=bid)); made = []; skipped = []
+        have = {f.level for f in s.query(BuildingFloor).filter_by(building_id=bid)}; cur = sum(f.area or 0 for f in s.query(BuildingFloor).filter_by(building_id=bid)); made = []; skipped = []
         for n, f in enumerate(r["floors"]):
             lv = i.first_level + n
             if not f["area_m2"]: skipped.append(dict(label=f["label"], reason="no area in the model")); continue
@@ -959,7 +995,7 @@ def create_app(db_url=None):
         need(u, "owner", "consultant"); b = get_b(s, u, bid)
         if f.area <= 0 or not f.label.strip(): raise HTTPException(422, "label and a positive area are required")
         if s.query(BuildingFloor).filter_by(building_id=bid, level=f.level).first(): raise HTTPException(409, f"level {f.level} already exists")
-        total = sum(x.area for x in s.query(BuildingFloor).filter_by(building_id=bid)) + f.area
+        total = sum(x.area or 0 for x in s.query(BuildingFloor).filter_by(building_id=bid)) + f.area
         if b.built_up_area and total > b.built_up_area * 1.0001: raise HTTPException(422, f"floor areas ({total:.0f}) would exceed the building's built-up area ({b.built_up_area:.0f})")
         x = BuildingFloor(building_id=bid, **f.model_dump()); s.add(x); s.flush(); log(s, u.email, "floor.add", b.code); s.commit(); return {"id": x.id}
     @app.get("/buildings/{bid}/floors")
@@ -978,7 +1014,7 @@ def create_app(db_url=None):
     @app.get("/campuses/{cid}")
     def get_campus(cid: int, u=Depends(user), s=Depends(db)):
         c = s.get(Campus, cid)
-        if not c or (u.role in ("owner", "consultant") and c.org_id != u.org_id): raise HTTPException(404)
+        if not c or (u.role in APPLICANT_SIDE and c.org_id != u.org_id): raise HTTPException(404)
         bs = s.query(Building).filter_by(campus_id=cid).all()
         return {"id": c.id, "name": c.name, "buildings": [{"id": b.id, "code": b.code, "name": b.name} for b in bs], "total_built_up_area": sum(b.built_up_area or 0 for b in bs)}
     # ownership transfer (platform admin only, to prevent hijacking a building)
@@ -1040,14 +1076,15 @@ def create_app(db_url=None):
         b = get_b(s, u, bid); d = b_dict(b); pct, missing = PR.completeness(d)
         return {"id": b.id, "code": b.code, "org_id": b.org_id, "campus_id": b.campus_id, **d, "profile_completeness": pct, "missing_fields": missing}
     def passport_land(s, bid):
-        x = s.query(LandCover).filter_by(building_id=bid, status="ok").order_by(LandCover.id.desc()).first()
+        x = s.query(LandCover).filter(LandCover.building_id == bid, LandCover.status == "ok", LandCover.theme.in_(BH.AREA_THEMES)).order_by(LandCover.id.desc()).first()
         return None if not x else {"theme": x.theme, "radius_m": x.radius_m, "latest": x.summary["latest"], "change": x.summary["change"], "fetched": x.created.isoformat() if x.created else None}
     @app.get("/buildings/{bid}/passport")
     def passport(bid: int, u=Depends(user), s=Depends(db)):
         b = get_b(s, u, bid); d = b_dict(b); pct, missing = PR.completeness(d)
         certs = (s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.building_id == bid).order_by(Certificate.id).all())
         latest = {}
-        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): latest[r.indicator] = r      # newest per indicator
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id):
+            if r.value is not None: latest[r.indicator] = r      # newest per indicator
         hazards = s.query(ClimateIndicator).filter_by(building_id=bid).all(); assessed = sorted({h.hazard for h in hazards})
         bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first()
         apps = s.query(Application).filter_by(building_id=bid).order_by(Application.id).all()
@@ -1061,6 +1098,26 @@ def create_app(db_url=None):
                 "open_non_conformances": s.query(NonConformance).filter(NonConformance.building_id == bid, NonConformance.status != "Verified closed").count(),
                 "applications": [{"id": a.id, "status": a.status, "version_id": a.version_id} for a in apps],
                 "certification_history": [{"number": c.number, "rating": c.rating, "status": c.status, "valid_until": c.valid_until} for c in certs]}
+
+    @app.get("/buildings/{bid}/passport.pdf")
+    def passport_pdf(bid: int, u=Depends(user), s=Depends(db)):
+        from . import passportpdf as PP
+        p = passport(bid, u, s); levels = {}                     # passport() applies the same visibility rules as the JSON answer
+        for r in s.query(ClimateIndicator).filter_by(building_id=bid):
+            if r.hazard not in levels or LEVELS.index(r.level) > LEVELS.index(levels[r.hazard]): levels[r.hazard] = r.level
+        log(s, u.email, "report.passport.pdf", f"building:{bid}"); s.commit()
+        return Response(PP.build(p, levels), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="passport-{p["building_id"]}.pdf"'})
+
+    @app.get("/buildings/{bid}/whole-life")
+    def whole_life(bid: int, years: int, operational_is_annual: bool = False, u=Depends(user), s=Depends(db)):
+        from . import wholelife as WL
+        b = get_b(s, u, bid)
+        if not WL.MIN_YEARS <= years <= WL.MAX_YEARS: raise HTTPException(422, f"years must be {WL.MIN_YEARS}..{WL.MAX_YEARS}")
+        def last(ind): return s.query(CalcResult).filter(CalcResult.building_id == bid, CalcResult.indicator == ind, CalcResult.value.isnot(None)).order_by(CalcResult.id.desc()).first()
+        e, o = last("embodied_carbon"), last("operational_carbon")
+        out = WL.build(e.value if e else None, (e.inputs or {}).get("by_stage_tco2e") if e else None, o.value if o and operational_is_annual else None, years, b.built_up_area)
+        out["operational_record_tco2e"] = o.value if o else None
+        return out
 
     # ---- applications (WFL) ----
     class AppIn(BaseModel): building_id: int; version_id: int
@@ -1155,6 +1212,7 @@ def create_app(db_url=None):
         if e.evidence_id:
             ev = s.get(Evidence, e.evidence_id)
             if not ev or ev.application_id != aid: raise HTTPException(404)
+            if u.role == "contractor" and ev.folder not in CONTRACTOR_FOLDERS: raise HTTPException(403, f"contractors may replace files only in: {', '.join(CONTRACTOR_FOLDERS)}")
             ev.status = "Pending verification"; ev.credit_ids = e.credit_ids
             if e.expires_on is not None: ev.expires_on = e.expires_on
         else:
@@ -1273,7 +1331,8 @@ def create_app(db_url=None):
                         except EX.ExtractError as e: f.append({"check": "unreadable", "level": "error", "message": str(e)})
                 except ST.StorageError: f.append({"check": "missing_file", "level": "error", "message": "the stored file is missing"})
             items.append({"evidence_id": ev.id, "title": ev.title, "status": ev_status_now(ev), "findings": f})
-        scored = [c for c in v.credits if not c.mandatory or True]; gaps = [c.code for c in scored if c.id not in covered and any(x.credit_id == c.id and (x.claimed_points or 0) > 0 or (c.mandatory and x.credit_id == c.id) for x in a.assessments)]
+        scored = [c for c in v.credits if not c.mandatory or True]; na = {x.credit_id for x in a.assessments if x.decision == "Not applicable"}
+        gaps = [c.code for c in scored if c.id not in covered and c.id not in na and any(x.credit_id == c.id and (x.claimed_points or 0) > 0 or (c.mandatory and x.credit_id == c.id) for x in a.assessments)]
         errs = sum(1 for i in items for x in i["findings"] if x["level"] == "error")
         return {"items": items, "credits_claimed_without_evidence": gaps, "summary": {"evidence": len(items), "with_errors": sum(1 for i in items if any(x["level"] == "error" for x in i["findings"])), "errors": errs,
                 "credits_without_evidence": len(gaps)}, "note": "Advisory checks; OCR is not available, so scanned files cannot be compared."}
@@ -1283,6 +1342,8 @@ def create_app(db_url=None):
         if status not in ("Accepted", "Rejected", "Clarification required"): raise HTTPException(422)
         ev = s.get(Evidence, eid)
         if not ev: raise HTTPException(404)
+        a = get_app(s, ev.application_id, u); mine(u, a); declared(s, a, u)          # the same checks a credit decision makes
+        if a.status != "Under review": raise HTTPException(409, f"evidence can only be verified while the application is under review (now {a.status})")
         if status == "Accepted" and ev_status_now(ev) == "Expired": raise HTTPException(409, "evidence has expired; upload a current version first")
         ev.status = status; log(s, u.email, "evidence.status", f"evidence:{eid}", {"status": status}); s.commit()
         return {"status": status}
@@ -1325,6 +1386,8 @@ def create_app(db_url=None):
     def withdraw(aid: int, r: ReasonIn, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); a = get_app(s, aid, u); b = s.get(Building, a.building_id); own(s, u, b); reason = need_reason(r)
         if a.status in TERMINAL_APP: raise HTTPException(409, f"application is already {a.status}")
+        for x in s.query(Appeal).filter_by(application_id=aid, status="Open"):
+            x.status, x.decided_by, x.decided_at, x.decision_note = "Withdrawn", u.email, now(), f"application withdrawn: {reason}"
         move_app(s, a, "Withdrawn", reason, u)
         if a.assessor_id: notify(s, a.assessor_id, "application_withdrawn", f"Application #{aid} was withdrawn by the applicant: {reason}", f"app:{aid}", f"withdraw:{aid}")
         log(s, u.email, "application.withdraw", f"app:{aid}", {"reason": reason}); s.commit(); return {"status": a.status}
@@ -1335,7 +1398,8 @@ def create_app(db_url=None):
     @app.post("/applications/{aid}/submit")
     def submit(aid: int, u=Depends(user), s=Depends(db)):
         need(u, "owner", "consultant"); a = get_app(s, aid, u)
-        if a.status not in ("Draft", "Clarification requested"): raise HTTPException(409, a.status)
+        if a.status == "Clarification requested": raise HTTPException(409, "answer the open observations and use resubmit, not submit (POST /applications/{id}/resubmit)")
+        if a.status != "Draft": raise HTTPException(409, a.status)
         g = gaps(s, a)
         if g: raise HTTPException(422, {"gaps": g})
         move_app(s, a, "Submitted", "submitted", u); log(s, u.email, "application.submit", f"app:{aid}")
@@ -1347,13 +1411,19 @@ def create_app(db_url=None):
         fee_gate(s, a)
         asr = s.query(User).filter_by(email=assessor_email, role="assessor").first()
         if not asr: raise HTTPException(404, "assessor")
-        applicant = s.get(User, a.applicant_id)
-        if asr.org_id == applicant.org_id: raise HTTPException(409, "conflict of interest: same organisation")
+        if asr.org_id in interested_orgs(s, a): raise HTTPException(409, "conflict of interest: the assessor belongs to the applicant's, the building owner's or a project team member's organisation")
         if s.query(CoiDeclaration).filter_by(application_id=aid, user_id=asr.id, conflict=True).first(): raise HTTPException(409, "this assessor declared a conflict of interest on this application")
         if s.query(Appeal).filter_by(application_id=aid, original_assessor_id=asr.id, status="Reassessment granted").first(): raise HTTPException(409, "the original assessor cannot reassess after a successful appeal")
         a.assessor_id = asr.id
         if a.status == "Submitted": move_app(s, a, "Under review", "assigned", u)
         log(s, u.email, "application.assign", f"app:{aid}"); notify(s, asr.id, "assigned", f"Application #{aid} has been assigned to you.", f"app:{aid}", f"assign:{aid}:{asr.id}"); s.commit(); return {"ok": True}
+    def interested_orgs(s, a):
+        """Organisations with a stake in an application: the applicant's, the building owner's and those of the project team."""
+        def look():
+            b = s.get(Building, a.building_id); applicant = s.get(User, a.applicant_id)
+            team = s.query(User.org_id).join(ProjectMember, ProjectMember.user_id == User.id).filter(ProjectMember.building_id == a.building_id)
+            return ({b.org_id, applicant.org_id if applicant else None} | {o for (o,) in team}) - {None}
+        return as_system(s, look)
     def mine(u, a):
         if a.assessor_id != u.id: raise HTTPException(403, "not the assigned assessor")
     def as_system(s, fn):
@@ -1364,7 +1434,7 @@ def create_app(db_url=None):
     def authorities(s): return as_system(s, lambda: [x.id for x in s.query(User).filter_by(role="authority")])
     def declared(s, a, u):
         """Assessment work needs a recorded 'no conflict of interest' declaration (switch off with REQUIRE_COI_DECLARATION=0)."""
-        if os.environ.get("REQUIRE_COI_DECLARATION", "1") == "0": return
+        if env("REQUIRE_COI_DECLARATION", "1") == "0": return
         d = s.query(CoiDeclaration).filter_by(application_id=a.id, user_id=u.id).first()
         if not d or d.conflict: raise HTTPException(409, "declare that you have no conflict of interest first: POST /applications/{id}/conflict-declaration")
     class CoiIn(BaseModel): conflict: bool; note: str = ""
@@ -1390,6 +1460,7 @@ def create_app(db_url=None):
         if d.decision not in ("Accepted", "Rejected", "Ineligible"): raise HTTPException(422)
         x = next((x for x in a.assessments if x.credit_id == d.credit_id), None); cr = s.get(Credit, d.credit_id)
         if not x: raise HTTPException(404)
+        if x.decision == "Not applicable": raise HTTPException(409, "this credit does not apply to the building; it cannot be decided or awarded points")
         if d.awarded_points < 0 or d.awarded_points > cr.max_points: raise HTTPException(422, "awarded points outside range")
         adjusted = d.decision == "Accepted" and not cr.mandatory and d.awarded_points < (x.claimed_points or 0)
         if (d.decision != "Accepted" or adjusted) and not (d.comment or "").strip(): raise HTTPException(422, "a reason is required when rejecting a credit or awarding fewer points than claimed")
@@ -1472,8 +1543,7 @@ def create_app(db_url=None):
         if a.status in TERMINAL_APP: raise HTTPException(409, f"application is {a.status}")
         rv = s.query(User).filter_by(email=reviewer_email, role="reviewer").first()
         if not rv: raise HTTPException(404, "reviewer")
-        applicant = s.get(User, a.applicant_id)
-        if rv.org_id == applicant.org_id: raise HTTPException(409, "conflict of interest: reviewer belongs to the applicant's organisation")
+        if rv.org_id in interested_orgs(s, a): raise HTTPException(409, "conflict of interest: the reviewer belongs to the applicant's, the building owner's or a project team member's organisation")
         if rv.id == a.assessor_id: raise HTTPException(409, "separation of duties: reviewer must differ from the assessor")
         a.reviewer_id = rv.id; log(s, u.email, "application.assign_reviewer", f"app:{aid}", {"reviewer": rv.email}); s.commit(); return {"ok": True}
     def my_review(u, a):
@@ -1505,8 +1575,9 @@ def create_app(db_url=None):
         if a.status != "Under review": raise HTTPException(409, f"can only recommend while under review (now {a.status})")
         if s.query(Observation).filter(Observation.application_id == aid, Observation.status.in_(("Open", "Reopened", "Responded"))).count():
             raise HTTPException(409, "close all observations before recommending")
-        undecided = [x for x in a.assessments if x.decision == "Pending" and (x.claimed_points or 0) > 0]
-        if undecided: raise HTTPException(409, f"{len(undecided)} claimed credit(s) still have no decision")
+        required = {c.id for c in s.get(FrameworkVersion, a.version_id).credits if c.mandatory}
+        undecided = [x for x in a.assessments if x.decision == "Pending" and ((x.claimed_points or 0) > 0 or x.credit_id in required)]
+        if undecided: raise HTTPException(409, f"{len(undecided)} claimed or mandatory credit(s) still have no decision")
         if s.get(FrameworkVersion, a.version_id).requires_technical_review:
             if not a.reviewer_id: raise HTTPException(409, "this framework requires technical review: assign a reviewer first")
             move_app(s, a, "Technical review", "recommended to technical review", u)
@@ -1543,7 +1614,9 @@ def create_app(db_url=None):
         c = Certificate(valid_until=until, application_id=aid, rating=r["rating"], number=f"CERT-{dt.datetime.now().year}-{aid:05d}"); s.add(c)
         if a.previous_cert_number:
             old = s.query(Certificate).filter_by(number=a.previous_cert_number).first()
-            if old and old.status == "Active": old.status, old.reason = "Superseded", f"replaced by {c.number}"
+            if old and old.status in ("Active", "Suspended"):      # a suspended certificate is replaced too, so it cannot be reinstated beside the new one
+                s.add(CertStatusHistory(certificate_number=old.number, from_status=old.status, to_status="Superseded", reason=f"replaced by {c.number}", by=u.email))
+                old.status, old.reason = "Superseded", f"replaced by {c.number}"
         move_app(s, a, "Certificate issued", "approved", u); log(s, u.email, "certificate.issue", f"app:{aid}", {"rating": r["rating"]}); s.commit()
         return {"certificate": c.number, "rating": c.rating, "verify_url": f"/verify/{c.number}"}
     from . import certpdf as P, pki as PKI
@@ -1679,7 +1752,7 @@ def create_app(db_url=None):
         queue_mail(s, user_id, kind, message, dedupe)
         return True
     # ---- appeals and reassessment (WFL-008) ----
-    APPEAL_DAYS = int(os.environ.get("APPEAL_WINDOW_DAYS", "30"))
+    APPEAL_DAYS = int(env("APPEAL_WINDOW_DAYS", "30"))
     class AppealIn(BaseModel): reason: str
     class AppealDecisionIn(BaseModel): outcome: str; note: str
     def appeal_dict(x): return dict(id=x.id, application_id=x.application_id, status=x.status, reason=x.reason, filed_by=x.filed_by, filed_at=str(x.filed_at), decided_by=x.decided_by, decision_note=x.decision_note, decided_at=str(x.decided_at) if x.decided_at else None)
@@ -1716,7 +1789,8 @@ def create_app(db_url=None):
             x.status = "Upheld"; move_app(s, a, "Rejected", "appeal upheld: " + i.note.strip(), u); kind, text = "appeal_upheld", f"The appeal on application #{a.id} was not successful: {i.note.strip()}"
         else:
             x.status = "Reassessment granted"; a.assessor_id = None; a.reviewer_id = None
-            for asm in a.assessments: asm.decision, asm.awarded_points = "Pending", 0     # a fresh assessment; the earlier decisions stay in the audit log
+            for asm in a.assessments:      # a fresh assessment; the earlier decisions stay in the audit log. A credit that does not apply to the building stays that way
+                if asm.decision != "Not applicable": asm.decision, asm.awarded_points = "Pending", 0
             move_app(s, a, "Submitted", "appeal granted, reassessment by a different assessor: " + i.note.strip(), u); kind, text = "appeal_granted", f"The appeal on application #{a.id} was granted. It will be reassessed by a different assessor."
         for usr in audience(s, b): notify(s, usr.id, kind, text, f"app:{a.id}", f"{kind}:{x.id}:{usr.id}")
         log(s, u.email, "appeal.decide", f"app:{a.id}", {"appeal": x.id, "outcome": i.outcome}); s.commit(); return appeal_dict(x)
@@ -1724,7 +1798,7 @@ def create_app(db_url=None):
     SLA_DEFAULT = {"Submitted": 3, "Under review": 30, "Clarification requested": 14, "Technical review": 7, "Ready for approval": 7, "Appealed": 14}
     def sla_days():
         d = dict(SLA_DEFAULT)
-        try: d.update({k: int(v) for k, v in json.loads(os.environ.get("SLA_DAYS_JSON", "{}")).items()})
+        try: d.update({k: int(v) for k, v in json.loads(env("SLA_DAYS_JSON", "{}")).items()})
         except Exception: pass
         return d
     SLA_OWNER = {"Submitted": "authority", "Under review": "assessor", "Clarification requested": "applicant", "Technical review": "reviewer", "Ready for approval": "authority", "Appealed": "authority"}
@@ -1809,6 +1883,9 @@ def create_app(db_url=None):
         if c.status not in allowed: raise HTTPException(409, f"cannot {action} a certificate that is {c.status}")
         if action == "reinstate" and c.valid_until and dt.date.today().isoformat() > c.valid_until:
             raise HTTPException(409, "certificate validity has ended; start recertification instead of reinstating")
+        if action == "reinstate":      # covers certificates replaced while suspended, before replacement marked them Superseded
+            newer = s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.previous_cert_number == num).first()
+            if newer: raise HTTPException(409, f"certificate {newer.number} has replaced this one; it cannot be reinstated")
         s.add(CertStatusHistory(certificate_number=num, from_status=c.status, to_status=to, reason=reason, by=u.email)); s.flush()
         c.status, c.reason = to, reason
         a = s.get(Application, c.application_id); b = s.get(Building, a.building_id)
@@ -1829,7 +1906,12 @@ def create_app(db_url=None):
         return [{"from": h.from_status, "to": h.to_status, "reason": h.reason, "by": h.by, "at": str(h.at)} for h in s.query(CertStatusHistory).filter_by(certificate_number=num).order_by(CertStatusHistory.id)]
 
     @app.get("/verify/{num}")  # public, no auth, no documents exposed
-    def verify(num: str, sig: str | None = None, s=Depends(db)):
+    def verify(num: str, request: Request, sig: str | None = None, s=Depends(db)):
+        out = verify_result(num, sig, s)
+        if "text/html" not in request.headers.get("accept", ""): return out
+        from .verifypage import render
+        return HTMLResponse(render(num, out), headers={"Cache-Control": "no-store", "Vary": "Accept"})
+    def verify_result(num, sig, s):
         set_ctx(s, "verify")
         c = s.query(Certificate).filter_by(number=num).first()
         if not c: return {"valid": False}
@@ -1901,7 +1983,7 @@ def create_app(db_url=None):
         for r in s.query(ClimateIndicator).filter(ClimateIndicator.building_id.in_(ids)):
             h = haz.setdefault(r.building_id, {})
             if r.hazard not in h or LEVELS.index(r.level) > LEVELS.index(h[r.hazard]): h[r.hazard] = r.level
-        land = {x.building_id: x for x in s.query(LandCover).filter(LandCover.building_id.in_(ids), LandCover.status == "ok").order_by(LandCover.id)}   # newest wins
+        land = {x.building_id: x for x in s.query(LandCover).filter(LandCover.building_id.in_(ids), LandCover.status == "ok", LandCover.theme.in_(BH.AREA_THEMES)).order_by(LandCover.id)}   # newest wins
         def land_of(x): return None if not x else {"year": x.summary["latest"]["year"], "shares": x.summary["latest"]["shares"], "radius_m": x.radius_m, "scale": BH.THEMES[x.theme]["scale"]}
         rows = []
         for r in d["buildings"]:
@@ -1915,7 +1997,7 @@ def create_app(db_url=None):
                    "certificate": r["certificate"], "land_cover": land_of(land.get(b.id))}
             row["next_step"] = ("location" if not row["located"] else "boundary" if row["site_area_m2"] is None else "climate" if not h
                                 else "energy" if not row["energy"] else "carbon" if not (row["operational_carbon"] or row["embodied_carbon"])
-                                else "certification" if not r["certificate"] else None)
+                                else "certification" if not r["certificate"] or r["certificate"]["status"] != "Active" else None)
             rows.append(row)
         have = {"located": sum(x["located"] for x in rows), "boundary": sum(x["site_area_m2"] is not None for x in rows),
                 "climate": sum(x["climate"]["assessed"] > 0 for x in rows), "energy": sum(bool(x["energy"]) for x in rows),
@@ -1940,7 +2022,7 @@ def create_app(db_url=None):
         return [{"at": str(x.at), "actor": x.actor, "action": x.action, "entity": x.entity} for x in s.query(Audit).order_by(Audit.id)]
     # ---- meters and utility data (operations monitoring) ----
     from . import metering as MT
-    class MeterIn(BaseModel): name: str; kind: str; serial: str | None = None; source: str = "manual"; interval_minutes: int | None = None
+    class MeterIn(BaseModel): name: Name; kind: str; serial: str | None = None; source: str = "manual"; interval_minutes: int | None = None
     class ReadIn(BaseModel): period_start: str; period_end: str; value: float; quality: str = "actual"; note: str | None = None
     class ReadsIn(BaseModel): readings: list[ReadIn]
     class CsvIn(BaseModel): csv: str
@@ -2076,7 +2158,7 @@ def create_app(db_url=None):
         log(s, u.email, "calc.measured", f"building:{b.id}", {"period": period, **out}); s.commit(); return {"period": period, "recorded": out}
     # ---- BMS / IoT feeds and alerts ----
     ALERT_KINDS = {"no_data": "hours without data", "daily_max": "units per day", "daily_spike": "multiple of the 14-day median"}
-    class KeyIn(BaseModel): name: str
+    class KeyIn(BaseModel): name: Name
     @app.post("/buildings/{bid}/ingest-keys")
     def mk_ingest_key(bid: int, i: KeyIn, u=Depends(user), s=Depends(db)):
         need(u, *OPS); get_b(s, u, bid); k, prefix, h = MT.new_key()
@@ -2209,7 +2291,7 @@ def create_app(db_url=None):
         return job_alerts(s, nw)
     # ---- IEQ sensors ----
     from . import ieq as IQ
-    class SensorIn(BaseModel): name: str; kind: str; zone: str | None = None; floor: int | None = None
+    class SensorIn(BaseModel): name: Name; kind: str; zone: str | None = None; floor: int | None = None
     def get_sensor(s, u, sid, write=False):
         x = s.get(Sensor, sid)
         if not x: raise HTTPException(404, "not found")
@@ -2237,8 +2319,8 @@ def create_app(db_url=None):
         """rows: list of (ts, value) already validated. Same (sensor, ts) replaces the earlier value."""
         have = {r.ts: r for r in s.query(SensorSample).filter(SensorSample.sensor_id == x.id, SensorSample.ts.in_([t for t, _ in rows]))} if rows else {}
         for ts, v in rows:
-            if ts in have: have[ts].value = v
-            else: s.add(SensorSample(sensor_id=x.id, ts=ts, value=v)); 
+            if ts in have: have[ts].value = v      # also the same instant twice inside one batch: the later value wins
+            else: have[ts] = SensorSample(sensor_id=x.id, ts=ts, value=v); s.add(have[ts])
     class SSample(BaseModel): ts: str; value: float
     class SSamples(BaseModel): samples: list[SSample]
     @app.post("/sensors/{sid}/samples")
@@ -2462,7 +2544,7 @@ def create_app(db_url=None):
         except ValueError as e: raise HTTPException(422, str(e))
         ch = hashlib.sha256(f"{x.id}|{client_ip(request)}".encode()).hexdigest()[:24]
         recent = s.query(SurveyResponse).filter(SurveyResponse.survey_id == x.id, SurveyResponse.client == ch, SurveyResponse.created > dt.datetime.utcnow() - dt.timedelta(hours=1)).count()
-        if recent >= int(os.environ.get("SURVEY_MAX_PER_HOUR", "10")): raise HTTPException(429, "too many responses from this connection; try again later")
+        if recent >= int(env("SURVEY_MAX_PER_HOUR", "10")): raise HTTPException(429, "too many responses from this connection; try again later")
         s.add(SurveyResponse(survey_id=x.id, zone=i.zone, scores=i.scores, comment=(i.comment or "").strip() or None, client=ch)); s.commit(); return {"ok": True, "thanks": "Your answers were recorded anonymously."}
     @app.get("/s/{token}", response_class=HTMLResponse)
     def survey_page(token: str):
@@ -2498,7 +2580,8 @@ def create_app(db_url=None):
                "certificate": {"rating": cert.rating, "valid_until": cert.valid_until} if cert else None, "performance": None, "survey": None}
         if x.show_performance:
             latest = {}
-            for r in s.query(CalcResult).filter_by(building_id=b.id).order_by(CalcResult.id): latest[r.indicator] = r
+            for r in s.query(CalcResult).filter_by(building_id=b.id).order_by(CalcResult.id):
+                if r.value is not None: latest[r.indicator] = r
             keep = {k: {"value": v.value, "unit": v.unit, "basis": v.basis} for k, v in latest.items() if k in ("eui", "water_intensity", "waste_diversion", "renewable_share", "occupant_satisfaction")}
             out["performance"] = keep or None
         sv = s.query(Survey).filter_by(building_id=b.id, status="open").order_by(Survey.id.desc()).first()
@@ -2515,7 +2598,7 @@ def create_app(db_url=None):
         if zone and len(zone) > 60: raise HTTPException(422, "location up to 60 characters")
         if contact and len(contact) > 120: raise HTTPException(422, "contact up to 120 characters")
         ch = hashlib.sha256(f"t{x.id}|{client_ip(request)}".encode()).hexdigest()[:24]
-        if s.query(TenantRequest).filter(TenantRequest.building_id == x.building_id, TenantRequest.client == ch, TenantRequest.created > dt.datetime.utcnow() - dt.timedelta(hours=1)).count() >= int(os.environ.get("TENANT_MAX_PER_HOUR", "5")):
+        if s.query(TenantRequest).filter(TenantRequest.building_id == x.building_id, TenantRequest.client == ch, TenantRequest.created > dt.datetime.utcnow() - dt.timedelta(hours=1)).count() >= int(env("TENANT_MAX_PER_HOUR", "5")):
             raise HTTPException(429, "too many reports from this connection; try again later")
         r = TenantRequest(building_id=x.building_id, category=i.category, zone=zone, message=msg, contact=contact, client=ch); s.add(r); s.flush()
         b = s.get(Building, x.building_id)
@@ -2562,11 +2645,12 @@ def create_app(db_url=None):
         if not m: raise HTTPException(404, "not found")
         m.active = active; log(s, u.email, "measure.active", f"measure:{mid}", {"active": active}); s.commit(); return measure_json(m)
     @app.get("/buildings/{bid}/recommendations")
-    def recommendations(bid: int, rate: float | None = None, u=Depends(user), s=Depends(db)):
+    def recommendations(bid: int, rate: float | None = Query(None, allow_inf_nan=False, le=finite.MAX_ABS), u=Depends(user), s=Depends(db)):
         b = get_b(s, u, bid)
         if rate is not None and rate <= 0: raise HTTPException(422, "rate must be above zero")
         latest = {}
-        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): latest[r.indicator] = (r.value, r.unit, r.basis)
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id):
+            if r.value is not None: latest[r.indicator] = (r.value, r.unit, r.basis)
         rate_src = "supplied" if rate is not None else None
         if rate is None:
             for tf in s.query(Tariff).filter_by(building_id=bid, kind="electricity").order_by(Tariff.effective_from.desc()).limit(1):
@@ -2706,12 +2790,14 @@ def create_app(db_url=None):
     def benchmark(bid: int, same_climate: bool = True, u=Depends(user), s=Depends(db)):
         b = get_b(s, u, bid)
         own = {}
-        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): own[r.indicator] = r.value
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id):
+            if r.value is not None: own[r.indicator] = r.value
         def peers():
             q = s.query(Building).filter(Building.category == b.category, Building.id != bid)
             if same_climate and b.climate_zone: q = q.filter(Building.climate_zone == b.climate_zone)
             ids = [x.id for x in q]; vals = {k: [] for k in BM.INDICATORS}; latest = {}
-            for r in s.query(CalcResult).filter(CalcResult.building_id.in_(ids or [-1]), CalcResult.indicator.in_(list(BM.INDICATORS))).order_by(CalcResult.id): latest[(r.building_id, r.indicator)] = r.value
+            for r in s.query(CalcResult).filter(CalcResult.building_id.in_(ids or [-1]), CalcResult.indicator.in_(list(BM.INDICATORS))).order_by(CalcResult.id):
+                if r.value is not None: latest[(r.building_id, r.indicator)] = r.value
             for (bi, k), v in latest.items(): vals[k].append(v)
             return vals
         pv = as_system(s, peers)       # other organisations' buildings are not visible to the caller; only counts and quartiles are returned
@@ -2759,7 +2845,8 @@ def create_app(db_url=None):
     class AskIn(BaseModel): question: str; application_id: int | None = None
     def building_facts(s, u, b, app_id):
         latest = {}
-        for r in s.query(CalcResult).filter_by(building_id=b.id).order_by(CalcResult.id): latest[r.indicator] = {"value": round(r.value, 2), "unit": r.unit, "basis": r.basis, "period": r.period}
+        for r in s.query(CalcResult).filter_by(building_id=b.id).order_by(CalcResult.id):
+            if r.value is not None: latest[r.indicator] = {"value": round(r.value, 2), "unit": r.unit, "basis": r.basis, "period": r.period}
         f = {"building": {"name": b.name, "category": b.category, "stage": b.stage, "built_up_area_m2": b.built_up_area, "floors": b.floors, "city": b.city, "climate_zone": b.climate_zone},
              "latest_results": latest, "climate_highest_levels": highest_levels(s, b.id)}
         a = s.get(Application, app_id) if app_id else s.query(Application).filter_by(building_id=b.id).order_by(Application.id.desc()).first()
@@ -2813,7 +2900,8 @@ def create_app(db_url=None):
     @app.get("/buildings/{bid}/finance-readiness")
     def finance_readiness(bid: int, u=Depends(user), s=Depends(db)):
         b = get_b(s, u, bid); res = {}
-        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id): res[r.indicator] = (r.value, r.unit, r.basis)
+        for r in s.query(CalcResult).filter_by(building_id=bid).order_by(CalcResult.id):
+            if r.value is not None: res[r.indicator] = (r.value, r.unit, r.basis)
         cert = None; today = dt.date.today().isoformat()
         for c in s.query(Certificate).join(Application, Certificate.application_id == Application.id).filter(Application.building_id == bid).order_by(Certificate.id):
             st = "Expired" if c.status == "Active" and c.valid_until and today > c.valid_until else c.status
@@ -2855,7 +2943,7 @@ def create_app(db_url=None):
         if x.org_id == u.org_id: raise HTTPException(409, "this is your own listing")
         if len(i.message.strip()) < 10 or len(i.message) > 2000: raise HTTPException(422, "write a message of 10 to 2000 characters")
         recent = s.query(Enquiry).filter(Enquiry.from_user_id == u.id, Enquiry.created > dt.datetime.utcnow() - dt.timedelta(hours=24)).count()
-        if recent >= int(os.environ.get("ENQUIRIES_PER_DAY", "20")): raise HTTPException(429, "daily enquiry limit reached")
+        if recent >= int(env("ENQUIRIES_PER_DAY", "20")): raise HTTPException(429, "daily enquiry limit reached")
         s.add(Enquiry(listing_id=xid, from_user_id=u.id, from_org_id=u.org_id, message=i.message.strip())); s.flush()
         for uid in as_system(s, lambda: [m.id for m in s.query(User).filter_by(org_id=x.org_id, is_active=True) if m.role in ("owner", "consultant")]):
             notify(s, uid, "enquiry", f"New enquiry about your listing \"{x.title}\" from {u.email}.", f"listing:{xid}", f"enq:{xid}:{u.id}:{dt.datetime.utcnow().isoformat()}")
@@ -3145,7 +3233,7 @@ def create_app(db_url=None):
     def waste_csv(bid: int, frm: str | None = None, to: str | None = None, phase: str | None = None, u=Depends(user), s=Depends(db)):
         get_b(s, u, bid); return Response(WS.to_csv(waste_rows(s, bid, frm, to, phase, True)), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="waste-register-{bid}.csv"'})
     @app.get("/buildings/{bid}/waste-summary")
-    def waste_summary(bid: int, frm: str | None = None, to: str | None = None, phase: str | None = None, target_pct: float | None = None, u=Depends(user), s=Depends(db)):
+    def waste_summary(bid: int, frm: str | None = None, to: str | None = None, phase: str | None = None, target_pct: float | None = Query(None, allow_inf_nan=False, le=finite.MAX_ABS), u=Depends(user), s=Depends(db)):
         b = get_b(s, u, bid); d = WS.summary(waste_rows(s, bid, frm, to, phase), b.built_up_area, target_pct); d["building"] = {"id": b.id, "name": b.name}; return d
     class VoidIn(BaseModel): reason: str
     @app.post("/waste/{wid}/void")
@@ -3286,12 +3374,13 @@ def create_app(db_url=None):
         if o and o.carbon: inp["carbon"] = (o.carbon.gross_tco2e, o.carbon.offsets_tco2e, "manual figures")
         else:
             r = s.query(CalcResult).filter_by(building_id=b.id, indicator="operational_carbon").order_by(CalcResult.id.desc()).first()
-            inp["carbon"] = (r.value, (r.inputs or {}).get("offsets_tco2e", 0) or 0, f"operational carbon calculation of {str(r.created)[:10]} ({r.period or 'no period'})") if r else (None, None, None)
+            off = (r.inputs or {}).get("offsets_tco2e", 0) or 0 if r else 0
+            inp["carbon"] = (r.value, off if finite.ok(off) else 0, f"operational carbon calculation of {str(r.created)[:10]} ({r.period or 'no period'})") if r and r.value is not None else (None, None, None)
         d = MA.rollup(bom_lines(s, b.id), b.built_up_area)
         if d["lines"]: inp["embodied"] = {"total_tco2e": d["total_tco2e"], "intensity_kgco2e_per_m2": d.get("intensity_kgco2e_per_m2"), "source": "bill of quantities"}
         else:
             r = s.query(CalcResult).filter_by(building_id=b.id, indicator="embodied_carbon").order_by(CalcResult.id.desc()).first()
-            if r: inp["embodied"] = {"total_tco2e": r.value, "intensity_kgco2e_per_m2": round(r.value * 1000 / b.built_up_area, 1) if b.built_up_area else None, "source": f"calculation of {str(r.created)[:10]}"}
+            if r and r.value is not None: inp["embodied"] = {"total_tco2e": r.value, "intensity_kgco2e_per_m2": round(r.value * 1000 / b.built_up_area, 1) if b.built_up_area else None, "source": f"calculation of {str(r.created)[:10]}"}
         return inp
     def nz_quality(s, b, o, r):
         """Add data-quality context to the net-zero dimensions: how old the carbon calculation is, whether its emission factors are still approved, offsets are self-declared, and strict (reuse+recycle) waste diversion."""
@@ -3319,6 +3408,7 @@ def create_app(db_url=None):
         """With manual figures: a what-if for design-stage buildings. With record=true the result is stored as a snapshot."""
         if i.record: need(u, *OPS)
         b, r = nz_eval(s, u, bid, i)
+        finite_result(r["dimensions"])
         if i.record:
             s.add(NetZeroEval(building_id=bid, overall=r["overall"]["status"], result=r, by=u.email)); log(s, u.email, "netzero.record", f"building:{bid}", {"overall": r["overall"]["status"]}); s.commit()
         return r
@@ -3340,7 +3430,8 @@ def create_app(db_url=None):
         if i.basis not in ("design_estimate", "measured", "calculated", "self_reported"): raise HTTPException(422, "invalid basis")
         if i.indicator not in SIMPLE: raise HTTPException(422, f"unknown indicator; choose {sorted(SIMPLE)}")
         try: v, unit, method = SIMPLE[i.indicator](**i.inputs)
-        except (C.CalcError, TypeError) as e: raise HTTPException(422, str(e))
+        except (C.CalcError, TypeError, ZeroDivisionError, OverflowError) as e: raise HTTPException(422, str(e))
+        finite_result(v)
         r = CalcResult(building_id=b.id, indicator=i.indicator, value=v, unit=unit, basis=i.basis, inputs=i.inputs, method=method, period=i.period)
         s.add(r); log(s, u.email, "calc", f"building:{b.id}", {"indicator": i.indicator, "value": v}); s.commit()
         return {"id": r.id, "value": v, "unit": unit, "basis": i.basis, "method": method}
@@ -3430,7 +3521,7 @@ def create_app(db_url=None):
             items.append({"activity": f.activity, "quantity": l.quantity, "factor_kg_per_unit": f.kg_co2e_per_unit, "scope": f"scope{l.scope}"})
         try: g = C.ghg(items); rep = C.carbon_report(g["gross_tco2e"], i.reductions_tco2e, i.offsets_tco2e)
         except C.CalcError as e: raise HTTPException(422, str(e))
-        rep["by_scope"] = g["by_scope"]
+        rep["by_scope"] = g["by_scope"]; finite_result(rep)
         rep["factors_used"] = [{"id": l.factor_id, "version": s.get(EmissionFactor, l.factor_id).version, "kg_co2e_per_unit": s.get(EmissionFactor, l.factor_id).kg_co2e_per_unit, "source": s.get(EmissionFactor, l.factor_id).source} for l in i.lines]
         s.add(CalcResult(building_id=b.id, indicator="operational_carbon", value=rep["gross_tco2e"], unit="tCO2e",
                          basis="calculated", inputs=i.model_dump(), method="activity x emission factor", period=i.period))
@@ -3456,10 +3547,11 @@ def create_app(db_url=None):
             lines.append(d)
         try: r = C.embodied_carbon(lines)
         except C.CalcError as e: raise HTTPException(422, str(e))
+        finite_result(r)
         r["registry_factor_lines"] = registry; r["manual_factor_lines"] = len(lines) - registry
         r["data_quality_note"] = "all lines use approved registry factors" if registry == len(lines) else "lines with a manually typed factor are unverified; use catalogue/registry factors for reporting"
         s.add(CalcResult(building_id=b.id, indicator="embodied_carbon", value=r["total_tco2e"], unit="tCO2e", basis=i.basis,
-                         inputs=i.model_dump(), method="sum(quantity x factor) by life-cycle stage", period=""))
+                         inputs={**i.model_dump(), "by_stage_tco2e": r["by_stage_tco2e"]}, method="sum(quantity x factor) by life-cycle stage", period=""))
         log(s, u.email, "carbon.embodied", f"building:{b.id}"); s.commit(); return r
 
     class Driver(BaseModel): name: str; baseline: float; reporting: float; weight: float
@@ -3471,7 +3563,8 @@ def create_app(db_url=None):
         own(s, u, b)
         if i.baseline_year == i.reporting_year: raise HTTPException(422, "baseline and reporting year must differ")
         try: r = C.energy_savings(i.baseline_kwh, i.actual_kwh, [d.model_dump() for d in i.drivers])
-        except C.CalcError as e: raise HTTPException(422, str(e))
+        except (C.CalcError, ZeroDivisionError, OverflowError) as e: raise HTTPException(422, str(e))
+        finite_result(r)
         s.add(CalcResult(building_id=b.id, indicator="energy_savings", value=r["savings_kwh"], unit="kWh", basis="calculated",
                          inputs=i.model_dump(), method="normalised baseline minus actual", period=f"{i.baseline_year}->{i.reporting_year}"))
         log(s, u.email, "energy.savings", f"building:{b.id}"); s.commit(); return r
@@ -3484,6 +3577,7 @@ def create_app(db_url=None):
         need(u, "owner", "consultant"); b = s.get(Building, bid)
         if not b: raise HTTPException(404)
         own(s, u, b)
+        if len(p.ring) > G.MAX_SITE_POINTS + 1: raise HTTPException(422, f"a site boundary may have at most {G.MAX_SITE_POINTS} points; simplify the outline")
         try:
             ring = G.parse_ring(p.ring)
             if G.self_intersects(ring): raise G.GeoError("polygon edges cross each other")
@@ -3491,7 +3585,8 @@ def create_app(db_url=None):
             if area < 1: raise G.GeoError("polygon area is effectively zero")
         except G.GeoError as e: raise HTTPException(422, str(e))
         lat, lon = G.centroid(ring); warn = []
-        if not G.point_in_ring(b.lon, b.lat, ring): warn.append("registered building coordinates fall outside the boundary")
+        if b.lat is None or b.lon is None: warn.append("the building has no registered coordinates to compare with the boundary")
+        elif not G.point_in_ring(b.lon, b.lat, ring): warn.append("registered building coordinates fall outside the boundary")
         s.add(SiteBoundary(building_id=bid, ring=ring, area_m2=area, by=u.email))
         log(s, u.email, "boundary.set", f"building:{bid}", {"area_m2": round(area, 1)}); s.commit()
         return {"area_m2": round(area, 1), "centroid": {"lat": lat, "lon": lon}, "warnings": warn}
@@ -3573,7 +3668,9 @@ def create_app(db_url=None):
         """Screen the building's coordinates and site boundary against every APPROVED hazard layer. Hazards with no layer are reported as 'no data', never as low. Results are screening only and are not written to the climate profile."""
         b = s.get(Building, bid)
         if not b: raise HTTPException(404)
-        own(s, u, b); bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first(); layers = s.query(GeoLayer).filter_by(status="approved").order_by(GeoLayer.id).all(); out = {}
+        own(s, u, b); bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first()
+        if not bnd and (b.lat is None or b.lon is None): raise HTTPException(422, "the building needs a latitude and longitude, or a site boundary, to be screened")
+        layers = s.query(GeoLayer).filter_by(status="approved").order_by(GeoLayer.id).all(); out = {}
         for h in sorted(HAZARDS):
             ls = [l for l in layers if l.hazard == h]
             if not ls: out[h] = {"status": "no data", "note": "no approved layer for this hazard; this is NOT a low-risk result"}; continue
@@ -3593,6 +3690,9 @@ def create_app(db_url=None):
              "status": x.status, "error": x.error, "response_sha256": x.response_sha256, "summary": x.summary, "fetched_by": x.fetched_by, "fetched": x.created.isoformat() if x.created else None}
         if full: d["monthly"] = x.monthly
         return d
+    def assigned_if_assessor(s, u, b):
+        """A lookup sends the building's location to an outside service, so an assessor may only start one for a building they are assigned to."""
+        if u.role == "assessor" and not s.query(Application).filter_by(building_id=b.id, assessor_id=u.id).first(): raise HTTPException(403, "only for buildings assigned to you")
     class CDIn(BaseModel): provider: str; years: int = 10
     @app.post("/buildings/{bid}/climate-data")
     def fetch_climate(bid: int, i: CDIn, u=Depends(user), s=Depends(db)):
@@ -3600,6 +3700,7 @@ def create_app(db_url=None):
         need(u, "owner", "consultant", "assessor"); b = s.get(Building, bid)
         if not b: raise HTTPException(404)
         own(s, u, b)
+        assigned_if_assessor(s, u, b)
         if os.environ.get("CLIMATE_DATA_ENABLED") != "1": raise HTTPException(404, "climate data fetching is switched off (the administrator can set CLIMATE_DATA_ENABLED=1; it sends the building's rounded coordinates to the chosen provider)")
         if i.provider not in CD.FETCH: raise HTTPException(422, f"provider must be one of {sorted(CD.FETCH)}")
         if not CD.MIN_YEARS <= i.years <= CD.MAX_YEARS: raise HTTPException(422, f"years must be {CD.MIN_YEARS}..{CD.MAX_YEARS}")
@@ -3624,41 +3725,75 @@ def create_app(db_url=None):
     # ---- land cover around a building (Bhuvan) ----
     from . import bhuvan as BH
     def lc_out(x, rows=False):
-        d = {"id": x.id, "theme": x.theme, "scale": BH.THEMES[x.theme]["scale"], "radius_m": x.radius_m, "area": "site boundary" if not x.radius_m else f"{x.radius_m} m around the building",
+        area = ("the building's point" if x.theme == "point" else f"{(x.summary or {}).get('district') or 'the chosen'} district" if x.theme == "district"
+                else "site boundary" if not x.radius_m else f"{x.radius_m} m around the building")
+        d = {"id": x.id, "theme": x.theme, "scale": BH.THEMES[x.theme]["scale"], "radius_m": x.radius_m, "area": area,
              "year": x.year, "status": x.status, "error": x.error, "summary": x.summary, "source_url": x.source_url, "response_sha256": x.response_sha256,
              "fetched_by": x.fetched_by, "fetched": x.created.isoformat() if x.created else None, "note": BH.TERMS_NOTE}
         if rows: d["rows"] = x.rows; d["geometry_sent"] = x.geometry_sent
         return d
-    class LandIn(BaseModel): theme: str = "250k"; radius_m: int = 1000; year: str = "all"; token: str | None = None
+    class LandIn(BaseModel): theme: str = "250k"; radius_m: int = 1000; year: str = "all"; token: str | None = None; distcode: str | None = None
+    @app.get("/bhuvan/districts")
+    def bhuvan_districts(u=Depends(user)):
+        if os.environ.get("BHUVAN_ENABLED") != "1": raise HTTPException(404, "Bhuvan lookups are switched off")
+        try: return BH.districts()
+        except BH.BhuvanError as e: raise HTTPException(502, str(e))
     @app.post("/buildings/{bid}/land-cover")
     def fetch_land_cover(bid: int, i: LandIn, u=Depends(user), s=Depends(db)):
         """Ask Bhuvan for land-cover areas around the building (radius_m) or inside its site boundary (radius_m=0). Sends that polygon to NRSC. Off unless BHUVAN_ENABLED=1."""
         need(u, "owner", "consultant", "assessor"); b = s.get(Building, bid)
         if not b: raise HTTPException(404)
         own(s, u, b)
+        assigned_if_assessor(s, u, b)
         if os.environ.get("BHUVAN_ENABLED") != "1": raise HTTPException(404, "Bhuvan lookups are switched off (the administrator can set BHUVAN_ENABLED=1; a lookup sends the chosen area's coordinates to NRSC)")
         if i.theme not in BH.THEMES: raise HTTPException(422, f"theme must be one of {sorted(BH.THEMES)}")
-        year = i.year if i.theme == "250k" else ""
-        if i.theme == "250k" and year != "all" and year not in BH.YEARS: raise HTTPException(422, f"year must be 'all' or one of {BH.YEARS[0]} .. {BH.YEARS[-1]}")
-        if i.radius_m and not BH.MIN_RADIUS_M <= i.radius_m <= BH.MAX_RADIUS_M: raise HTTPException(422, f"radius_m must be 0 (site boundary) or {BH.MIN_RADIUS_M}..{BH.MAX_RADIUS_M}")
+        compare = i.year in ("all", "compare")
+        if i.theme in ("250k", "point") and not compare and i.year not in BH.YEARS: raise HTTPException(422, f"year must be 'all' (first and latest) or one of {BH.YEARS[0]} .. {BH.YEARS[-1]}")
+        year = i.year if i.theme in ("250k", "point") else ""; radius = None; ring = None; distcode = (i.distcode or "").strip()
         bnd = s.query(SiteBoundary).filter_by(building_id=bid).order_by(SiteBoundary.id.desc()).first()
-        if not i.radius_m:
-            if not bnd: raise HTTPException(422, "no site boundary yet: add one on the Map page, or choose a distance around the building")
-            ring = bnd.ring
-        else:
-            if bnd: lat, lon = G.centroid(bnd.ring)
-            elif b.lat is not None and b.lon is not None: lat, lon = b.lat, b.lon
+        if i.theme == "district":
+            year = "1112" if compare else i.year
+            if year not in BH.DISTRICT_YEARS: raise HTTPException(422, f"district figures exist for {', '.join(BH.DISTRICT_YEARS)}")
+            if not (distcode.isdigit() and len(distcode) == 4): raise HTTPException(422, "choose a district (its Bhuvan code has four digits)")
+            sent = f"distcode={distcode}"
+        elif i.theme == "point":
+            if b.lat is not None and b.lon is not None: lat, lon = b.lat, b.lon
+            elif bnd: lat, lon = G.centroid(bnd.ring)
             else: raise HTTPException(422, "the building needs a latitude and longitude")
-            ring = BH.circle(lat, lon, i.radius_m)
+            sent = f"POINT({lon:.5f} {lat:.5f})"
+        else:
+            radius = i.radius_m
+            if radius and not BH.MIN_RADIUS_M <= radius <= BH.MAX_RADIUS_M: raise HTTPException(422, f"radius_m must be 0 (site boundary) or {BH.MIN_RADIUS_M}..{BH.MAX_RADIUS_M}")
+            if not radius:
+                if not bnd: raise HTTPException(422, "no site boundary yet: add one on the Map page, or choose a distance around the building")
+                ring = bnd.ring
+            else:
+                if bnd: lat, lon = G.centroid(bnd.ring)
+                elif b.lat is not None and b.lon is not None: lat, lon = b.lat, b.lon
+                else: raise HTTPException(422, "the building needs a latitude and longitude")
+                ring = BH.circle(lat, lon, radius)
+            sent = BH.wkt(ring)
         token = (i.token or "").strip() or os.environ.get(BH.THEMES[i.theme]["token_env"], "")
-        if not token or len(token) > 200: raise HTTPException(422, f"a Bhuvan access token for this theme is needed: sign in at {BH.DOC_PAGE}, choose Access Token, and paste it here")
-        x = LandCover(building_id=bid, theme=i.theme, radius_m=i.radius_m, geometry_sent=BH.wkt(ring), year=year, source_url=BH.DOC_PAGE, fetched_by=u.email)
+        if not token or len(token) > 200: raise HTTPException(422, f"a Bhuvan access token for this service is needed: sign in at {BH.DOC_PAGE}, choose Access Token, and paste it here")
+        x = LandCover(building_id=bid, theme=i.theme, radius_m=radius, geometry_sent=sent, year=year, source_url=BH.DOC_PAGE, fetched_by=u.email)
         try:
-            rows, raw = BH.fetch(i.theme, ring, year, token)
-            x.rows, x.summary, x.response_sha256 = rows, BH.summarise(rows), BH.digest(raw)
-            x.status = "ok" if x.summary["latest"] else "no data"
+            if i.theme == "point":
+                found = []; raws = []
+                for y in ([BH.YEARS[0], BH.YEARS[-1]] if compare else [i.year]):
+                    name, raw = BH.fetch_point(lat, lon, y, token); raws.append(raw)
+                    if name: found.append({"year": y, "class": name})
+                x.rows, x.summary, x.response_sha256 = found, {"latest": None, "change": None, "point": found}, BH.digest(raws)
+                x.status = "ok" if found else "no data"
+            elif i.theme == "district":
+                name, rows, raw = BH.fetch_district(distcode, year, token)
+                x.rows, x.summary, x.response_sha256 = rows, {**BH.summarise(rows), "district": name, "code": distcode}, BH.digest(raw)
+                x.status = "ok" if x.summary["latest"] else "no data"
+            else:
+                rows, raw = BH.fetch(i.theme, ring, year, token)
+                x.rows, x.summary, x.response_sha256 = rows, BH.summarise(rows), BH.digest(raw)
+                x.status = "ok" if x.summary["latest"] else "no data"
         except BH.BhuvanError as e: x.status, x.error = "failed", str(e)[:300]
-        s.add(x); log(s, u.email, "landcover.fetch", f"building:{bid}", {"theme": i.theme, "radius_m": i.radius_m, "status": x.status}); s.commit()
+        s.add(x); log(s, u.email, "landcover.fetch", f"building:{bid}", {"theme": i.theme, "radius_m": radius, "status": x.status}); s.commit()
         if x.status == "failed": raise HTTPException(502, x.error)
         return lc_out(x, True)
     @app.get("/buildings/{bid}/land-cover")
@@ -3667,7 +3802,7 @@ def create_app(db_url=None):
         if not b: raise HTTPException(404)
         own(s, u, b)
         return {"enabled": os.environ.get("BHUVAN_ENABLED") == "1", "themes": {k: v["name"] for k, v in BH.THEMES.items()}, "token_page": BH.DOC_PAGE,
-                "records": [lc_out(x, True) for x in s.query(LandCover).filter_by(building_id=bid).order_by(LandCover.id.desc()).limit(10)]}
+                "records": [lc_out(x, True) for x in s.query(LandCover).filter_by(building_id=bid).order_by(LandCover.id.desc()).limit(30)]}
 
     # ---- attachments (photos / PDFs) ----
     from . import storage as ST
@@ -3813,6 +3948,7 @@ def create_app(db_url=None):
             b = s.get(Building, a.building_id)
             if u.role in APPLICANT_SIDE and not sees(s, u, b): continue
             if u.role == "assessor" and a.assessor_id != u.id: continue
+            if u.role == "reviewer" and a.reviewer_id != u.id: continue
             out.append({"id": a.id, "building": b.name, "status": a.status, "version_id": a.version_id})
         return out
     @app.get("/applications/{aid}")
@@ -3953,7 +4089,7 @@ def create_app(db_url=None):
         s.commit(); return {"emailed": False, "link": link, "note": "no mail backend is configured: pass this link to the user yourself"}
     class TokenPw(BaseModel): token: str; password: str
     def consume_token(s, kind, i):
-        set_ctx(s, "auth"); minlen = int(os.environ.get("MIN_PASSWORD_LENGTH", "10"))
+        set_ctx(s, "auth"); minlen = int(env("MIN_PASSWORD_LENGTH", "10"))
         t = s.query(AuthToken).filter_by(token_hash=th(i.token or ""), kind=kind).first()
         if not t or t.used_at is not None or t.expires < nn(): raise HTTPException(400, "this link is invalid or has expired")
         if len(i.password) < minlen: raise HTTPException(422, f"password must be at least {minlen} characters")
@@ -4201,7 +4337,7 @@ def create_app(db_url=None):
     def job_rescan(s, limit=100):
         """Scan stored files that have no verdict yet, and re-scan older ones with current signatures. Runs as the system."""
         from . import storage as ST
-        days = int(os.environ.get("SCAN_RESCAN_DAYS", "7")); n = {"new": 0, "rescanned": 0, "flagged": 0, "missing": 0, "unavailable": 0}
+        days = int(env("SCAN_RESCAN_DAYS", "7")); n = {"new": 0, "rescanned": 0, "flagged": 0, "missing": 0, "unavailable": 0}
         known = {h for (h,) in s.query(FileScan.sha256)}
         todo = []
         for M_ in (EvidenceVersion, Attachment, UtilityBill):
@@ -4231,7 +4367,7 @@ def create_app(db_url=None):
         try: d["reachable"] = bool(be.check())
         except Exception as e: d["reachable"] = False; d["error"] = type(e).__name__
         eng = SC.engine(); sc = {"engine": eng, "reachable": SC.ping() if eng == "clamav" else None, "version": SC.version() if eng == "clamav" else None, "fail_open": SC.fail_open(), "block_suspicious": SC.block_suspicious(),
-              "required": SC.required(), "rescan_days": int(os.environ.get("SCAN_RESCAN_DAYS", "7")), "note": None if eng == "clamav" else "Only the built-in checks run (test signature, PDF active content). Connect ClamAV (CLAMD_HOST) for real malware scanning."}
+              "required": SC.required(), "rescan_days": int(env("SCAN_RESCAN_DAYS", "7")), "note": None if eng == "clamav" else "Only the built-in checks run (test signature, PDF active content). Connect ClamAV (CLAMD_HOST) for real malware scanning."}
         counts = {k: n for k, n in s.query(FileScan.status, func.count()).group_by(FileScan.status)}
         flagged = [{"sha256": f.sha256, "status": f.status, "detail": f.detail, "engine": f.engine, "scanned_at": f.scanned_at.isoformat() if f.scanned_at else None, "purged": f.purged, "references": referenced(s, f.sha256)}
                    for f in s.query(FileScan).filter(FileScan.status.in_(("infected", "suspicious"))).order_by(FileScan.id.desc()).limit(50)]
@@ -4264,7 +4400,7 @@ def create_app(db_url=None):
         if not (u.role == "admin" or (u.role == "owner" and u.org_id == oid)): raise HTTPException(403, "only an administrator or the organisation's owner can export its data")
         o = s.get(Org, oid)
         if not o: raise HTTPException(404, "not found")
-        data, man = RT.org_export(s, o, include_files=bool(files), max_files_bytes=int(os.environ.get("EXPORT_MAX_FILE_BYTES", 200 * 1024 * 1024)))
+        data, man = RT.org_export(s, o, include_files=bool(files), max_files_bytes=int(env("EXPORT_MAX_FILE_BYTES", 200 * 1024 * 1024)))
         log(s, u.email, "org.export", f"org:{oid}", {"files": bool(files), "tables": man["tables"], "bytes": len(data)}); s.commit()
         return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="org-{oid}-export.zip"', "Cache-Control": "no-store"})
     @app.get("/me/export")

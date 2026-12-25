@@ -1,6 +1,7 @@
 """E-mail delivery. Backends: 'smtp' (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM) or 'memory' (tests).
 With nothing configured, no e-mail is queued at all and the platform behaves as before (in-app notifications only)."""
 import os, smtplib, ssl
+from .config import env
 from email.message import EmailMessage
 
 SENT: list[dict] = []          # the 'memory' backend keeps what it "sent" here
@@ -15,7 +16,7 @@ def backend():
 
 def enabled(): return backend() in ("smtp", "memory")
 
-def sender(): return os.environ.get("SMTP_FROM", "no-reply@greenbuilding.local")
+def sender(): return env("SMTP_FROM", "no-reply@greenbuilding.local")
 
 def build(to, subject, body):
     m = EmailMessage()          # rejects header values containing newlines
@@ -28,7 +29,7 @@ def send(to, subject, body):
         if FAIL_NEXT["n"] > 0: FAIL_NEXT["n"] -= 1; raise MailError("simulated delivery failure")
         SENT.append({"to": to, "subject": subject, "body": body}); return
     if b != "smtp": raise MailError("no mail backend configured")
-    host = os.environ.get("SMTP_HOST"); port = int(os.environ.get("SMTP_PORT", "587"))
+    host = os.environ.get("SMTP_HOST"); port = int(env("SMTP_PORT", "587"))
     try:
         if port == 465:
             srv = smtplib.SMTP_SSL(host, port, timeout=15, context=ssl.create_default_context())

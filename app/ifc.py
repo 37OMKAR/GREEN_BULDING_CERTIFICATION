@@ -5,6 +5,7 @@ IfcRelDefinesByProperties and IfcElementQuantity/IfcQuantityArea (GrossFloorArea
 writes anything itself. IFC4 and IFC2X3 text files only (no zipped .ifczip, no XML)."""
 from __future__ import annotations
 import re
+from . import finite
 
 MAX_BYTES = 40_000_000
 
@@ -40,7 +41,7 @@ def _refs(a): return [int(x) for x in re.findall(r"#(\d+)", a)]
 
 
 def _num(a):
-    m = re.search(r"-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?", a or ""); return float(m.group()) if m else None
+    m = re.search(r"-?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?", a or ""); v = float(m.group()) if m else None; return v if v is not None and finite.ok(v) else None
 
 
 def parse_entities(text: str):

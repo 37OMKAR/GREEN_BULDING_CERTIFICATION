@@ -10,6 +10,7 @@ Two layers. The built-in check always runs: it finds the EICAR test file and fla
   SCAN_RESCAN_DAYS        how often stored files are scanned again with fresh signatures (default 7)
 """
 import os, re, socket, struct
+from .config import env
 
 
 class ScanUnavailable(Exception): pass
@@ -34,11 +35,11 @@ def builtin(data):
 
 
 def _conn():
-    t = float(os.environ.get("CLAMD_TIMEOUT", "30"))
+    t = float(env("CLAMD_TIMEOUT", "30"))
     try:
         if os.environ.get("CLAMD_SOCKET"):
             s = socket.socket(socket.AF_UNIX); s.settimeout(t); s.connect(os.environ["CLAMD_SOCKET"]); return s
-        return socket.create_connection((os.environ["CLAMD_HOST"], int(os.environ.get("CLAMD_PORT", "3310"))), timeout=t)
+        return socket.create_connection((os.environ["CLAMD_HOST"], int(env("CLAMD_PORT", "3310"))), timeout=t)
     except OSError as e: raise ScanUnavailable(f"cannot reach the virus scanner ({type(e).__name__})")
 
 

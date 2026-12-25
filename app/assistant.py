@@ -2,6 +2,7 @@
 Off unless ASSISTANT_ENABLED=1 and ANTHROPIC_API_KEY are set. Only the facts below are sent; nothing is stored except an audit line.
 Also: rule-based credit suggestions for an evidence file (no model involved)."""
 import os, re, json, httpx
+from .config import env
 
 SYSTEM = ("You are an assistant inside a green building certification platform. Answer ONLY from the JSON facts supplied. "
           "If the facts do not contain the answer, say what is missing and where in the platform it would be recorded. Never invent numbers, standards or credit rules. "
@@ -19,13 +20,13 @@ AWARD_CLAIM = re.compile(r"\b(you (have|are|were) (been )?(awarded|certified|gra
 
 
 def provider():
-    p = os.environ.get("AI_PROVIDER", "anthropic").strip().lower()
+    p = env("AI_PROVIDER", "anthropic").strip().lower()
     return p if p in PROVIDERS else "anthropic"
 def api_key(): return os.environ.get("ANTHROPIC_API_KEY") if provider() == "anthropic" else os.environ.get("AI_API_KEY")
 def base_url():
     p = provider()
-    if p == "anthropic": return os.environ.get("AI_BASE_URL", "https://api.anthropic.com").rstrip("/")
-    return os.environ.get("AI_BASE_URL", LONGCAT_BASE if p == "longcat" else "").rstrip("/")
+    if p == "anthropic": return env("AI_BASE_URL", "https://api.anthropic.com").rstrip("/")
+    return env("AI_BASE_URL", LONGCAT_BASE if p == "longcat" else "").rstrip("/")
 def model():
     m = os.environ.get("ASSISTANT_MODEL")
     return m or ("claude-sonnet-5-5" if provider() == "anthropic" else None)
