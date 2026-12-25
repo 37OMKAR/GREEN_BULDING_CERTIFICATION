@@ -209,7 +209,7 @@ The administrator's own security settings.
 
 | Check | Result |
 |---|---|
-| Tests on PostgreSQL with row-level security | 189 passed (CI run 80, commit `adf462c`) |
+| Tests on PostgreSQL with row-level security | 234 passed (25 December 2026, commit `9cd21c3`) |
 | Tests on SQLite | 187 passed, 2 skipped (25 December 2026) |
 | CI | **Failing** at the dependency audit (`pillow`, CVE-2026-137940); the PostgreSQL and Docker jobs pass (run 80) |
 | Browser tests | 7 Playwright scripts, run by hand; last run 14 December 2026 |

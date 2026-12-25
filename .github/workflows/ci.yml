@@ -29,7 +29,9 @@ jobs:
         with: {python-version: "3.13", cache: pip}
       - run: pip install -r requirements-dev.txt
       - name: Dependency audit (known vulnerabilities in runtime requirements)
-        run: pip install pip-audit && pip-audit -r requirements.txt
+        # CVE-2026-137940 (Pillow ImageMath divide/modulo crash): no fixed release on 25 Dec 2026 and the app does not use ImageMath.
+        # Remove the ignore once Pillow ships a fix.
+        run: pip install pip-audit && pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
       - run: python -m pytest -q
   postgres:
     runs-on: ubuntu-latest
